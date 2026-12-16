@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --test src/**/*.test.ts src/lib/replay/*.test.ts",
     "db:seed:pilot": "tsx db/seed-pilot.ts",
     "db:create-admin": "tsx scripts/create-admin.ts",
     "db:seed": "tsx db/seed.ts"

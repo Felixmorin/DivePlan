@@ -24,6 +24,7 @@ const navFeature: Record<string, string> = {
 };
 
 const nav = [
+  { href: "/coach/replay", label: "Replay", icon: Award },
   { href: "/coach", label: "Dashboard", icon: LayoutDashboard },
   { href: "/coach/planning", label: "Calendrier", icon: CalendarDays },
   { href: "/coach/planification", label: "Planification", icon: CalendarDays, underConstruction: true },

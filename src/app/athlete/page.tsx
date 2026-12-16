@@ -10,7 +10,7 @@ import { getAthleteUpcomingHighlights, getAthleteWeekPlanningEvents } from "@/li
 import { addMontrealDays, formatMontrealDate, formatMontrealTime, startOfMontrealWeek, toMontrealDateInputValue } from "@/lib/timezone";
 import { isSessionStartAvailable } from "@/lib/session-availability";
 import { AthletePageHeader } from "@/components/athlete/page-header";
-import { withDatabaseEgressComponent } from "@/lib/db";
+import { query, withDatabaseEgressComponent } from "@/lib/db";
 import { demoRoutesEnabled } from "@/lib/demo-routes";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,7 @@ export default async function AthleteTodayPage() {
     getAthleteUpcomingHighlights({ athleteId: athlete.id, clubId: athlete.clubId, groupId: athlete.groupId })
   ]), "/athlete");
 
+  const hasReplay = (await query(`SELECT 1 FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId" WHERE r."athleteId"=$1 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now() LIMIT 1`,[athlete.id])).rowCount;
   const todayKey = toMontrealDateInputValue(new Date());
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = addMontrealDays(startOfMontrealWeek(), index);
@@ -48,6 +49,7 @@ export default async function AthleteTodayPage() {
 
       {demoRoutesEnabled() && <Link href="/athlete/simulation-demo" className="mb-5 block rounded-2xl border border-cyan-200/50 bg-[#102b41] p-4 font-black text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">Tester le vote des athlètes <span className="ml-2 text-xs font-bold text-cyan-200/70">MODE DÉMO</span></Link>}
 
+      {!!hasReplay && <Link href="/athlete/replay" className="mb-5 block rounded-2xl bg-[#D9FF43] p-6 text-[#131B19]"><strong>Ton année mérite d’être célébrée.</strong><span className="block">Découvrir mon Replay →</span></Link>}
       <section className="today-card" aria-labelledby="today-title">
         <div className="today-card-content">
           <span className="today-badge">Aujourd&apos;hui</span>

@@ -76,6 +76,8 @@ enum PlanningEventType {
 }
 
 model Club {
+  replayTemplates ReplayTemplate[]
+  replayCampaigns ReplayCampaign[]
   id             String            @id @default(cuid())
   name           String
   logo           String?
@@ -239,6 +241,7 @@ model AppEvent {
 }
 
 model Athlete {
+  replays AthleteReplay[]
   id               String                     @id @default(cuid())
   userId           String                     @unique
   clubId           String
@@ -311,6 +314,8 @@ model CompetitionDive {
 }
 
 model Coach {
+  replayTemplates ReplayTemplate[]
+  replayCampaigns ReplayCampaign[]
   id                    String            @id @default(cuid())
   userId                String            @unique
   clubId                String
@@ -819,4 +824,72 @@ model AdminHealthCheckRun {
 
   @@index([checkType, checkedAt(sort: Desc)])
   @@index([checkedAt(sort: Desc)])
+}
+
+model ReplayCampaign {
+ plannedAt DateTime? @db.Timestamptz(6)
+ id String @id
+ clubId String
+ coachId String
+ name String
+ season String
+ start DateTime @db.Date
+ end DateTime @db.Date
+ language String @default("fr-CA")
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ club Club @relation(fields: [clubId], references: [id])
+ coach Coach @relation(fields: [coachId], references: [id])
+ replays AthleteReplay[]
+}
+model AthleteReplay {
+ media ReplayMedia[]
+ id String @id
+ campaignId String
+ athleteId String
+ stories Json
+ revision Int @default(0)
+ ready Boolean @default(false)
+ updatedAt DateTime @default(now()) @db.Timestamptz(6)
+ campaign ReplayCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+ athlete Athlete @relation(fields: [athleteId], references: [id], onDelete: Cascade)
+ publications ReplayPublication[]
+ @@unique([campaignId, athleteId])
+}
+model ReplayPublication {
+ id String @id
+ replayId String
+ snapshot Json
+ availableAt DateTime @default(now()) @db.Timestamptz(6)
+ withdrawnAt DateTime? @db.Timestamptz(6)
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ replay AthleteReplay @relation(fields: [replayId], references: [id], onDelete: Cascade)
+ view ReplayView?
+ @@index([replayId, createdAt(sort: Desc)])
+}
+model ReplayView {
+ publicationId String @id
+ position Int @default(0)
+ firstViewedAt DateTime @default(now()) @db.Timestamptz(6)
+ lastViewedAt DateTime @default(now()) @db.Timestamptz(6)
+ publication ReplayPublication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+}
+
+model ReplayTemplate {
+ id String @id
+ clubId String
+ coachId String
+ name String
+ stories Json
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ club Club @relation(fields: [clubId], references: [id])
+ coach Coach @relation(fields: [coachId], references: [id])
+}
+model ReplayMedia {
+ id String @id
+ replayId String
+ mime String
+ data Bytes
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ replay AthleteReplay @relation(fields: [replayId], references: [id], onDelete: Cascade)
+ @@index([replayId])
 }

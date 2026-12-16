@@ -125,6 +125,7 @@ test("current athlete preserves profile and access while skipping unused photos 
       // Assignment/persistence boundaries are stubbed; profile and route SQL run
       // in PGlite. Existing progress tests exercise the persistence itself.
       const routeDependencies: Record<string, unknown> = {
+        "next/cache": {revalidatePath:()=>{}},
         "next/server": { NextResponse: { json: (value: unknown, init?: ResponseInit) => Response.json(value, init) } },
         "@/lib/athlete-session": { getCurrentAthleteIdentity: getIdentity },
         "@/lib/athlete-progress": {
@@ -256,6 +257,7 @@ test("current athlete preserves profile and access while skipping unused photos 
       const savedWithRealAuth: unknown[][] = [];
       const realRoute: { POST?: (request: Request) => Promise<Response> } = {};
       const routeDependencies: Record<string, unknown> = {
+        "next/cache": {revalidatePath:()=>{}},
         "next/server": { NextResponse: { json: (value: unknown, init?: ResponseInit) => Response.json(value, init) } },
         "@/lib/athlete-session": { getCurrentAthleteIdentity: getIdentity },
         "@/lib/athlete-progress": {

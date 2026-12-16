@@ -28,6 +28,7 @@ test("coach directory and group pages omit disabled photos from SQL while retain
       CREATE TABLE "TrainingWeek" (id text PRIMARY KEY,"clubId" text,"groupId" text);
       CREATE TABLE "TrainingSession" (id text PRIMARY KEY,"weekId" text,title text,date timestamptz,duration int,status text);
       CREATE TABLE "AthleteSessionCompletion" ("athleteId" text,"sessionId" text,status text,"startedAt" timestamptz,"completedAt" timestamptz);
+      CREATE TABLE "AthleteSessionAbsence" ("athleteId" text,"sessionId" text);
       CREATE TABLE "AthleteDiveLog" ("athleteId" text,"sessionId" text,"repetitionsCompleted" int,timestamp timestamp DEFAULT CURRENT_TIMESTAMP);
       CREATE VIEW "AthleteDiveRepetition" AS SELECT * FROM "AthleteDiveLog";
       CREATE TABLE "SessionBlock" (id text PRIMARY KEY,"sessionId" text);
