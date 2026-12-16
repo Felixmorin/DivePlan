@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { runInNewContext } from "node:vm";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import ts from "typescript";
+import { z } from "zod";
+import * as timezone from "../timezone";
+import * as calculations from "./calculations";
+import * as edition from "./edition-2026";
+
+function load<T>(file: string, dependencies: Record<string, unknown>): T {
+  const exports = {};
+  const source = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  runInNewContext(source, {
+    exports,
+    require(name: string) {
+      assert.ok(name in dependencies, name);
+      return dependencies[name];
+    },
+  });
+  return exports as T;
+}
+
+test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE TABLE "Club"(id text primary key,name text);
+      CREATE TABLE "Coach"(id text primary key);
+      CREATE TABLE "User"(id text primary key,"firstName" text);
+      CREATE TABLE "TrainingGroup"(id text primary key,"coachId" text);
+      CREATE TABLE "Athlete"(id text primary key,"userId" text,"clubId" text,"groupId" text,"birthDate" date,active boolean);
+      CREATE TABLE "TrainingSession"(id text primary key,date timestamp,status text);
+      CREATE TABLE "AthleteSessionCompletion"("athleteId" text,"sessionId" text,"startedAt" timestamp,"completedAt" timestamp,status text);
+      CREATE TABLE "AthleteSessionAbsence"("athleteId" text,"sessionId" text);
+      CREATE TABLE "AthleteDiveRepetition"("athleteId" text,"diveCode" text,height text,"heightLabel" text,"familyOverride" text,"repetitionsCompleted" int,timestamp timestamp);
+      CREATE TABLE "CompetitionSimulationRepetition"("simulationId" text,"turnIndex" int,"athleteId" text,height text,"diveCode" text,"completedAt" timestamp);
+      CREATE TABLE "CompetitionSimulationScore"("simulationId" text,"turnIndex" int,rating float);
+      INSERT INTO "Club" VALUES ('club','Mustang Plongeon Boucherville');
+      INSERT INTO "Coach" VALUES ('coach'),('other');
+      INSERT INTO "User" VALUES ('alice','Alice'),('leo','Léo'),('outside','Autre');
+      INSERT INTO "TrainingGroup" VALUES ('group','coach'),('other','other');
+      INSERT INTO "Athlete" VALUES ('alice','alice','club','group','2011-01-01',true),
+        ('leo','leo','club','group','2000-01-01',true),('outside','outside','club','other','2000-01-01',true);
+      INSERT INTO "TrainingSession" VALUES ('a','2026-02-19 01:00','COMPLETED'),
+         ('b','2026-03-15 18:00','COMPLETED'),('absent','2026-06-01','COMPLETED');
+      INSERT INTO "AthleteSessionCompletion" VALUES
+        ('alice','a','2026-02-19 01:00','2026-02-19 02:35','COMPLETED'),
+        ('leo','b','2026-03-15 18:00','2026-03-15 18:40','COMPLETED'),
+        ('leo','absent',NULL,NULL,'COMPLETED');
+      INSERT INTO "AthleteSessionAbsence" VALUES ('leo','absent');
+      INSERT INTO "AthleteDiveRepetition" VALUES
+        ('alice','105C','ONE_METER',NULL,NULL,18,'2026-02-19 01:30'),
+        ('alice','105C','ONE_METER',NULL,NULL,10,'2026-01-01 02:00'),
+        ('leo','203B','PLATFORM','5 m','Arriere',31,'2026-03-15 18:30'),
+        ('outside','101B','THREE_METER',NULL,NULL,999,'2026-04-05');
+      INSERT INTO "CompetitionSimulationRepetition"
+        SELECT 'sim',i,'alice','1 m','105C', '2026-05-01'::timestamp + i*interval '1 day' FROM generate_series(0,5) i;
+      INSERT INTO "CompetitionSimulationScore"
+        SELECT 'sim',i,4+i*0.5 FROM generate_series(0,5) i;
+    `);
+    for (const migration of ["0033_replay.sql", "0034_replay_media.sql", "0035_replay_2026.sql"]) {
+      await db.exec(readFileSync("db/migrations/" + migration, "utf8"));
+    }
+    const database = { query: db.query.bind(db), withTransaction: db.transaction.bind(db) };
+    let coach = "coach";
+    const access = load<typeof import("./access")>("src/lib/replay/access.ts", {
+      "server-only": {}, "@/lib/db": database, "./edition-2026": edition,
+    });
+    const statistics = load<typeof import("./statistics-2026")>("src/lib/replay/statistics-2026.ts", {
+      "server-only": {}, "@/lib/timezone": timezone, "./calculations": calculations, "./edition-2026": edition,
+    });
+    const actions = load<typeof import("../../app/coach/replay/edition-actions")>("src/app/coach/replay/edition-actions.ts", {
+      "node:crypto": { randomUUID }, zod: { z }, "next/cache": { revalidatePath() {} },
+      "@/lib/current-user": { requireCoach: async () => ({ clubId: "club", coach: { id: coach } }) },
+      "@/lib/db": database, "@/lib/timezone": timezone, "@/lib/replay/edition-2026": edition,
+      "@/lib/replay/statistics-2026": statistics, "@/lib/replay/access": access,
+    });
+
+    const period = { start: "2026-01-01", end: "2026-12-31" };
+    await assert.rejects(actions.generateReplay2026("outside", period), /non autorisé/);
+    const alice = await actions.generateReplay2026("alice", period);
+    const leo = await actions.generateReplay2026("leo", period);
+    assert.equal(await actions.generateReplay2026("alice", period), alice);
+
+    const settings = (profile: "batisseur" | "cascadeur") => ({
+      ...edition.defaultReplaySettings, exportEnabled: true, guardianConsent: true,
+      dnaSettings: { profile, phrase: "Phrase du coach", traits: ["Audace", "", ""] },
+      directionSettings: { family: "auto", joke: "{nombre} fois !" },
+      results: [{ date: "2026-03-12", height: 1, points: 210, personalRecord: true }],
+    });
+    await actions.updateReplay2026(alice, 0, { type: "settings", settings: settings("batisseur") });
+    await actions.updateReplay2026(leo, 0, { type: "settings", settings: settings("cascadeur") });
+    const preview = await actions.previewReplay2026(alice);
+    const other = await actions.previewReplay2026(leo);
+    assert.deepEqual([preview.snapshot.firstName, other.snapshot.firstName], ["Alice", "Léo"]);
+    assert.deepEqual([preview.snapshot.trainingMinutes, other.snapshot.trainingMinutes], [95, 40]);
+    assert.deepEqual([preview.snapshot.attendanceDates, other.snapshot.attendanceDates], [["2026-02-18"], ["2026-03-15"]]);
+    assert.deepEqual([preview.snapshot.settings.dnaSettings?.profile, other.snapshot.settings.dnaSettings?.profile], ["batisseur", "cascadeur"]);
+    assert.deepEqual(preview.snapshot.progress?.scores, [4.5, 6]);
+    assert.equal(preview.snapshot.groupDives, 49);
+    assert.equal(preview.snapshot.repetitions[0].total, 18);
+    assert.equal(other.snapshot.repetitions[0].height, 5);
+    coach = "other";
+    await assert.rejects(actions.previewReplay2026(alice), /non autorisé/);
+    await assert.rejects(actions.updateReplay2026(alice, 1, { type: "refresh" }), /non autorisé/);
+    coach = "coach";
+
+    await actions.updateReplay2026(alice, 1, { type: "schedule", localTime: "2099-01-08T18:30" });
+    const publication = (await db.query<{ id: string; utc: string }>(`
+      SELECT id,to_char("availableAt" AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS utc FROM "ReplayPublication"
+    `)).rows[0];
+    assert.equal(publication.utc, "2099-01-08 23:30");
+    assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
+    assert.equal((await access.getPublishedReplays("alice", null)).length, 0);
+    await assert.rejects(actions.updateReplay2026(alice, 2, { type: "refresh" }), /Annule/);
+
+    await db.exec(`UPDATE "AthleteDiveRepetition" SET "repetitionsCompleted"=50 WHERE "athleteId"='alice' AND timestamp>'2026-02-01'`);
+    await actions.updateReplay2026(alice, 2, { type: "reschedule", localTime: "2099-07-08T18:30" });
+    assert.deepEqual((await actions.previewReplay2026(alice)).snapshot, preview.snapshot);
+    await actions.updateReplay2026(alice, 3, { type: "cancel" });
+    assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
+    await actions.updateReplay2026(alice, 4, { type: "refresh" });
+    assert.equal((await actions.previewReplay2026(alice)).snapshot.repetitions[0].total, 50);
+    await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /modifié ailleurs/);
+    await actions.updateReplay2026(alice, 5, { type: "schedule", localTime: "2099-07-08T18:30" });
+    await db.exec(`UPDATE "ReplayPublication" SET "availableAt"=now() WHERE "withdrawnAt" IS NULL`);
+    const [published] = await access.getPublishedReplays("alice", null);
+    assert.equal(edition.replay2026Schema.parse(published.snapshot).repetitions[0].total, 50);
+    assert.equal((await access.getPublishedReplays("alice", published.id)).length, 1);
+    assert.equal((await access.getPublishedReplays("leo", published.id)).length, 0);
+    await assert.rejects(actions.updateReplay2026(alice, 6, { type: "cancel" }), /déjà publié/);
+  } finally {
+    await db.close();
+  }
+});

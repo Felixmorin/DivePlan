@@ -64,3 +64,38 @@ La suite inclut les calculs purs, les limites de période Toronto, les migration
 Les journaux de la dernière vérification sont dans `logs/replay-validated-tests.log`, `logs/replay-validated-build.log` et `logs/replay-validated-lint.log`. Les tests historiques ont été réparés en complétant leurs fixtures d’absences et leurs mocks `next/cache`, sans changer les fonctionnalités correspondantes. Le lint exclut les outils tiers de `.agents`, `.codex` et `.taste-skill`.
 
 Les tests automatisés ne remplacent pas une recette visuelle dans un navigateur connecté ; aucune recette navigateur authentifiée n’a été exécutée ici. La publication réelle nécessite l’application préalable des migrations.
+
+## Édition Canvas 2026
+
+Le studio Replay présente l’édition Canvas au-dessus des campagnes personnalisées. Le coach choisit une période en 2026 et génère un brouillon par athlète. Les réglages du brouillon comprennent les six profils ADN du prototype, leurs descriptions et qualités, la direction, la blague `{nombre}`, les résultats officiels et le consentement à l’export. Les deux parcours chargent le même lecteur Canvas et produisent la carte PNG de 1080 × 1920 pixels.
+
+| Story du prototype | Source dans DivePlan |
+| --- | --- |
+| 1. Ouverture | Prénom issu de `User`, club issu de `Club`, dates de `ReplayCampaign`. Le logo Mustang s’affiche pour le club correspondant. |
+| 2. Temps d’entraînement | Durée entre `AthleteSessionCompletion.startedAt` et `completedAt` pour les séances confirmées et chronométrées. |
+| 3. Séances terminées | `AthleteSessionCompletion.status = COMPLETED`, séances annulées et absences marquées exclues. |
+| 4. Calendrier | Dates des séances confirmées en heure de Toronto. Une case par date distincte, y compris lorsque deux séances ont eu lieu le même jour. |
+| 5. Transition « Faisons le compte » | Total des séances terminées. |
+| 6. Groupe | Somme des répétitions de la période pour les membres du groupe actuel dans le même club. |
+| 7. Plongeons personnels | `AthleteDiveRepetition` pour l’athlète. La vue réunit le journal de piscine, les passages de simulation terminés et les répétitions manuelles. |
+| 8. Hauteur cumulée | Somme du nombre de répétitions multiplié par leur hauteur mesurable. Les hauteurs personnalisées sans mesure explicite sont exclues de la somme. |
+| 9. Plongeon préféré | Code ayant le plus de répétitions, toutes hauteurs confondues. |
+| 10. Classement | Jusqu’à cinq codes par total de répétitions. |
+| 11. Direction | Famille enregistrée, ou famille déduite du code. Le brouillon conserve la sélection du coach et la blague. |
+| 12. Progression | Moyennes par passage de simulation, comparées sur deux fenêtres d’au moins trois observations pour un même code et une même hauteur. |
+| 13. Moments de gloire et transition ADN | Résultats officiels datés saisis par le coach. Les simulations, listes et événements du calendrier ne constituent pas des résultats officiels. |
+| 14. Profil ADN | Profil, texte et qualités définis par le coach pour l’athlète et la période. |
+| 15. « Quelle année ! » | Prénom, profil et récapitulatif du brouillon figé. |
+
+La story et le segment de progression disparaissent ensemble lorsqu’une source optionnelle manque. Les dates sont interprétées dans le fuseau de DivePlan (`America/Toronto`). Les heures locales ambiguës ou inexistantes lors d’un changement d’heure sont refusées. La publication utilise `ReplayPublication.availableAt` en UTC et emporte une copie du brouillon. Le report conserve cette copie et l’annulation rouvre le brouillon. L’accueil, l’historique et l’URL directe vérifient l’identité du titulaire et l’heure côté serveur. La visibilité se déclenche au premier accès admissible.
+
+Appliquer la migration **0035** après **0033** et **0034** selon le registre de l’environnement.
+
+### Recette Chrome sur PostgreSQL local
+
+Deux comptes fictifs ont utilisé la page Replay et les URL directes. Alice obtient 3 h 05 sur deux séances (18 février et 17 avril), 38 plongeons après actualisation et la mascotte du Bâtisseur. Léo obtient 40 minutes le 15 mars, 31 plongeons et la mascotte du Cascadeur. Les quinze scènes ont rendu 711 images échantillonnées en mode animé. Le passage à « Publié » a été vérifié à l’instant UTC prévu, après un refus avant l’échéance. Le report a conservé la version figée et l’annulation a invalidé l’ancienne URL. Les deux athlètes ont reçu une 404 sur l’URL de l’autre. Le PNG de chaque athlète a été exporté depuis les deux parcours en 1080 × 1920. La comparaison des pixels a relevé au plus un niveau sur un canal en 8 bits, sans différence de contenu.
+
+- [Statuts coach](replay-2026/coach-statuts.png)
+- [Programmation dans le fuseau de DivePlan](replay-2026/coach-programmation.png)
+- [Carte publiée d’Alice](replay-2026/athlete-alice.png)
+- [Carte publiée de Léo](replay-2026/athlete-leo.png)
