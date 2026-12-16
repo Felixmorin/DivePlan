@@ -3,6 +3,7 @@
 "use client";
 import { useEffect, useState } from 'react';
 import type { Story } from '@/lib/replay/model';
+import { directionIntro, getDirection } from '@/lib/replay/direction';
 import styles from './replay.module.css';
 function Counter({ value, animate }: {
     value: string;
@@ -23,12 +24,28 @@ export function StoryContents({ story }: {
     story: Story;
 }) {
     const c = story.config;
+    if (story.type === 'direction') {
+        const d = getDirection(story.automatic, c.directionFamily, c.directionJoke);
+        if (!d) return <p>Aucun plongeon admissible sur cette période.</p>;
+        return <div className={styles.direction} data-family={d.index+1}>
+            <div className={styles.bridge}>{directionIntro}</div>
+            <div className={styles.directionTitle}>Ta direction préférée</div>
+            <div className={styles.family}>{d.family}</div>
+            <div className={styles.amount}>{d.count}<div>{d.n > 1 ? 'plongeons' : 'plongeon'}</div></div>
+            <div className={styles.share}>
+                <div><i style={{width:d.share*100+'%'}}/></div>
+                {d.percent} des {d.total.toLocaleString('fr-CA')} plongeons admissibles
+            </div>
+            <div className={styles.punchline}>{d.joke}</div>
+        </div>;
+    }
     const narrative = ['intro', 'moment', 'coach', 'goals', 'profile', 'custom'].includes(story.type);
     return <>
  {story.type === 'golden' && <div className={styles.goldDust} aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ left: `${i * 6}%`, animationDelay: `${i * .08}s` }}/>)}</div>}
  {story.type === 'intro' && <div className={styles.introMark} aria-hidden="true">↗</div>}
  <div className={styles.storyContent}><h2>{story.title}</h2>{c.subtitle && <p>{c.subtitle}</p>}
  {story.type === 'top' ? <ol className={styles.ranking}>{(story.value ?? '').split('\n').filter(Boolean).slice(0, c.topCount).map((line, i) => <li key={i} style={{ animationDelay: `${i * 160}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{line.replace(/^\d+\.\s*/, '')}</li>)}</ol> : story.type === 'profile' ? <strong className={styles.profile}>{c.profile || story.value}</strong> : story.value !== null ? <Counter value={story.value} animate={story.animation && c.animationStyle !== 'none'}/> : null}
+ {story.type === 'top' && story.value && <p className={styles.hearts}>Visiblement, tu avais plusieurs coups de cœur.</p>}
  {story.type === 'new' && <ul className={styles.achievements}>{c.achievements.filter(a => a.validated).map((a, i) => <li key={i}><b>{a.code} · {a.height}</b><span>{a.status === 'mastered' ? 'Maîtrisé' : a.status === 'learned' ? 'Appris' : 'Essayé'} {a.date}</span></li>)}</ul>}
  {['progress', 'physical', 'competitions'].includes(story.type) && <Chart story={story}/>}
  {story.text && <p className={narrative ? styles.narrative : undefined}>{story.text}</p>}{c.secondary && <p className={styles.secondary}>{c.secondary}</p>}

@@ -1,4 +1,5 @@
 import 'server-only';
+import { directionTotals } from './direction';
 import { query } from '@/lib/db';
 import { sessionStatistics, progression, type SessionObservation, type RatingObservation } from './calculations';
 import type { Story, StoryConfig } from './model';
@@ -24,6 +25,6 @@ export async function calculateReplay(athleteId: string, start: string, end: str
     const total = filtered.reduce((n, r) => n + Number(r.total), 0);
     const observed = sessionStatistics(observations.rows);
     const improved = config?.dataSource === 'coach' || config?.dataSource === 'manual' ? null : progression(ratings.rows, config?.comparison ?? 'halves', config?.diveCode, config?.height);
-    const top = filtered.slice(0, config?.topCount ?? 3).map((r, i) => `${i + 1}. ${r.code} · ${r.height} · ${r.total}`).join('\n');
-    return { dives: filtered.length ? `${total}${observed.completed?` · ${(total/observed.completed).toFixed(1)} / séance complétée`:''}` : null, time: observed.minutes === null ? null : `${(observed.minutes / 60).toFixed(1)} h observées · ${observed.timed}/${observed.completed} séances chronométrées`, consistency: Number(sessions.rows[0].total) > 0 ? `${sessions.rows[0].total} séances\nSérie : ${observed.best} · Mois actif : ${observed.month}` : null, top: top || null, signature: filtered[0] ? `${filtered[0].code} · ${filtered[0].height}` : null, progress: improved ? `${improved.label} · simulations uniquement\n${improved.initial.toFixed(1)} → ${improved.final.toFixed(1)} (${improved.delta >= 0 ? '+' : ''}${improved.delta.toFixed(1)})` : null, golden: golden.rows[0].total === null ? null : `${golden.rows[0].total}${golden.rows[0].code ? ` · ${golden.rows[0].code}` : ''}`, final: filtered.length ? `${total} plongeons enregistrés` : null };
+    const top = filtered.slice(0, config?.topCount ?? 5).map((r, i) => `${i + 1}. ${r.code} · ${r.height} · ${r.total}`).join('\n');
+    return { direction: directionTotals(dives.rows), dives: filtered.length ? `${total}${observed.completed?` · ${(total/observed.completed).toFixed(1)} / séance complétée`:''}` : null, time: observed.minutes === null ? null : `${(observed.minutes / 60).toFixed(1)} h observées · ${observed.timed}/${observed.completed} séances chronométrées`, consistency: Number(sessions.rows[0].total) > 0 ? `${sessions.rows[0].total} séances\nSérie : ${observed.best} · Mois actif : ${observed.month}` : null, top: top || null, signature: filtered[0] ? `${filtered[0].code} · ${filtered[0].height}` : null, progress: improved ? `${improved.label} · simulations uniquement\n${improved.initial.toFixed(1)} → ${improved.final.toFixed(1)} (${improved.delta >= 0 ? '+' : ''}${improved.delta.toFixed(1)})` : null, golden: golden.rows[0].total === null ? null : `${golden.rows[0].total}${golden.rows[0].code ? ` · ${golden.rows[0].code}` : ''}`, final: filtered.length ? `${total} plongeons enregistrés` : null };
 }

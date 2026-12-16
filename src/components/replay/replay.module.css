@@ -4,3 +4,44 @@
 .summary{font-size:13px;margin:10px 0}.summary>div{display:flex;gap:10px;justify-content:space-between;margin:8px 0}.summary dd{font-weight:800;max-width:60%}
 .canvas{flex-direction:column;align-items:center}.canvas:fullscreen{background:#131b19;justify-content:center}.story[data-type=dives] strong{font-size:60px}.story[data-type=progress] strong{font-size:37px}.story[data-type=custom] h2{max-width:85%}.story[data-type=new] .storyContent{align-self:flex-start}.story[data-type=profile]{justify-content:center}.story[data-type=profile] .footer{margin-top:30px}
 .story[data-animate=false] *{animation:none!important}.story[data-animate=false] .goldDust{display:none}
+
+.story:is([data-type=top],[data-type=direction]){
+  container-type:inline-size;
+  color:white!important;
+  background:radial-gradient(ellipse at 85% 44%,#580014,transparent 58%),linear-gradient(150deg,#0a070b 50%,#2e000a 85%,#090609)!important;
+}
+.story:is([data-type=top],[data-type=direction]) .wave{color:#ff2349}
+.story[data-type=top] h2{font-size:9cqw;max-width:100%}
+.story[data-type=top] .ranking li{font-size:5cqw;margin:2cqw 0;padding:2cqw 0;border-color:#fc214e}
+.story[data-type=top] .ranking li span{font-size:8cqw;color:#ff819b;opacity:1}
+.story .hearts{font-size:6cqw;color:#ff90a8;text-align:center}
+.direction{text-align:center;line-height:1.2;font-weight:800;overflow-wrap:anywhere}
+.bridge{position:absolute;inset:0 9%;display:none;place-items:center;font-size:9cqw;text-wrap:balance}
+.directionTitle{font-size:7cqw}
+.family{margin:8cqw 0;font-size:16cqw;font-weight:950;letter-spacing:-.055em;text-transform:uppercase}
+.amount{font-size:26cqw;line-height:1.02;color:#ff3057;font-weight:950}
+.amount div{font-size:7cqw;color:white}
+.share{margin:7cqw 0;font-size:4.6cqw;color:#ffdae2}
+.share div{background:#56343e;height:3cqw;margin-bottom:4cqw;mask:repeating-linear-gradient(90deg,black 0 1.2%,transparent 1.2% 2%)}
+.share i{display:block;height:100%;background:#ff1a42}
+.punchline{font-size:6cqw;text-wrap:balance;color:#ff96ab}
+@media(prefers-reduced-motion:no-preference){
+ .story[data-animate=true] .hearts{animation:reveal .55s 2.5s both}
+ .story[data-animate=true] .bridge{display:grid;animation:bridgeFade 3.65s both}
+ .directionTitle{animation:reveal .5s 3.65s both}
+ .family{animation:rush 1.8s 3.65s both}
+ [data-family="2"] .family{animation-name:pivot}
+ [data-family="3"] .family{animation-name:invert}
+ [data-family="4"] .family{animation-name:returnFlight}
+ .amount{animation:reveal .65s 5.4s both}
+ .share{animation:reveal .55s 6.15s both}
+ .share i{transform-origin:left;animation:fillShare .94s 6.2s both}
+ .punchline{animation:reveal .65s 7.2s both}
+ .player[data-paused=true] .story *{animation-play-state:paused}
+}
+@keyframes bridgeFade{0%,100%{opacity:0}18%,84%{opacity:1}}
+@keyframes rush{0%{opacity:0;transform:scale(.14)}65%{transform:scale(1.48)}100%{opacity:1;transform:none}}
+@keyframes pivot{from{opacity:0;transform:perspective(480px) rotateY(-180deg)}30%{opacity:1}to{transform:perspective(480px) rotateY(0)}}
+@keyframes invert{0%{opacity:0;transform:rotate(0)}42%,58%{opacity:1;transform:rotate(180deg)}100%{transform:rotate(360deg)}}
+@keyframes returnFlight{0%{opacity:0}20%{opacity:1}48%{transform:translateX(135%)}50%{transform:translateX(135%) rotate(180deg)}100%{transform:none}}
+@keyframes fillShare{from{transform:scaleX(0)}to{transform:scaleX(1)}}

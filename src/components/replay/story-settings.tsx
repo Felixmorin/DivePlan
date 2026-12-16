@@ -1,4 +1,5 @@
 "use client";
+import { families, getDirection, jokes } from '@/lib/replay/direction';
 import type { Story, StoryConfig } from '@/lib/replay/model';
 import { registry } from '@/lib/replay/model';
 import { useState,useRef,useEffect } from 'react';
@@ -25,6 +26,24 @@ export function StorySettings({ story, replayId, onChange, onCalculate }: {
     finally {
         setUploading(false);
     } }
+    if (story.type === 'direction') {
+        const d = getDirection(story.automatic, c.directionFamily, c.directionJoke);
+        return <>
+            <h3>Direction préférée</h3>
+            <label>Famille de plongeons
+                <select value={c.directionFamily} onChange={e => patch({directionFamily:e.target.value as StoryConfig['directionFamily']})}>
+                    <option value="auto">Automatique</option>
+                    {families.map((name,i) => <option key={name} value={i+1}>{name} {d && '· '+d.counts[i]}</option>)}
+                </select>
+            </label>
+            <p>{d ? d.family+' · '+d.count+' / '+d.total.toLocaleString('fr-CA')+' · '+d.percent : 'Aucun résultat. Recalculez la story pour vérifier les répétitions de la période.'}</p>
+            <label>Blague personnalisée
+                <textarea rows={4} maxLength={150} value={c.directionJoke} placeholder={d ? jokes[d.index] : ''} onChange={e=>patch({directionJoke:e.target.value})}/>
+            </label>
+            <small>Insérez {'{nombre}'} pour afficher le total. Laissez vide pour la blague par défaut.</small>
+            <button onClick={onCalculate}>Recalculer cette story</button>
+        </>;
+    }
     return <><p>{registry[story.type].description}</p><label>Sous-titre<input value={c.subtitle} onChange={e => patch({ subtitle: e.target.value })}/></label><label>Statistique secondaire<textarea value={c.secondary} onChange={e => patch({ secondary: e.target.value })}/></label><label>Source<select value={c.dataSource} onChange={e => patch({ dataSource: e.target.value as StoryConfig['dataSource'] })}><option value="recorded">Répétitions et séances enregistrées</option><option value="simulation">Notes de simulation (progression)</option><option value="coach">Validation du coach</option><option value="manual">Données manuelles</option></select></label><label>Code du plongeon<input value={c.diveCode} onChange={e => patch({ diveCode: e.target.value })}/></label><label>Hauteur<select value={c.height} onChange={e => patch({ height: e.target.value })}><option value="">Toutes</option>{['ONE_METER', 'THREE_METER', 'PLATFORM', 'CUSTOM'].map(h => <option key={h}>{h}</option>)}</select></label><label>Début de l’analyse<input type="date" value={c.start} onChange={e => patch({ start: e.target.value })}/></label><label>Fin de l’analyse<input type="date" value={c.end} onChange={e => patch({ end: e.target.value })}/></label>{story.type === 'top' && <label>Classement<select value={c.topCount} onChange={e => patch({ topCount: Number(e.target.value) as 3 | 5 })}><option value={3}>Top 3</option><option value={5}>Top 5</option></select></label>}{story.type === 'progress' && <label>Comparaison<select value={c.comparison} onChange={e => patch({ comparison: e.target.value as StoryConfig['comparison'] })}><option value="halves">Deux moitiés, minimum 3 notes chacune</option><option value="first-last">3 premières / 3 dernières notes</option></select></label>}<button onClick={onCalculate}>Recalculer cette story</button><label>Mise en page<select value={c.variant} onChange={e => patch({ variant: e.target.value as StoryConfig['variant'] })}>{['editorial', 'poster', 'minimal'].map(v => <option key={v}>{v}</option>)}</select></label><label>Animation<select value={c.animationStyle} onChange={e => patch({ animationStyle: e.target.value as StoryConfig['animationStyle'] })}>{['reveal', 'count', 'trajectory', 'none'].map(v => <option key={v}>{v}</option>)}</select></label>
  {story.type === 'profile' && <><label>Profil sportif<input list="profiles" value={c.profile} onChange={e => patch({ profile: e.target.value })}/></label><datalist id="profiles">{['L’Infatigable', 'Le Technicien', 'L’Explosif', 'L’Aventurier', 'Le Stratège', 'Le Compétiteur', 'L’Artiste', 'Le Persévérant'].map(p => <option key={p}>{p}</option>)}</datalist><p>Un profil ludique, sans portée diagnostique.</p></>}
  {story.type === 'goals' && <label>Objectifs secondaires (un par ligne, maximum 3)<textarea value={c.goals.join('\n')} onChange={e => patch({ goals: e.target.value.split('\n').slice(0, 3) })}/></label>}
