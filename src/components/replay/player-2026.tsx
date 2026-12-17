@@ -1,15 +1,19 @@
 "use client";
 
+import Link from "next/link";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Replay2026 } from "@/lib/replay/edition-2026";
 import { createReplayCanvas } from "./canvas-2026";
 import styles from "./canvas-2026.module.css";
 
-export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive = false }: {
+export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive = false, motion = "system", closeHref }: {
   snapshot: Replay2026;
   initial?: number;
   onPosition?: (position: number) => void;
   immersive?: boolean;
+  motion?: "system" | "full";
+  closeHref?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Awaited<ReturnType<typeof createReplayCanvas>> | null>(null);
@@ -25,7 +29,7 @@ export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive 
 
   useEffect(() => {
     const target = canvas.current!;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
     let disposed = false;
     let announcedIndex = -1;
@@ -76,7 +80,7 @@ export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive 
       engine.current = null;
       cancelAnimationFrame(frame);
     };
-  }, [snapshot, initial]);
+  }, [snapshot, initial, motion]);
 
   const move = (index: number) => {
     const clock = controls.current;
@@ -139,6 +143,7 @@ export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive 
       }
     }}>
     <canvas ref={canvas} width={1000} height={2000} role="img" aria-label={scene.label || "DivePlan Replay 2026"}/>
+    {closeHref && <Link href={closeHref} className={styles.close} aria-label="Quitter le Replay"><X aria-hidden="true"/></Link>}
     {scene.count > 0 && <>
       <button type="button" className={styles.previous} aria-label="Story précédente" disabled={scene.index === 0} onClick={() => move(scene.index - 1)}/>
       {!isFinal && <button type="button" className={styles.next} aria-label="Story suivante" onClick={() => move(scene.index + 1)}/>}

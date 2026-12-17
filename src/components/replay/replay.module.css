@@ -54,6 +54,36 @@
   padding: 24px;
 }
 
+.fullscreenPreview {
+  background: #080809;
+  color: white;
+  overscroll-behavior: contain;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+
+.fullscreenPreview .previewDialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.fullscreenPreview .toolbar {
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.fullscreenPreview .previewPlayer {
+  --replay-height: 100cqh;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
 .dialog {
   background: white;
   color: #131b19;

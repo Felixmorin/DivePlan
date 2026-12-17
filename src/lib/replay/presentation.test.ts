@@ -80,3 +80,42 @@ test("le clic demande le plein écran immédiatement et tolère son refus", asyn
   assert.equal(requests, 1);
   await Promise.resolve();
 });
+
+test("le Replay publié anime sa scène d’accueil même si le téléphone réduit les animations", async () => {
+  let frame: (now: number) => void = () => assert.fail("Aucune image programmée");
+  const rendered: number[] = [];
+  const hooks = {
+    useCallback: (callback: unknown) => callback,
+    useEffect: (effect: () => void) => effect(),
+    useRef: (current: unknown) => ({ current }),
+    useState: (value: unknown) => [value, () => {}],
+  };
+  const { Replay2026Player } = load<{ Replay2026Player: (props: Record<string, unknown>) => Element }>(
+    "src/components/replay/player-2026.tsx", {
+      react: hooks,
+      "next/link": { default: "link" }, "lucide-react": { X: "icon" },
+      "./canvas-2026.module.css": { default: {} },
+      "./canvas-2026": { createReplayCanvas: async (_canvas: unknown, _snapshot: unknown, reduce: boolean) => {
+        return { slides: [{ label: "Accueil" }, { label: "Fin" }], render: (_index: number, time: number) => rendered.push(reduce ? 3 : time) };
+      } },
+    }, {
+      matchMedia: () => ({ matches: true }), performance: { now: () => 1000 },
+      requestAnimationFrame: (callback: typeof frame) => { frame = callback; return 1; },
+    },
+  );
+  const { PublishedPlayer } = load<{ PublishedPlayer: (props: { id: string; snapshot: typeof snapshot }) => Element }>(
+    "src/app/athlete/replay/published-player.tsx", {
+      react: hooks,
+      "@/components/replay/player-2026": { Replay2026Player },
+      "./actions": { recordReplayView: async () => {} },
+      "./published-player.module.css": { default: {} },
+    }, { document: { body: { style: {} } } },
+  );
+
+  const player = PublishedPlayer({ id: "latest", snapshot }).props.children as Element;
+  Replay2026Player(player.props);
+  await Promise.resolve();
+  frame(1100);
+  frame(1400);
+  assert.deepEqual(rendered, [0.1, 0.4]);
+});

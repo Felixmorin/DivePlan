@@ -1,8 +1,6 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef } from "react";
-import { X } from "lucide-react";
 import type { Replay2026 } from "@/lib/replay/edition-2026";
 import { Replay2026Player } from "@/components/replay/player-2026";
 import { recordReplayView } from "./actions";
@@ -29,10 +27,6 @@ export function PublishedPlayer({ id, snapshot }: {
   }, []);
 
   return <main className={styles.screen} aria-label="Mon Replay">
-    <Replay2026Player key={id} snapshot={snapshot} immersive onPosition={save}/>
-    <nav className={styles.navigation} aria-label="Navigation Replay">
-      <Link href="/athlete" className={styles.close} aria-label="Quitter le Replay"><X size={20}/></Link>
-      <Link href="/athlete/replay?history=1" className={styles.history}>Mes Replay</Link>
-    </nav>
+    <Replay2026Player key={id} snapshot={snapshot} immersive motion="full" closeHref="/athlete" onPosition={save}/>
   </main>;
 }
