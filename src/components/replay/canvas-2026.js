@@ -93,8 +93,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const durationLabel = training.minutes===null?'—':Math.floor(training.minutes/60)+' h '+String(training.minutes%60).padStart(2,'0')
  const plannedTrainingTime = athleteStats.trainingTimeBasis === 'planned'
  const countsAttendance = athleteStats.attendanceBasis === 'group-and-individual'
- const plannedHeading = countsAttendance ? 'Durée prévue des séances avec présence' : 'Durée prévue des séances complétées'
- const trainingLabel = (plannedTrainingTime ? plannedHeading : 'Temps d’entraînement chronométré')+' du '+period+' · '+durationLabel
+ const plannedHeading = countsAttendance ? 'Tu t’es entraîné' : 'Durée prévue des séances complétées'
+ const trainingLabel = countsAttendance
+  ? plannedHeading+' du '+period+' · '+durationLabel+' de durée prévue'
+  : (plannedTrainingTime ? plannedHeading : 'Temps d’entraînement chronométré')+' du '+period+' · '+durationLabel
  function storyProgress(active, progress) {
   const count = slides.length - 1
   const segmentWidth = (352 - (count - 1) * 6) / count
@@ -952,15 +954,20 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  // All completed repetitions for the selected athlete and period, before ranking.
  const allCounts=athleteStats.repetitions
  const perCode = new Map()
- for(const {code,total} of allCounts){
+ for(const {code,total,height} of allCounts){
   const key=code?.trim().toUpperCase(), n=Number(total)
-  if(key && Number.isSafeInteger(n)&&n>0) perCode.set(key,(perCode.get(key)||0)+n)
+  if(!key || !Number.isSafeInteger(n) || n<=0)continue
+  const entry=perCode.get(key) ?? {code:key,count:0,heights:new Set()}
+  entry.count+=n
+  entry.heights.add(height ?? null)
+  perCode.set(key,entry)
  }
- const ranking = [...perCode]
-  .filter(([code,count]) => code && Number.isInteger(count) && count > 0)
-  .map(([code,count])=>({code,count}))
-  .sort((a,b)=>b.count-a.count).slice(0,5)
- const favoriteCode = ranking[0]?.code
+ const ranking = [...perCode.values()].sort((a,b)=>b.count-a.count).slice(0,5).map(({code,count,heights})=>{
+  const labels=[...heights].filter(height=>height!==null).sort((a,b)=>a-b).map(height=>numberFR(height)+' m')
+  if(heights.has(null))labels.push('Hauteur inconnue')
+  return {code,count,heightLabel:labels.join(' · ')}
+ })
+ const favorite = ranking[0]
  const heartCenter = {x:200,y:404}
  const curveSamples = Array.from({length:201},(_,i)=>{
   const a = Math.PI + i*Math.PI/100
@@ -1067,9 +1074,11 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   if(leave<1) {
    beacon(200+80*Math.sin(leave*Math.PI),455+(outline[0].y-455)*leave-74*Math.sin(leave*Math.PI*2),1)
   } else beacon(x,y,1-fill)
-  reveal(time,5.48,()=>{
+  if(favorite)reveal(time,5.48,()=>{
    label('Ton plongeon préféré',200,187,22,0)
-   displayLine(favoriteCode || '—',417,78,'#fff',199)
+   displayLine(favorite.code,417,78,'#fff',199)
+   c.fillStyle='#fff0f3';c.font='16px Sans';c.textAlign='center'
+   c.fillText(favorite.heightLabel,200,450,170)
   })
   reveal(time,7.4,()=>label('Une belle histoire d’amour…',200,626,20,0))
   reveal(time,9.56,()=>label('Mais tu n’as pas été très fidèle.',200,673,19,0,'#ff8296'))
@@ -1156,7 +1165,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   c.globalAlpha=smoothStep(time/.23)
   flyShards(time)
   c.restore()
-  ranking.forEach(({code,count},row)=>{
+  ranking.forEach(({code,count,heightLabel},row)=>{
    const elapsed=time-1.04-row*.19
    const amount=smoothStep(elapsed/.94)
    const baseline=250+79*row
@@ -1171,6 +1180,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.font='14px Sans'
    c.textAlign='right'
    c.fillText(numberFR(Math.round(count*amount))+' répétitions',370,baseline,165)
+   c.textAlign='left'
+   c.fillStyle='#ffafbe'
+   c.font='12px Sans'
+   c.fillText(heightLabel,66,baseline+37,304)
    c.restore()
   })
   if(ranking.length>1) reveal(time,3.58,()=>{
@@ -1352,39 +1365,34 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const dnaProfiles = {
   infatigable: {
    name:'L’Infatigable', phrase:'Tu te présentes, tu travailles, tu recommences.',
-   traits:['Assiduité','Endurance','Détermination'], angle:-.16, arms:[[-102,1],[98,59]], feet:[[-70,141],[69,111]], accent:'#ff4263'
+   angle:-.16, arms:[[-102,1],[98,59]], feet:[[-70,141],[69,111]], accent:'#ff4263'
   },
   explorateur: {
    name:'L’Explorateur', phrase:'Tu avances en découvrant.',
-   traits:['Curiosité','Adaptabilité','Audace'], angle:-.09, arms:[[-83,69],[105,-51]], feet:[[-56,142],[57,129]], accent:'#ff94a9'
+   angle:-.09, arms:[[-83,69],[105,-51]], feet:[[-56,142],[57,129]], accent:'#ff94a9'
   },
   batisseur: {
    name:'Le Bâtisseur', phrase:'Tu construis quelque chose de solide.',
-   traits:['Patience','Progression','Persévérance'], angle:.08, arms:[[-77,25],[87,29]], feet:[[-48,143],[55,143]], accent:'#ff6657'
+   angle:.08, arms:[[-77,25],[87,29]], feet:[[-48,143],[55,143]], accent:'#ff6657'
   },
   cascadeur: {
    name:'Le Cascadeur', phrase:'Les grands défis t’attirent.',
-   traits:['Courage','Agilité','Maîtrise'], angle:-.32, arms:[[-103,-32],[105,-51]], feet:[[-86,94],[90,101]], accent:'#ff3058'
+   angle:-.32, arms:[[-103,-32],[105,-51]], feet:[[-86,94],[90,101]], accent:'#ff3058'
   },
   perfectionniste: {
    name:'Le Perfectionniste', phrase:'Tu recommences jusqu’à ce que ce soit juste.',
-   traits:['Rigueur','Attention','Ténacité'], angle:.12, arms:[[-60,26],[77,58]], feet:[[-45,143],[51,143]], accent:'#ff719c'
+   angle:.12, arms:[[-60,26],[77,58]], feet:[[-45,143],[51,143]], accent:'#ff719c'
   },
   technicien: {
    name:'Le Technicien', phrase:'Chez toi, la précision n’arrive pas par hasard.',
-   traits:['Constance','Précision','Contrôle'], angle:0, arms:[[-97,38],[98,38]], feet:[[-36,143],[36,143]], accent:'#ffb0bc'
+   angle:0, arms:[[-97,38],[98,38]], feet:[[-36,143],[36,143]], accent:'#ffb0bc'
   }
  }
  const dnaSettings=athleteStats.settings.dnaSettings
  function getDna() {
   const key=dnaSettings?.profile
   if(!Object.hasOwn(dnaProfiles,key))return null
-  const profile=dnaProfiles[key]
-  return {
-   ...profile, key,
-   phrase:typeof dnaSettings.phrase==='string' ? dnaSettings.phrase.trim() || profile.phrase : profile.phrase,
-   traits:profile.traits.map((trait,i)=>typeof dnaSettings.traits?.[i]==='string' ? dnaSettings.traits[i].trim() || trait : trait)
-  }
+  return {...dnaProfiles[key], key}
  }
  const dnaDuration=13
  function ellipse(x,y,rx,ry,color){
@@ -1553,7 +1561,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  }
  function dnaLabel(){
   const profile=getDna()
-  return profile?'Ton ADN d’athlète. '+profile.name+'. '+profile.phrase+' '+profile.traits.join(', '):'Ton ADN d’athlète. Le coach peut choisir ton profil.'
+  return profile?'Ton ADN d’athlète. '+profile.name+'. '+profile.phrase:'Ton ADN d’athlète. Le coach peut choisir ton profil.'
  }
  function dna(t){
   loveSky()
@@ -1608,7 +1616,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    reveal(t,7.05,()=>{
     c.fillStyle='#ff315766';c.fillRect(72,564,256,1)
     c.font='16px Sans';c.textAlign='center';c.fillStyle='#fff2ee';c.fillText(profile.phrase,200,607,350)
-     c.font='13px Sans';c.fillStyle='#ffafbe';c.fillText(profile.traits.join(' · '),200,646,350)
    })
   c.restore()
  }
@@ -1620,12 +1627,12 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ['Plongeons',personalDives ? totalText : '—'],
   [plannedTrainingTime ? 'Durée prévue' : 'Temps d’entraînement',durationLabel],
   [countsAttendance ? 'Présences' : 'Séances',numberFR(training.sessions)],
-  ['Plongeon préféré',favoriteCode||'—']
+  favorite ? ['Plongeon préféré',favorite.code,favorite.heightLabel] : ['Plongeon préféré','—']
  ]
  function finaleConfetti(t, centerY) {
   const age=t-4.1
   if(age<0)return
-  for(let i=0;i<105;i++){
+  for(let i=0;i<175;i++){
    const elapsed=age-(i%11)*.035
    if(elapsed<0)continue
    const angle=i*2.39996
@@ -1671,13 +1678,21 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   const yearText=String(replayYear)
   c.strokeText(yearText.slice(0,2),52,y+39,81)
   c.strokeText(yearText.slice(2),348,y+39,81)
-  for(let i=0;i<46;i++){
+  for(let i=0;i<76;i++){
    const a=i*2.39996
    const radius=98+(i*37)%77
    const x=200+radius*Math.cos(a)
    const py=y+radius*.76*Math.sin(a)+5*Math.sin(t+i)
    const size=1.2+1.1*Math.cos(i*4+t)
    if(i%7===0)star(x,py,size+2.5,'#fff1dc')
+   else if(i%3===0){
+    c.save()
+    c.translate(x,py)
+    c.rotate(a)
+    c.fillStyle=i%2?'#ff688c':'#fff1dc'
+    c.fillRect(-1.5,-3,3,6)
+    c.restore()
+   }
    else ellipse(x,py,size,size,i%3?'#ff174a':'#ffdbdc')
   }
   c.restore()
@@ -1751,10 +1766,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    const rule=c.createLinearGradient(28,0,372,0)
    rule.addColorStop(0,'#ff244c00');rule.addColorStop(.5,'#ff6081b3');rule.addColorStop(1,'#ff244c00')
    c.fillStyle=rule
-   for(const y of [487,547,606])c.fillRect(28,y,344,1)
+   for(const y of [487,547,favorite?614:606])c.fillRect(28,y,344,1)
    c.fillStyle='#ff53764a';c.fillRect(200,495,1,104)
   })
-  recap.forEach(([title,value],i)=>{
+  recap.forEach(([title,value,detail],i)=>{
    const p=ease((elapsed-2.5-i*.36)/.82)
    if(!p)return
    c.save()
@@ -1765,6 +1780,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.fillText(value,x,y,144)
    c.fillStyle='#ffbdc7';c.font='12px Sans'
    c.fillText(title,x,y+16,152)
+   if(detail){
+    c.font='9px Sans'
+    c.fillText(detail,x,y+27,152)
+   }
    c.restore()
   })
   reveal(elapsed,5.12,()=>displayLine(congratulations,653,47))
@@ -1973,9 +1992,9 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ...(groupDives ? [{draw:drawGroup,duration:groupDuration,label:'Ton groupe a fait '+numberFR(groupDives)+' plongeons. Ta part · '+percentFR(share)+'.',still:t=>t<2.35?2:t<4.95?4:t<8.42?7:10}]:[]),
   ...(personalDives ? [{draw:drawPersonal,duration:personalDuration,label:totalText+' plongeons personnels.',still:10}]:[]),
   ...(totalHeight ? [{draw:drawHeight,duration:heightDuration,label:heightText+' de hauteur cumulée mesurable. '+towerLabel+'.',still:11}]:[]),
-  ...(favoriteCode ? [
-   {draw:drawFavorite,duration:favoriteDuration,label:'Ton plongeon préféré · '+favoriteCode+'.',still:t=>t<5.4?4.8:t<9.5?8.5:10.3},
-   {draw:drawRanking,duration:6.5,label:'Top '+ranking.length+'. '+ranking.map(item=>item.code+' · '+item.count+' répétitions').join(', '),still:6},
+  ...(favorite ? [
+   {draw:drawFavorite,duration:favoriteDuration,label:'Ton plongeon préféré · '+favorite.code+' · '+favorite.heightLabel+'.',still:t=>t<5.4?4.8:t<9.5?8.5:10.3},
+   {draw:drawRanking,duration:6.5,label:'Top '+ranking.length+'. '+ranking.map(item=>item.code+' · '+item.heightLabel+' · '+item.count+' répétitions').join(', '),still:6},
   ]:[]),
   ...(direction ? [{draw:drawDirection,duration:10.8,label:directionLabel(),still:10.4}]:[]),
   ...(hasProgress ? [{draw:drawProgress,duration:progressDuration,still:12.8,label:'Progression en simulation · '+seasonProgress.code+' · '+chartHeight+' m · '+seasonProgress.scores.map(n=>formatScore(n)).join(' à ')+' · '+seasonProgress.dates.map(dateLabel).join(' au ')}]:[]),

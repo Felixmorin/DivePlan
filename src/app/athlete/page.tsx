@@ -10,7 +10,8 @@ import { getAthleteUpcomingHighlights, getAthleteWeekPlanningEvents } from "@/li
 import { addMontrealDays, formatMontrealDate, formatMontrealTime, startOfMontrealWeek, toMontrealDateInputValue } from "@/lib/timezone";
 import { isSessionStartAvailable } from "@/lib/session-availability";
 import { AthletePageHeader } from "@/components/athlete/page-header";
-import { query, withDatabaseEgressComponent } from "@/lib/db";
+import { withDatabaseEgressComponent } from "@/lib/db";
+import { hasPublishedReplay } from "@/lib/replay/access";
 import { demoRoutesEnabled } from "@/lib/demo-routes";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function AthleteTodayPage() {
     getAthleteUpcomingHighlights({ athleteId: athlete.id, clubId: athlete.clubId, groupId: athlete.groupId })
   ]), "/athlete");
 
-  const hasReplay = (await query(`SELECT 1 FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId" WHERE r."athleteId"=$1 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now() LIMIT 1`,[athlete.id])).rowCount;
+  const hasReplay = await hasPublishedReplay(athlete.id);
   const todayKey = toMontrealDateInputValue(new Date());
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = addMontrealDays(startOfMontrealWeek(), index);

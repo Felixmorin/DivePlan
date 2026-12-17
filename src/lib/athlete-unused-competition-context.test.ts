@@ -64,6 +64,7 @@ test("athlete pages and profile saves skip competition context they never consum
       "react/jsx-runtime":jsx,"lucide-react":icons,"next/navigation":{redirect},"@/lib/athlete-session":athleteHelpers,"@/lib/timezone":timezone,
       "@/lib/pagination":{PAGE_SIZE:20},"@/lib/session-availability":{isSessionStartAvailable:()=>false},
       "@/lib/demo-routes":{demoRoutesEnabled:()=>false},
+      "@/lib/replay/access":{hasPublishedReplay:async()=>false},
       "@/lib/athlete-planning":{getAthleteWeekPlanningEvents:async()=>[],getAthleteUpcomingHighlights:async()=>[]},
       "@/lib/avatar-storage":{resolveAvatarUrls:async(values:unknown[])=>values.map(()=>null)},
       "@/lib/db":{query:async()=>({rows:[]}),withDatabaseEgressComponent:async(_name:string,fn:()=>unknown)=>fn()},

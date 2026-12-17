@@ -76,6 +76,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     }
     const database = { query: db.query.bind(db), withTransaction: db.transaction.bind(db) };
     let coach = "coach";
+    let athlete = "alice";
     const access = load<typeof import("./access")>("src/lib/replay/access.ts", {
       "server-only": {}, "@/lib/db": database, "./edition-2026": edition,
     });
@@ -90,6 +91,23 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       "@/lib/db": database, "@/lib/timezone": timezone, "@/lib/replay/edition-2026": edition,
       "@/lib/replay/statistics-2026": statistics, "@/lib/replay/access": access,
     });
+    const viewActions = load<typeof import("../../app/athlete/replay/actions")>("src/app/athlete/replay/actions.ts", {
+      zod: { z }, "@/lib/current-user": { requireAthlete: async () => ({ athlete: { id: athlete } }) },
+      "@/lib/replay/access": access,
+    });
+
+    await db.exec(`
+      INSERT INTO "ReplayCampaign"(id,"clubId","coachId",name,season,start,"end")
+        VALUES ('retired','club','coach','Campagne personnalisée','2026','2026-01-01','2026-12-31');
+      INSERT INTO "AthleteReplay"(id,"campaignId","athleteId",stories)
+        VALUES ('retired-draft','retired','alice','[]');
+      INSERT INTO "ReplayPublication"(id,"replayId",snapshot,"availableAt")
+        VALUES ('retired-publication','retired-draft','[]',now()-interval '1 day');
+    `);
+    assert.equal(await access.hasPublishedReplay("alice"), false);
+    assert.equal((await access.getPublishedReplays("alice", "retired-publication")).length, 0);
+    await viewActions.recordReplayView("retired-publication", 1);
+    assert.deepEqual((await db.query('SELECT position FROM "ReplayView"')).rows, []);
 
     const period = { start: "2026-01-01", end: "2026-12-31" };
     await assert.rejects(actions.generateReplay2026("outside", period), /non autorisé/);
@@ -99,11 +117,14 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
 
     const settings = (profile: "batisseur" | "cascadeur") => ({
       ...edition.defaultReplaySettings, exportEnabled: true, guardianConsent: true,
-      dnaSettings: { profile, phrase: "Phrase du coach", traits: ["Audace", "", ""] },
+      dnaSettings: { profile },
       directionSettings: { family: "auto", joke: "{nombre} fois !" },
       results: [{ date: "2026-03-12", height: 1, points: 210, personalRecord: true }],
     });
-    await actions.updateReplay2026(alice, 0, { type: "settings", settings: settings("batisseur") });
+    const legacy = settings("batisseur");
+    await actions.updateReplay2026(alice, 0, {
+      type: "settings", settings: { ...legacy, dnaSettings: { ...legacy.dnaSettings, phrase: "Phrase du coach", traits: ["Audace", "", ""] } },
+    });
     await actions.updateReplay2026(leo, 0, { type: "settings", settings: settings("cascadeur") });
     const preview = await actions.previewReplay2026(alice);
     const other = await actions.previewReplay2026(leo);
@@ -112,7 +133,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     assert.equal(preview.snapshot.trainingTimeBasis, "planned");
     assert.equal(preview.snapshot.attendanceBasis, "group-and-individual");
     assert.deepEqual([preview.snapshot.attendanceDates, other.snapshot.attendanceDates], [["2026-02-18"], ["2026-03-15"]]);
-    assert.deepEqual([preview.snapshot.settings.dnaSettings?.profile, other.snapshot.settings.dnaSettings?.profile], ["batisseur", "cascadeur"]);
+    assert.deepEqual([preview.snapshot.settings.dnaSettings, other.snapshot.settings.dnaSettings], [{ profile: "batisseur" }, { profile: "cascadeur" }]);
     assert.deepEqual(preview.snapshot.progress?.scores, [4.5, 6]);
     assert.equal(preview.snapshot.groupDives, 49);
     assert.equal(preview.snapshot.repetitions[0].total, 18);
@@ -124,11 +145,15 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
 
     await actions.updateReplay2026(alice, 1, { type: "schedule", localTime: "2099-01-08T18:30" });
     const publication = (await db.query<{ id: string; utc: string }>(`
-      SELECT id,to_char("availableAt" AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS utc FROM "ReplayPublication"
-    `)).rows[0];
+      SELECT id,to_char("availableAt" AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS utc
+      FROM "ReplayPublication" WHERE "replayId"=$1
+    `, [alice])).rows[0];
     assert.equal(publication.utc, "2099-01-08 23:30");
     assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
     assert.equal((await access.getPublishedReplays("alice", null)).length, 0);
+    assert.equal(await access.hasPublishedReplay("alice"), false);
+    await viewActions.recordReplayView(publication.id, 1);
+    assert.deepEqual((await db.query('SELECT position FROM "ReplayView"')).rows, []);
     await assert.rejects(actions.updateReplay2026(alice, 2, { type: "refresh" }), /Annule/);
 
     await db.exec(`UPDATE "AthleteDiveRepetition" SET "repetitionsCompleted"=50 WHERE "athleteId"='alice' AND timestamp>'2026-02-01'`);
@@ -179,10 +204,19 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /modifié ailleurs/);
     await actions.updateReplay2026(alice, 5, { type: "schedule", localTime: "2099-07-08T18:30" });
     await db.exec(`UPDATE "ReplayPublication" SET "availableAt"=now() WHERE "withdrawnAt" IS NULL`);
-    const [published] = await access.getPublishedReplays("alice", null);
+    const listed = await access.getPublishedReplays("alice", null);
+    assert.equal(listed.length, 1);
+    assert.equal(await access.hasPublishedReplay("alice"), true);
+    const [published] = listed;
     assert.equal(edition.replay2026Schema.parse(published.snapshot).repetitions[0].total, 50);
     assert.equal((await access.getPublishedReplays("alice", published.id)).length, 1);
     assert.equal((await access.getPublishedReplays("leo", published.id)).length, 0);
+    athlete = "leo";
+    await viewActions.recordReplayView(published.id, 4);
+    assert.equal((await access.getPublishedReplays("alice", published.id))[0].position, null);
+    athlete = "alice";
+    await viewActions.recordReplayView(published.id, 3);
+    assert.equal((await access.getPublishedReplays("alice", published.id))[0].position, 3);
     await assert.rejects(actions.updateReplay2026(alice, 6, { type: "cancel" }), /déjà publié/);
   } finally {
     await db.close();

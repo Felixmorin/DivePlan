@@ -29,8 +29,6 @@ const resultSchema = z.object({
 export const replaySettingsSchema = z.object({
   dnaSettings: z.object({
     profile: z.enum(Object.keys(dnaProfiles) as [keyof typeof dnaProfiles, ...(keyof typeof dnaProfiles)[]]),
-    phrase: z.string().trim().max(100),
-    traits: z.array(z.string().trim().max(24)).length(3),
   }).nullable(),
   directionSettings: z.object({
     family: z.enum(["auto", "1", "2", "3", "4"]),
@@ -78,6 +76,11 @@ export const replay2026Schema = z.object({
 
 export type Replay2026 = z.infer<typeof replay2026Schema>;
 export type ReplaySettings = z.infer<typeof replaySettingsSchema>;
+export type Replay2026Athlete = {
+  id: string;
+  name: string;
+  groupName: string;
+};
 export type Replay2026Row = {
   id: string;
   athleteId: string;
