@@ -72,7 +72,7 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 | Story du prototype | Source dans DivePlan |
 | --- | --- |
 | 1. Ouverture | Prénom issu de `User`, club issu de `Club`, dates de `ReplayCampaign`. Le logo Mustang s’affiche pour le club correspondant. |
-| 2. Durée prévue des séances avec présence | Somme des durées du calendrier (`PlanningEvent.duration`) ou de la séance (`TrainingSession.duration`) pour la même liste de séances que la story Présences. |
+| 2. « Tu t’es entraîné » | Somme des durées du calendrier (`PlanningEvent.duration`) ou de la séance (`TrainingSession.duration`) pour la même liste de séances que la story Présences. |
 | 3. Présences | Séances complétées du groupe actuel sur la portion de la saison couverte par le Replay, selon le périmètre du profil. S’y ajoutent les séances individuelles du calendrier, les assignations et les complétions individuelles sur la période du Replay. Les absences, les séances ignorées et les annulations sont exclues. |
 | 4. Calendrier | Dates des séances retenues en heure de Toronto. Une case par date distincte, y compris lorsque deux séances ont eu lieu le même jour. |
 | 5. Transition « Faisons le compte » | Total des présences. |

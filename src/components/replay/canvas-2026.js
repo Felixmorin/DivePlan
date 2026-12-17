@@ -93,8 +93,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const durationLabel = training.minutes===null?'—':Math.floor(training.minutes/60)+' h '+String(training.minutes%60).padStart(2,'0')
  const plannedTrainingTime = athleteStats.trainingTimeBasis === 'planned'
  const countsAttendance = athleteStats.attendanceBasis === 'group-and-individual'
- const plannedHeading = countsAttendance ? 'Durée prévue des séances avec présence' : 'Durée prévue des séances complétées'
- const trainingLabel = (plannedTrainingTime ? plannedHeading : 'Temps d’entraînement chronométré')+' du '+period+' · '+durationLabel
+ const plannedHeading = countsAttendance ? 'Tu t’es entraîné' : 'Durée prévue des séances complétées'
+ const trainingLabel = countsAttendance
+  ? plannedHeading+' du '+period+' · '+durationLabel+' de durée prévue'
+  : (plannedTrainingTime ? plannedHeading : 'Temps d’entraînement chronométré')+' du '+period+' · '+durationLabel
  function storyProgress(active, progress) {
   const count = slides.length - 1
   const segmentWidth = (352 - (count - 1) * 6) / count
