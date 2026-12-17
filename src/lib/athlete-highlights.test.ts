@@ -98,7 +98,8 @@ test("real home page uses bounded highlights, keeps week and session data, and a
       getAthleteWeekPlanningEvents:async(args:unknown)=>{weekCalls++;assert.deepEqual(json(args),{...identity,includeOverlapping:true});return [];},
       getAthleteUpcomingHighlights:async(args:unknown)=>{calls++;assert.deepEqual(json(args),identity);if(fail)throw new Error("Synthetic SQL failure");return empty?[]:[{id:"camp",title:"Upcoming synthetic camp",type:"CAMP",startsAt:new Date("2026-11-03"),location:"Pool"}];}
     },
-    "@/lib/db":{withDatabaseEgressComponent:(_component:string,work:()=>unknown)=>work(),query:async(sql:string,args:unknown[])=>{assert.ok(sql.includes('"ReplayPublication"'));assert.ok(sql.includes('p."withdrawnAt" IS NULL'));assert.ok(sql.includes('p."availableAt"<=now()'));assert.deepEqual(json(args),['athlete-a']);return {rows:[],rowCount:0};}},
+    "@/lib/db":{withDatabaseEgressComponent:(_component:string,work:()=>unknown)=>work()},
+    "@/lib/replay/access":{hasPublishedReplay:async(athleteId:string)=>{assert.equal(athleteId,"athlete-a");return false;}},
     "@/lib/timezone":timezone,"@/lib/session-availability":{isSessionStartAvailable:()=>true}
   };
   for(const match of source.matchAll(/from "([^"]+)"/g))if(!(match[1] in dependencies))dependencies[match[1]]={};

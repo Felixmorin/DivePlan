@@ -1,26 +1,3 @@
-export type SessionObservation = {
-    date: string;
-    startedAt: string | null;
-    completedAt: string | null;
-    status: string;
-};
-export function sessionStatistics(rows: SessionObservation[]) {
-    const completed = rows.filter(r => r.status === 'COMPLETED');
-    const timed = completed.filter(r => r.startedAt && r.completedAt && new Date(r.completedAt).getTime() > new Date(r.startedAt).getTime());
-    const minutes = timed.reduce((n, r) => n + (new Date(r.completedAt!).getTime() - new Date(r.startedAt!).getTime()) / 60000, 0);
-    let streak = 0, best = 0;
-    const months = new Map<string, number>();
-    for (const row of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
-        if (row.status === 'COMPLETED') {
-            streak++;
-            best = Math.max(best, streak);
-            months.set(row.date.slice(0, 7), (months.get(row.date.slice(0, 7)) ?? 0) + 1);
-        }
-        else
-            streak = 0;
-    }
-    return { minutes: timed.length ? minutes : null, timed: timed.length, completed: completed.length, best, month: [...months].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null };
-}
 export type RatingObservation = {
     code: string;
     height: string;

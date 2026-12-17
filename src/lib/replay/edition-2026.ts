@@ -76,6 +76,11 @@ export const replay2026Schema = z.object({
 
 export type Replay2026 = z.infer<typeof replay2026Schema>;
 export type ReplaySettings = z.infer<typeof replaySettingsSchema>;
+export type Replay2026Athlete = {
+  id: string;
+  name: string;
+  groupName: string;
+};
 export type Replay2026Row = {
   id: string;
   athleteId: string;

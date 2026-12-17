@@ -13,14 +13,30 @@ export async function getReplay2026Preview(id: string, clubId: string, coachId: 
   return row ? { ...row, snapshot: replay2026Schema.parse(row.snapshot) } : null;
 }
 
+const availablePublications = `
+  FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId"
+  JOIN "ReplayCampaign" c ON c.id=r."campaignId"
+  WHERE r."athleteId"=$1 AND c.edition=$2 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now()
+`;
+
+export async function hasPublishedReplay(athleteId: string) {
+  const { rows } = await query(`SELECT 1 ${availablePublications} LIMIT 1`, [athleteId, replayEdition]);
+  return rows.length > 0;
+}
+
 export async function getPublishedReplays(athleteId: string, publicationId: string | null) {
   return (await query<{ id: string; snapshot: unknown; name: string; position: number | null }>(`
-    SELECT p.id,p.snapshot,c.name,v.position
-    FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId"
-    JOIN "ReplayCampaign" c ON c.id=r."campaignId"
-    LEFT JOIN "ReplayView" v ON v."publicationId"=p.id
-    WHERE r."athleteId"=$1 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now()
-      AND ($2::text IS NULL OR p.id=$2)
+    SELECT p.id,p.snapshot,c.name,(SELECT v.position FROM "ReplayView" v WHERE v."publicationId"=p.id) AS position
+    ${availablePublications}
+      AND ($3::text IS NULL OR p.id=$3)
     ORDER BY p."createdAt" DESC
-  `, [athleteId, publicationId])).rows;
+  `, [athleteId, replayEdition, publicationId])).rows;
+}
+
+export async function saveReplayPosition(athleteId: string, publicationId: string, position: number) {
+  await query(`
+    INSERT INTO "ReplayView" ("publicationId",position)
+    SELECT p.id,$4 ${availablePublications} AND p.id=$3
+    ON CONFLICT ("publicationId") DO UPDATE SET position=EXCLUDED.position,"lastViewedAt"=now()
+  `, [athleteId, replayEdition, publicationId, position]);
 }

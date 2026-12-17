@@ -4,15 +4,14 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { APP_TIME_ZONE, formatMontrealDate, toMontrealDateTimeInputValue } from "@/lib/timezone";
-import { dnaProfiles, replayStart, replayEnd, type Replay2026Row, type ReplaySettings } from "@/lib/replay/edition-2026";
-import type { Roster } from "@/lib/replay/model";
+import { dnaProfiles, replayStart, replayEnd, type Replay2026Athlete, type Replay2026Row, type ReplaySettings } from "@/lib/replay/edition-2026";
 import { Replay2026Player } from "@/components/replay/player-2026";
 import styles from "@/components/replay/replay.module.css";
 import { generateReplay2026, previewReplay2026, updateReplay2026 } from "./edition-actions";
 
 type Preview = Awaited<ReturnType<typeof previewReplay2026>>;
 
-export function Replay2026Studio({ roster, rows }: { roster: Roster[]; rows: Replay2026Row[] }) {
+export function Replay2026Studio({ roster, rows }: { roster: Replay2026Athlete[]; rows: Replay2026Row[] }) {
   const router = useRouter();
   const [period, setPeriod] = useState({ start: replayStart, end: replayEnd });
   const [preview, setPreview] = useState<Preview | null>(null);
