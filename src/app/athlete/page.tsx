@@ -11,8 +11,9 @@ import { addMontrealDays, formatMontrealDate, formatMontrealTime, startOfMontrea
 import { isSessionStartAvailable } from "@/lib/session-availability";
 import { AthletePageHeader } from "@/components/athlete/page-header";
 import { withDatabaseEgressComponent } from "@/lib/db";
-import { hasPublishedReplay } from "@/lib/replay/access";
+import { getAthleteReplayAvailability } from "@/lib/replay/access";
 import { ReplayLaunchBanner } from "@/components/replay/launch-banner";
+import { ReplaySurpriseBanner } from "@/components/replay/surprise-banner";
 import { demoRoutesEnabled } from "@/lib/demo-routes";
 
 export const dynamic = "force-dynamic";
@@ -22,14 +23,14 @@ export default async function AthleteTodayPage() {
   if (!athlete) redirect("/login");
 
 
-  const [readySession, weekEvents, weekSummary, nextHighlights] = await withDatabaseEgressComponent("initial_session_load", () => Promise.all([
+  const [readySession, weekEvents, weekSummary, nextHighlights, replay] = await withDatabaseEgressComponent("initial_session_load", () => Promise.all([
     getAssignedReadySession(athlete.id),
     getAthleteWeekPlanningEvents({ athleteId: athlete.id, clubId: athlete.clubId, groupId: athlete.groupId, includeOverlapping: true }),
     getAthleteCurrentWeekSummary(athlete.id),
-    getAthleteUpcomingHighlights({ athleteId: athlete.id, clubId: athlete.clubId, groupId: athlete.groupId })
+    getAthleteUpcomingHighlights({ athleteId: athlete.id, clubId: athlete.clubId, groupId: athlete.groupId }),
+    getAthleteReplayAvailability(athlete.id)
   ]), "/athlete");
 
-  const hasReplay = await hasPublishedReplay(athlete.id);
   const todayKey = toMontrealDateInputValue(new Date());
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = addMontrealDays(startOfMontrealWeek(), index);
@@ -51,7 +52,9 @@ export default async function AthleteTodayPage() {
 
       {demoRoutesEnabled() && <Link href="/athlete/simulation-demo" className="mb-5 block rounded-2xl border border-cyan-200/50 bg-[#102b41] p-4 font-black text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">Tester le vote des athlètes <span className="ml-2 text-xs font-bold text-cyan-200/70">MODE DÉMO</span></Link>}
 
-      {!!hasReplay && <ReplayLaunchBanner href="/athlete/replay" className="mb-5" />}
+      {replay && (replay.published
+        ? <ReplayLaunchBanner href="/athlete/replay" className="mb-5" />
+        : <ReplaySurpriseBanner availableAt={replay.availableAt} checkedAt={replay.checkedAt} />)}
       <section className="today-card" aria-labelledby="today-title">
         <div className="today-card-content">
           <span className="today-badge">Aujourd&apos;hui</span>

@@ -13,15 +13,22 @@ export async function getReplay2026Preview(id: string, clubId: string, coachId: 
   return row ? { ...row, snapshot: replay2026Schema.parse(row.snapshot) } : null;
 }
 
-const availablePublications = `
+const activePublications = `
   FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId"
   JOIN "ReplayCampaign" c ON c.id=r."campaignId"
-  WHERE r."athleteId"=$1 AND c.edition=$2 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now()
+  WHERE r."athleteId"=$1 AND c.edition=$2 AND p."withdrawnAt" IS NULL
 `;
 
-export async function hasPublishedReplay(athleteId: string) {
-  const { rows } = await query(`SELECT 1 ${availablePublications} LIMIT 1`, [athleteId, replayEdition]);
-  return rows.length > 0;
+const availablePublications = `${activePublications} AND p."availableAt"<=now()`;
+
+export async function getAthleteReplayAvailability(athleteId: string) {
+  const { rows } = await query<{ availableAt: Date; checkedAt: Date; published: boolean }>(`
+    SELECT p."availableAt",now() AS "checkedAt",p."availableAt"<=now() AS published
+    ${activePublications}
+    ORDER BY p."availableAt"
+    LIMIT 1
+  `, [athleteId, replayEdition]);
+  return rows[0] ?? null;
 }
 
 export async function getPublishedReplays(athleteId: string, publicationId: string | null) {
