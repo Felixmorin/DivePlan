@@ -2,6 +2,7 @@
 @font-face { font-family: Sans; src: url("/replay-2026/sans.ttf") format("truetype"); font-display: swap; }
 .stage { position: relative; width: min(100%, 45dvh); aspect-ratio: 1 / 2; overflow: hidden; container-type: inline-size; background: #080809; color: white; box-shadow: 0 0 64px #0009; margin-inline: auto; }
 .stage canvas { display: block; width: 100%; }
+.immersive { width: min(100%, calc(var(--replay-height, 100dvh) / 2)); box-shadow: none; }
 .stage button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .stage button:focus-visible { outline: 2px solid white; outline-offset: -4px; }
 .stage .previous, .stage .next, .stage .begin { position: absolute; border: 0; padding: 0; background: transparent; }

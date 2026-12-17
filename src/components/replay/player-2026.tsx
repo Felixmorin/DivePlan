@@ -5,10 +5,11 @@ import type { Replay2026 } from "@/lib/replay/edition-2026";
 import { createReplayCanvas } from "./canvas-2026";
 import styles from "./canvas-2026.module.css";
 
-export function Replay2026Player({ snapshot, initial = 0, onPosition }: {
+export function Replay2026Player({ snapshot, initial = 0, onPosition, immersive = false }: {
   snapshot: Replay2026;
   initial?: number;
   onPosition?: (position: number) => void;
+  immersive?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Awaited<ReturnType<typeof createReplayCanvas>> | null>(null);
@@ -130,7 +131,7 @@ export function Replay2026Player({ snapshot, initial = 0, onPosition }: {
   };
 
   const isFinal = scene.count > 0 && scene.index === scene.count - 1;
-  return <div className={styles.stage} role="group" aria-label="Lecteur Replay 2026" tabIndex={0}
+  return <div className={`${styles.stage}${immersive ? ` ${styles.immersive}` : ""}`} role="group" aria-label="Lecteur Replay 2026" tabIndex={0}
     onKeyDown={event => {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();

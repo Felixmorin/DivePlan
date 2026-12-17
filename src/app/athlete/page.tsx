@@ -12,6 +12,7 @@ import { isSessionStartAvailable } from "@/lib/session-availability";
 import { AthletePageHeader } from "@/components/athlete/page-header";
 import { withDatabaseEgressComponent } from "@/lib/db";
 import { hasPublishedReplay } from "@/lib/replay/access";
+import { ReplayLaunchBanner } from "@/components/replay/launch-banner";
 import { demoRoutesEnabled } from "@/lib/demo-routes";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ export default async function AthleteTodayPage() {
 
       {demoRoutesEnabled() && <Link href="/athlete/simulation-demo" className="mb-5 block rounded-2xl border border-cyan-200/50 bg-[#102b41] p-4 font-black text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">Tester le vote des athlètes <span className="ml-2 text-xs font-bold text-cyan-200/70">MODE DÉMO</span></Link>}
 
-      {!!hasReplay && <Link href="/athlete/replay" prefetch={false} className="mb-5 block rounded-2xl bg-[#D9FF43] p-6 text-[#131B19]"><strong>Ton année mérite d’être célébrée.</strong><span className="block">Découvrir mon Replay →</span></Link>}
+      {!!hasReplay && <ReplayLaunchBanner href="/athlete/replay" className="mb-5" />}
       <section className="today-card" aria-labelledby="today-title">
         <div className="today-card-content">
           <span className="today-badge">Aujourd&apos;hui</span>
