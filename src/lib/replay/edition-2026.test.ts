@@ -99,11 +99,14 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
 
     const settings = (profile: "batisseur" | "cascadeur") => ({
       ...edition.defaultReplaySettings, exportEnabled: true, guardianConsent: true,
-      dnaSettings: { profile, phrase: "Phrase du coach", traits: ["Audace", "", ""] },
+      dnaSettings: { profile },
       directionSettings: { family: "auto", joke: "{nombre} fois !" },
       results: [{ date: "2026-03-12", height: 1, points: 210, personalRecord: true }],
     });
-    await actions.updateReplay2026(alice, 0, { type: "settings", settings: settings("batisseur") });
+    const legacy = settings("batisseur");
+    await actions.updateReplay2026(alice, 0, {
+      type: "settings", settings: { ...legacy, dnaSettings: { ...legacy.dnaSettings, phrase: "Phrase du coach", traits: ["Audace", "", ""] } },
+    });
     await actions.updateReplay2026(leo, 0, { type: "settings", settings: settings("cascadeur") });
     const preview = await actions.previewReplay2026(alice);
     const other = await actions.previewReplay2026(leo);
@@ -112,7 +115,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     assert.equal(preview.snapshot.trainingTimeBasis, "planned");
     assert.equal(preview.snapshot.attendanceBasis, "group-and-individual");
     assert.deepEqual([preview.snapshot.attendanceDates, other.snapshot.attendanceDates], [["2026-02-18"], ["2026-03-15"]]);
-    assert.deepEqual([preview.snapshot.settings.dnaSettings?.profile, other.snapshot.settings.dnaSettings?.profile], ["batisseur", "cascadeur"]);
+    assert.deepEqual([preview.snapshot.settings.dnaSettings, other.snapshot.settings.dnaSettings], [{ profile: "batisseur" }, { profile: "cascadeur" }]);
     assert.deepEqual(preview.snapshot.progress?.scores, [4.5, 6]);
     assert.equal(preview.snapshot.groupDives, 49);
     assert.equal(preview.snapshot.repetitions[0].total, 18);

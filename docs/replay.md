@@ -67,7 +67,7 @@ Les tests automatisés ne remplacent pas une recette visuelle dans un navigateur
 
 ## Édition Canvas 2026
 
-Le studio Replay présente l’édition Canvas au-dessus des campagnes personnalisées. Le coach choisit une période en 2026 et génère un brouillon par athlète. Les réglages du brouillon comprennent les six profils ADN du prototype, leurs descriptions et qualités, la direction, la blague `{nombre}`, les résultats officiels et le consentement à l’export. Les deux parcours chargent le même lecteur Canvas et produisent la carte PNG de 1080 × 1920 pixels.
+Le studio Replay présente l’édition Canvas au-dessus des campagnes personnalisées. Le coach choisit une période en 2026 et génère un brouillon par athlète. Les réglages du brouillon comprennent le choix du profil ADN, la direction, la blague `{nombre}`, les résultats officiels et le consentement à l’export. Les deux parcours chargent le même lecteur Canvas et produisent la carte PNG de 1080 × 1920 pixels.
 
 | Story du prototype | Source dans DivePlan |
 | --- | --- |
@@ -84,7 +84,7 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 | 11. Direction | Famille enregistrée, ou famille déduite du code. Le brouillon conserve la sélection du coach et la blague. |
 | 12. Progression | Moyennes par passage de simulation, comparées sur deux fenêtres d’au moins trois observations pour un même code et une même hauteur. |
 | 13. Moments de gloire et transition ADN | Résultats officiels datés saisis par le coach. Les simulations, listes et événements du calendrier ne constituent pas des résultats officiels. |
-| 14. Profil ADN | Profil, texte et qualités définis par le coach pour l’athlète et la période. |
+| 14. Profil ADN | Profil choisi par le coach pour l’athlète et la période. Le lecteur affiche automatiquement la phrase associée. |
 | 15. « Quelle année ! » | Prénom, profil et récapitulatif du brouillon figé. |
 
 La story et le segment de progression disparaissent ensemble lorsqu’une source optionnelle manque. Les dates sont interprétées dans le fuseau de DivePlan (`America/Toronto`). Les heures locales ambiguës ou inexistantes lors d’un changement d’heure sont refusées. La publication utilise `ReplayPublication.availableAt` en UTC et emporte une copie du brouillon. Le report conserve cette copie et l’annulation rouvre le brouillon. L’accueil, l’historique et l’URL directe vérifient l’identité du titulaire et l’heure côté serveur. La visibilité se déclenche au premier accès admissible.

@@ -1365,39 +1365,34 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const dnaProfiles = {
   infatigable: {
    name:'L’Infatigable', phrase:'Tu te présentes, tu travailles, tu recommences.',
-   traits:['Assiduité','Endurance','Détermination'], angle:-.16, arms:[[-102,1],[98,59]], feet:[[-70,141],[69,111]], accent:'#ff4263'
+   angle:-.16, arms:[[-102,1],[98,59]], feet:[[-70,141],[69,111]], accent:'#ff4263'
   },
   explorateur: {
    name:'L’Explorateur', phrase:'Tu avances en découvrant.',
-   traits:['Curiosité','Adaptabilité','Audace'], angle:-.09, arms:[[-83,69],[105,-51]], feet:[[-56,142],[57,129]], accent:'#ff94a9'
+   angle:-.09, arms:[[-83,69],[105,-51]], feet:[[-56,142],[57,129]], accent:'#ff94a9'
   },
   batisseur: {
    name:'Le Bâtisseur', phrase:'Tu construis quelque chose de solide.',
-   traits:['Patience','Progression','Persévérance'], angle:.08, arms:[[-77,25],[87,29]], feet:[[-48,143],[55,143]], accent:'#ff6657'
+   angle:.08, arms:[[-77,25],[87,29]], feet:[[-48,143],[55,143]], accent:'#ff6657'
   },
   cascadeur: {
    name:'Le Cascadeur', phrase:'Les grands défis t’attirent.',
-   traits:['Courage','Agilité','Maîtrise'], angle:-.32, arms:[[-103,-32],[105,-51]], feet:[[-86,94],[90,101]], accent:'#ff3058'
+   angle:-.32, arms:[[-103,-32],[105,-51]], feet:[[-86,94],[90,101]], accent:'#ff3058'
   },
   perfectionniste: {
    name:'Le Perfectionniste', phrase:'Tu recommences jusqu’à ce que ce soit juste.',
-   traits:['Rigueur','Attention','Ténacité'], angle:.12, arms:[[-60,26],[77,58]], feet:[[-45,143],[51,143]], accent:'#ff719c'
+   angle:.12, arms:[[-60,26],[77,58]], feet:[[-45,143],[51,143]], accent:'#ff719c'
   },
   technicien: {
    name:'Le Technicien', phrase:'Chez toi, la précision n’arrive pas par hasard.',
-   traits:['Constance','Précision','Contrôle'], angle:0, arms:[[-97,38],[98,38]], feet:[[-36,143],[36,143]], accent:'#ffb0bc'
+   angle:0, arms:[[-97,38],[98,38]], feet:[[-36,143],[36,143]], accent:'#ffb0bc'
   }
  }
  const dnaSettings=athleteStats.settings.dnaSettings
  function getDna() {
   const key=dnaSettings?.profile
   if(!Object.hasOwn(dnaProfiles,key))return null
-  const profile=dnaProfiles[key]
-  return {
-   ...profile, key,
-   phrase:typeof dnaSettings.phrase==='string' ? dnaSettings.phrase.trim() || profile.phrase : profile.phrase,
-   traits:profile.traits.map((trait,i)=>typeof dnaSettings.traits?.[i]==='string' ? dnaSettings.traits[i].trim() || trait : trait)
-  }
+  return {...dnaProfiles[key], key}
  }
  const dnaDuration=13
  function ellipse(x,y,rx,ry,color){
@@ -1566,7 +1561,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  }
  function dnaLabel(){
   const profile=getDna()
-  return profile?'Ton ADN d’athlète. '+profile.name+'. '+profile.phrase+' '+profile.traits.join(', '):'Ton ADN d’athlète. Le coach peut choisir ton profil.'
+  return profile?'Ton ADN d’athlète. '+profile.name+'. '+profile.phrase:'Ton ADN d’athlète. Le coach peut choisir ton profil.'
  }
  function dna(t){
   loveSky()
@@ -1621,7 +1616,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    reveal(t,7.05,()=>{
     c.fillStyle='#ff315766';c.fillRect(72,564,256,1)
     c.font='16px Sans';c.textAlign='center';c.fillStyle='#fff2ee';c.fillText(profile.phrase,200,607,350)
-     c.font='13px Sans';c.fillStyle='#ffafbe';c.fillText(profile.traits.join(' · '),200,646,350)
    })
   c.restore()
  }

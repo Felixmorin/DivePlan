@@ -147,27 +147,19 @@ function ReplaySettingsDialog({ row, close, save, pending, error }: {
   row: Replay2026Row; close: () => void; save: (settings: ReplaySettings) => void; pending: boolean; error: string;
 }) {
   const [settings, setSettings] = useState(row.settings);
-  const dna = settings.dnaSettings;
   const editResult = (index: number, result: ReplaySettings["results"][number]) => {
     setSettings(current => ({ ...current, results: current.results.map((r, i) => i === index ? result : r) }));
   };
   return <div className={styles.overlay}><form role="dialog" aria-modal="true" aria-labelledby="replay-settings-heading" className={styles.dialog}
     onSubmit={event => { event.preventDefault(); save(settings); }}>
     <h2 id="replay-settings-heading">Réglages du Replay 2026</h2>
-    <label>Profil ADN <select value={dna?.profile ?? ""} onChange={e => {
+    <label>Profil ADN <select value={settings.dnaSettings?.profile ?? ""} onChange={e => {
       const profile = e.target.value as keyof typeof dnaProfiles | "";
-      setSettings({ ...settings, dnaSettings: profile ? { profile, phrase: "", traits: ["", "", ""] } : null });
+      setSettings({ ...settings, dnaSettings: profile ? { profile } : null });
     }}>
       <option value="">Aucun profil</option>
       {Object.entries(dnaProfiles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
     </select></label>
-    {dna && <>
-      <label>Description ADN <textarea maxLength={100} value={dna.phrase} onChange={e => setSettings({ ...settings, dnaSettings: { ...dna, phrase: e.target.value } })}/></label>
-      {dna.traits.map((trait, i) => <label key={i}>Qualité {i + 1}
-        <input maxLength={24} value={trait} onChange={e => setSettings({ ...settings, dnaSettings: { ...dna, traits: dna.traits.map((value, index) => index === i ? e.target.value : value) } })}/>
-      </label>)}
-      <small>Les champs vides reprennent le texte proposé pour ce profil.</small>
-    </>}
     <label>Direction <select value={settings.directionSettings.family} onChange={e => setSettings({
       ...settings, directionSettings: { ...settings.directionSettings, family: e.target.value as ReplaySettings["directionSettings"]["family"] },
     })}><option value="auto">Automatique</option><option value="1">Avant</option><option value="2">Arrière</option><option value="3">Renversé</option><option value="4">Retourné</option></select></label>
