@@ -166,6 +166,7 @@ function ReplaySettingsDialog({ row, close, save, pending, error }: {
     <small>Utilise {"{nombre}"} pour insérer le total.</small>
     <fieldset>
       <legend>Résultats officiels validés par le coach</legend>
+      <p>Ces scores alimentent la page d’évolution en compétition du Replay. Ajoute au moins deux résultats à des dates différentes pour une même hauteur afin de calculer la variation.</p>
       {settings.results.map((result, index) => <fieldset key={index}>
         <legend>Résultat {index + 1}</legend>
         <label>Date<input type="date" required min={row.start} max={row.end} value={result.date} onChange={e => editResult(index, { ...result, date: e.target.value })}/></label>

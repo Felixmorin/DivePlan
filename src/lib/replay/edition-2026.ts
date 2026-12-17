@@ -9,7 +9,7 @@ export const dnaProfiles = {
   explorateur: "L’Explorateur",
   batisseur: "Le Bâtisseur",
   cascadeur: "Le Cascadeur",
-  perfectionniste: "Le Perfectionniste",
+  perfectionniste: "Le Persévérant",
   technicien: "Le Technicien",
 };
 
