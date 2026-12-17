@@ -13,27 +13,3 @@
   color: white;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-
-.navigation {
-  position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.navigation a {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  border: 1px solid #ffffff25;
-  border-radius: 24px;
-  background: #120b10a6;
-  color: white;
-  text-decoration: none;
-}
-
-.navigation a:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-.close { width: 44px; }
-.history { padding: 0 14px; font-size: 13px; }

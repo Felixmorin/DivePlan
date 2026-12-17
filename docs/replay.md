@@ -6,7 +6,7 @@ Depuis la page Replay, le coach choisit une période en 2026 et génère un brou
 
 Le studio des campagnes personnalisées a été retiré. Ses anciennes données restent en base pour l’archivage. La page coach, les accès athlète et le suivi de lecture utilisent l’édition Canvas 2026.
 
-Sur téléphone, « Découvrir mon Replay » ouvre directement la première scène du dernier Replay publié dans un lecteur immersif occupant tout l’écran disponible. Le Replay publié joue les animations complètes, même si l’appareil réduit les animations de l’interface. Le clic demande aussi le plein écran natif lorsque le navigateur l’autorise ; sinon, le lecteur reste étendu à la fenêtre du navigateur. « Mes Replay » ouvre l’historique, la croix revient à l’accueil athlète et quitter le lecteur rétablit le défilement et sort du plein écran natif.
+Sur téléphone, « Découvrir mon Replay » ouvre directement la première scène du dernier Replay publié dans un lecteur immersif occupant tout l’écran disponible. Le Replay publié joue les animations complètes, même si l’appareil réduit les animations de l’interface. Le clic demande aussi le plein écran natif lorsque le navigateur l’autorise ; sinon, le lecteur reste étendu à la fenêtre du navigateur. La croix, alignée avec le bouton Pause, revient à l’accueil athlète, rétablit le défilement et sort du plein écran natif.
 
 ## Sources des stories
 

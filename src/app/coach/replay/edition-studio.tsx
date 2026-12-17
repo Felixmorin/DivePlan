@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { APP_TIME_ZONE, formatMontrealDate, toMontrealDateTimeInputValue } from "@/lib/timezone";
@@ -15,11 +15,52 @@ export function Replay2026Studio({ roster, rows }: { roster: Replay2026Athlete[]
   const router = useRouter();
   const [period, setPeriod] = useState({ start: replayStart, end: replayEnd });
   const [preview, setPreview] = useState<Preview | null>(null);
+  const previewOverlay = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState<"native" | "expanded" | null>(null);
   const [reviewed, setReviewed] = useState<{ id: string; revision: number } | null>(null);
   const [schedule, setSchedule] = useState<Pick<Replay2026Row, "id" | "revision" | "status" | "availableAt"> | null>(null);
   const [settingsRow, setSettingsRow] = useState<Replay2026Row | null>(null);
   const [error, setError] = useState("");
   const [pending, transition] = useTransition();
+
+  useEffect(() => {
+    function syncFullscreen() {
+      const active = previewOverlay.current !== null && document.fullscreenElement === previewOverlay.current;
+      setFullscreen(current => active ? "native" : current === "native" ? null : current);
+    }
+
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  function closePreview() {
+    setFullscreen(null);
+    setPreview(null);
+  }
+
+  async function toggleFullscreen() {
+    const overlay = previewOverlay.current;
+    if (!overlay) return;
+
+    if (document.fullscreenElement === overlay) {
+      await document.exitFullscreen().catch(() => {});
+      return;
+    }
+    if (fullscreen === "expanded") {
+      setFullscreen(null);
+      return;
+    }
+
+    if (document.fullscreenEnabled) {
+      try {
+        await overlay.requestFullscreen();
+        return;
+      } catch {
+        if (previewOverlay.current !== overlay) return;
+      }
+    }
+    setFullscreen("expanded");
+  }
 
   function run(action: () => Promise<void>) {
     transition(async () => {
@@ -104,12 +145,16 @@ export function Replay2026Studio({ roster, rows }: { roster: Replay2026Athlete[]
       })}
       {!roster.length && <p>Aucun athlète actif dans tes groupes.</p>}
     </div>
-    {preview && <div className={styles.overlay}>
-      <section role="dialog" aria-modal="true" aria-label="Prévisualisation Replay 2026">
+    {preview && <div ref={previewOverlay} className={`${styles.overlay}${fullscreen ? ` ${styles.fullscreenPreview}` : ""}`}
+      onKeyDown={event => {
+        if (event.key === "Escape" && fullscreen === "expanded") setFullscreen(null);
+      }}>
+      <section className={styles.previewDialog} role="dialog" aria-modal="true" aria-label="Prévisualisation Replay 2026">
         <div className={styles.toolbar}>
-          <button onClick={() => setPreview(null)}>Quitter l’aperçu</button>
+          <button onClick={closePreview}>Quitter l’aperçu</button>
+          <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? "Quitter le plein écran" : "Plein écran"}</button>
           {!preview.frozen && preview.snapshot.attendanceBasis === "group-and-individual" && <button onClick={() => {
-            setPreview(null);
+            closePreview();
             setSchedule({ id: preview.id, revision: preview.revision, status: "draft", availableAt: null });
           }}>Programmer la publication</button>}
           {!preview.frozen && preview.snapshot.attendanceBasis !== "group-and-individual" && <button disabled={pending}
@@ -118,7 +163,9 @@ export function Replay2026Studio({ roster, rows }: { roster: Replay2026Athlete[]
         {!preview.frozen && preview.snapshot.attendanceBasis !== "group-and-individual" &&
           <p className={styles.dialog}>Actualise le brouillon pour recalculer les présences et leur durée avant de programmer la publication.</p>}
         {error && <p role="alert">{error}</p>}
-        <Replay2026Player key={preview.id + ":" + preview.revision} snapshot={preview.snapshot}/>
+        <div className={styles.previewPlayer}>
+          <Replay2026Player key={preview.id + ":" + preview.revision} snapshot={preview.snapshot} immersive={fullscreen !== null}/>
+        </div>
       </section>
     </div>}
     {schedule && <div className={styles.overlay}>

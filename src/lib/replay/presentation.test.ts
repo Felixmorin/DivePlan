@@ -93,6 +93,7 @@ test("le Replay publié anime sa scène d’accueil même si le téléphone réd
   const { Replay2026Player } = load<{ Replay2026Player: (props: Record<string, unknown>) => Element }>(
     "src/components/replay/player-2026.tsx", {
       react: hooks,
+      "next/link": { default: "link" }, "lucide-react": { X: "icon" },
       "./canvas-2026.module.css": { default: {} },
       "./canvas-2026": { createReplayCanvas: async (_canvas: unknown, _snapshot: unknown, reduce: boolean) => {
         return { slides: [{ label: "Accueil" }, { label: "Fin" }], render: (_index: number, time: number) => rendered.push(reduce ? 3 : time) };
@@ -105,14 +106,13 @@ test("le Replay publié anime sa scène d’accueil même si le téléphone réd
   const { PublishedPlayer } = load<{ PublishedPlayer: (props: { id: string; snapshot: typeof snapshot }) => Element }>(
     "src/app/athlete/replay/published-player.tsx", {
       react: hooks,
-      "next/link": { default: "link" }, "lucide-react": { X: "icon" },
       "@/components/replay/player-2026": { Replay2026Player },
       "./actions": { recordReplayView: async () => {} },
       "./published-player.module.css": { default: {} },
     }, { document: { body: { style: {} } } },
   );
 
-  const [player] = PublishedPlayer({ id: "latest", snapshot }).props.children as Element[];
+  const player = PublishedPlayer({ id: "latest", snapshot }).props.children as Element;
   Replay2026Player(player.props);
   await Promise.resolve();
   frame(1100);

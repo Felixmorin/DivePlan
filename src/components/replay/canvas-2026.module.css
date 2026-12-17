@@ -4,7 +4,7 @@
 .stage canvas { display: block; width: 100%; }
 .immersive { width: min(100%, calc(var(--replay-height, 100dvh) / 2)); box-shadow: none; }
 .stage button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.stage button:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+.stage :is(button, a):focus-visible { outline: 2px solid white; outline-offset: -4px; }
 .stage .previous, .stage .next, .stage .begin { position: absolute; border: 0; padding: 0; background: transparent; }
 .previous, .next { top: 0; bottom: 0; width: 50%; }
 .previous:disabled { cursor: default; }
@@ -12,7 +12,11 @@
 .next { right: 0; }
 .begin { left: 27.5%; top: 81.875%; width: 45%; height: 6.75%; border-radius: 50cqw; }
 .begin:hover { background: #ffffff14; }
-.stage .pause { position: absolute; z-index: 2; right: 4%; top: 2.75%; width: 11%; height: 5.5%; padding: 0; display: grid; place-items: center; border: 1px solid #ffffff25; border-radius: 50%; background: #120b10a6; color: white; }
+.stage :is(.pause, .close) { position: absolute; z-index: 2; top: 2.75%; width: 11%; aspect-ratio: 1; padding: 0; display: grid; place-items: center; border: 1px solid #ffffff25; border-radius: 50%; background: #120b10a6; color: white; }
+.immersive :is(.pause, .close) { width: max(44px, 11%); }
+.pause { right: 4%; }
+.close { left: 4%; }
+.close svg { width: 50%; height: 50%; }
 .pause svg { width: 45%; height: 45%; fill: currentColor; }
 .actions { position: absolute; bottom: 2%; left: 6%; right: 6%; display: flex; gap: 2cqw; animation: reveal .38s ease both; }
 .stage .actions button { flex: 1; color: #fff6f2; border: 1px solid #ff789557; border-radius: 28px; background: #27131d; padding: 2.5cqw 1.3cqw; min-height: 10.5cqw; font: 3.25cqw Sans, sans-serif; white-space: nowrap; }
