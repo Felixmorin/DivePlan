@@ -1,0 +1,25 @@
+.banner {
+  display: block;
+  width: 100%;
+  max-width: 783px;
+  overflow: hidden;
+  border-radius: 4.6% / 17%;
+  background: #062654;
+}
+
+.banner:focus-visible {
+  outline: 3px solid #006de7;
+  outline-offset: 4px;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (hover: hover) {
+  .banner:hover .image {
+    filter: brightness(1.08);
+  }
+}
