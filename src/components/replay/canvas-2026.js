@@ -954,15 +954,20 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  // All completed repetitions for the selected athlete and period, before ranking.
  const allCounts=athleteStats.repetitions
  const perCode = new Map()
- for(const {code,total} of allCounts){
+ for(const {code,total,height} of allCounts){
   const key=code?.trim().toUpperCase(), n=Number(total)
-  if(key && Number.isSafeInteger(n)&&n>0) perCode.set(key,(perCode.get(key)||0)+n)
+  if(!key || !Number.isSafeInteger(n) || n<=0)continue
+  const entry=perCode.get(key) ?? {code:key,count:0,heights:new Set()}
+  entry.count+=n
+  entry.heights.add(height ?? null)
+  perCode.set(key,entry)
  }
- const ranking = [...perCode]
-  .filter(([code,count]) => code && Number.isInteger(count) && count > 0)
-  .map(([code,count])=>({code,count}))
-  .sort((a,b)=>b.count-a.count).slice(0,5)
- const favoriteCode = ranking[0]?.code
+ const ranking = [...perCode.values()].sort((a,b)=>b.count-a.count).slice(0,5).map(({code,count,heights})=>{
+  const labels=[...heights].filter(height=>height!==null).sort((a,b)=>a-b).map(height=>numberFR(height)+' m')
+  if(heights.has(null))labels.push('Hauteur inconnue')
+  return {code,count,heightLabel:labels.join(' · ')}
+ })
+ const favorite = ranking[0]
  const heartCenter = {x:200,y:404}
  const curveSamples = Array.from({length:201},(_,i)=>{
   const a = Math.PI + i*Math.PI/100
@@ -1069,9 +1074,11 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   if(leave<1) {
    beacon(200+80*Math.sin(leave*Math.PI),455+(outline[0].y-455)*leave-74*Math.sin(leave*Math.PI*2),1)
   } else beacon(x,y,1-fill)
-  reveal(time,5.48,()=>{
+  if(favorite)reveal(time,5.48,()=>{
    label('Ton plongeon préféré',200,187,22,0)
-   displayLine(favoriteCode || '—',417,78,'#fff',199)
+   displayLine(favorite.code,417,78,'#fff',199)
+   c.fillStyle='#fff0f3';c.font='16px Sans';c.textAlign='center'
+   c.fillText(favorite.heightLabel,200,450,170)
   })
   reveal(time,7.4,()=>label('Une belle histoire d’amour…',200,626,20,0))
   reveal(time,9.56,()=>label('Mais tu n’as pas été très fidèle.',200,673,19,0,'#ff8296'))
@@ -1158,7 +1165,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   c.globalAlpha=smoothStep(time/.23)
   flyShards(time)
   c.restore()
-  ranking.forEach(({code,count},row)=>{
+  ranking.forEach(({code,count,heightLabel},row)=>{
    const elapsed=time-1.04-row*.19
    const amount=smoothStep(elapsed/.94)
    const baseline=250+79*row
@@ -1173,6 +1180,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.font='14px Sans'
    c.textAlign='right'
    c.fillText(numberFR(Math.round(count*amount))+' répétitions',370,baseline,165)
+   c.textAlign='left'
+   c.fillStyle='#ffafbe'
+   c.font='12px Sans'
+   c.fillText(heightLabel,66,baseline+37,304)
    c.restore()
   })
   if(ranking.length>1) reveal(time,3.58,()=>{
@@ -1622,7 +1633,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ['Plongeons',personalDives ? totalText : '—'],
   [plannedTrainingTime ? 'Durée prévue' : 'Temps d’entraînement',durationLabel],
   [countsAttendance ? 'Présences' : 'Séances',numberFR(training.sessions)],
-  ['Plongeon préféré',favoriteCode||'—']
+  favorite ? ['Plongeon préféré',favorite.code,favorite.heightLabel] : ['Plongeon préféré','—']
  ]
  function finaleConfetti(t, centerY) {
   const age=t-4.1
@@ -1761,10 +1772,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    const rule=c.createLinearGradient(28,0,372,0)
    rule.addColorStop(0,'#ff244c00');rule.addColorStop(.5,'#ff6081b3');rule.addColorStop(1,'#ff244c00')
    c.fillStyle=rule
-   for(const y of [487,547,606])c.fillRect(28,y,344,1)
+   for(const y of [487,547,favorite?614:606])c.fillRect(28,y,344,1)
    c.fillStyle='#ff53764a';c.fillRect(200,495,1,104)
   })
-  recap.forEach(([title,value],i)=>{
+  recap.forEach(([title,value,detail],i)=>{
    const p=ease((elapsed-2.5-i*.36)/.82)
    if(!p)return
    c.save()
@@ -1775,6 +1786,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.fillText(value,x,y,144)
    c.fillStyle='#ffbdc7';c.font='12px Sans'
    c.fillText(title,x,y+16,152)
+   if(detail){
+    c.font='9px Sans'
+    c.fillText(detail,x,y+27,152)
+   }
    c.restore()
   })
   reveal(elapsed,5.12,()=>displayLine(congratulations,653,47))
@@ -1983,9 +1998,9 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ...(groupDives ? [{draw:drawGroup,duration:groupDuration,label:'Ton groupe a fait '+numberFR(groupDives)+' plongeons. Ta part · '+percentFR(share)+'.',still:t=>t<2.35?2:t<4.95?4:t<8.42?7:10}]:[]),
   ...(personalDives ? [{draw:drawPersonal,duration:personalDuration,label:totalText+' plongeons personnels.',still:10}]:[]),
   ...(totalHeight ? [{draw:drawHeight,duration:heightDuration,label:heightText+' de hauteur cumulée mesurable. '+towerLabel+'.',still:11}]:[]),
-  ...(favoriteCode ? [
-   {draw:drawFavorite,duration:favoriteDuration,label:'Ton plongeon préféré · '+favoriteCode+'.',still:t=>t<5.4?4.8:t<9.5?8.5:10.3},
-   {draw:drawRanking,duration:6.5,label:'Top '+ranking.length+'. '+ranking.map(item=>item.code+' · '+item.count+' répétitions').join(', '),still:6},
+  ...(favorite ? [
+   {draw:drawFavorite,duration:favoriteDuration,label:'Ton plongeon préféré · '+favorite.code+' · '+favorite.heightLabel+'.',still:t=>t<5.4?4.8:t<9.5?8.5:10.3},
+   {draw:drawRanking,duration:6.5,label:'Top '+ranking.length+'. '+ranking.map(item=>item.code+' · '+item.heightLabel+' · '+item.count+' répétitions').join(', '),still:6},
   ]:[]),
   ...(direction ? [{draw:drawDirection,duration:10.8,label:directionLabel(),still:10.4}]:[]),
   ...(hasProgress ? [{draw:drawProgress,duration:progressDuration,still:12.8,label:'Progression en simulation · '+seasonProgress.code+' · '+chartHeight+' m · '+seasonProgress.scores.map(n=>formatScore(n)).join(' à ')+' · '+seasonProgress.dates.map(dateLabel).join(' au ')}]:[]),

@@ -79,8 +79,8 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 | 6. Groupe | Somme des répétitions de la période pour les membres du groupe actuel dans le même club. |
 | 7. Plongeons personnels | `AthleteDiveRepetition` pour l’athlète. La vue réunit le journal de piscine, les passages de simulation terminés et les répétitions manuelles. |
 | 8. Hauteur cumulée | Somme du nombre de répétitions multiplié par leur hauteur mesurable. Les hauteurs personnalisées sans mesure explicite sont exclues de la somme. |
-| 9. Plongeon préféré | Code ayant le plus de répétitions, toutes hauteurs confondues. |
-| 10. Classement | Jusqu’à cinq codes par total de répétitions. |
+| 9. Plongeon préféré | Code ayant le plus de répétitions, toutes hauteurs confondues, avec le détail des hauteurs travaillées. |
+| 10. Classement | Jusqu’à cinq codes par total de répétitions, avec les hauteurs travaillées pour chaque code. |
 | 11. Direction | Famille enregistrée, ou famille déduite du code. Le brouillon conserve la sélection du coach et la blague. |
 | 12. Progression | Moyennes par passage de simulation, comparées sur deux fenêtres d’au moins trois observations pour un même code et une même hauteur. |
 | 13. Moments de gloire et transition ADN | Résultats officiels datés saisis par le coach. Les simulations, listes et événements du calendrier ne constituent pas des résultats officiels. |
