@@ -83,7 +83,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   c.restore()
  }
 
- const statsSourceLabel = 'Statistiques de la période'
  const training = {minutes:athleteStats.trainingMinutes,sessions:athleteStats.completedSessions}
  const fullDays = Math.floor(training.minutes/1440)
  const replayYear = Number(athleteStats.start.slice(0,4))
@@ -289,7 +288,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    label(fullDays?'Au moins '+fullDays+(fullDays===1?' jour':' jours'):'Du temps passé à t’entraîner',200,638,22,0)
    label('où tu aurais pu faire la grasse matinée…',200,670,14,0,'#ead9df')
   })
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
  }
 
  const dayMs=86400000
@@ -614,7 +612,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    displayLine('TOI.',550 + 48 * (1 - punch),166,'#ff2347')
    c.restore()
   }
-  label(statsSourceLabel,200,754,10,.3,'#c4adb4')
  }
 
  const totalText = numberFR(personalDives)
@@ -632,7 +629,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ribbon(time + 2, 2)
   c.restore()
   storyHeader(clamp(time / duration))
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
  }
  function reveal(time, delay, paint) {
   const progress = ease((time - delay) / .56)
@@ -786,7 +782,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   reveal(time,6.68,()=>label('Volontairement.',200,571,25,0))
   c.restore()
   storyHeader(clamp(time/personalDuration))
-  label(statsSourceLabel,200,754,10,.3,'#c4adb4')
  }
 
  const heightDuration = 12
@@ -951,7 +946,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   c.restore()
   if (time>=heightDuration) return
   storyHeader(clamp(time/heightDuration))
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
  }
 
  const favoriteDuration = 11.8
@@ -1103,7 +1097,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   }
   if(layerOnly) return
   storyHeader(clamp(time/favoriteDuration))
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
  }
 
  // Split the heart into pointed shards, then reshape each shard into a segment of a bar.
@@ -1186,7 +1179,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   })
   else if (!ranking.length) label('Classement indisponible',200,407,18,0)
   storyHeader(clamp(time/6.5))
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
  }
 
  const families = ['Avant', 'Arrière', 'Renversé', 'Retourné'];
@@ -1294,7 +1286,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   reveal(t,7.25,()=>captionLines(d.joke,646))
   if(t>=.65){
    storyHeader(clamp(t/10.8))
-   label(statsSourceLabel,200,756,10,.3,'#c4adb4')
   }
  }
  function directionLabel(){
@@ -1607,7 +1598,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   }else if(sceneReveal>0){
    reveal(t,6.1,()=>label('Ton coach pourra choisir ton profil ADN.',200,414,17,0))
   }
-  sceneHeader(t,dnaDuration)
+  storyHeader(clamp(t/dnaDuration))
  }
 
  function drawDnaIdentity(t,profile,opacity=1){
@@ -1816,10 +1807,6 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const pink = '#ff3157'
  const pale = '#ffafbe'
  const formatScore = (n,d=1) => n.toLocaleString('fr-CA',{minimumFractionDigits:d,maximumFractionDigits:d})
- function sceneHeader(t, duration) {
-  storyHeader(clamp(t/duration))
-  label(statsSourceLabel,200,756,10,.3,'#c4adb4')
- }
  function couplet(t, lines, lineInterval=.57) {
   loveSky()
   lines.forEach((line,i)=>reveal(t,.10+i*lineInterval,()=>displayLine(line,344+i*54,33,i<2?'white':pale)))
@@ -1882,7 +1869,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    reveal(phase,5.45,()=>label('Le progrès n’est pas toujours une ligne droite.',200,666,14,0))
    reveal(phase,6.15,()=>label('Mais regarde jusqu’où tu es arrivé.',200,705,16,0,pale))
   }
-  sceneHeader(t,progressDuration)
+  storyHeader(clamp(t/progressDuration))
  }
  function star(x,y,r,color) {
   c.beginPath()
@@ -1971,7 +1958,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    awards(t-momentsIntroExtension)
    if(getDna() && t>=helixEntranceTime)helixTransition(t-helixEntranceTime)
   }
-  sceneHeader(t,momentsDuration)
+  storyHeader(clamp(t/momentsDuration))
  }
 
  const slides = [
