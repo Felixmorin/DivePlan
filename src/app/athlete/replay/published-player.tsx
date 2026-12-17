@@ -29,7 +29,7 @@ export function PublishedPlayer({ id, snapshot }: {
   }, []);
 
   return <main className={styles.screen} aria-label="Mon Replay">
-    <Replay2026Player key={id} snapshot={snapshot} immersive onPosition={save}/>
+    <Replay2026Player key={id} snapshot={snapshot} immersive motion="full" onPosition={save}/>
     <nav className={styles.navigation} aria-label="Navigation Replay">
       <Link href="/athlete" className={styles.close} aria-label="Quitter le Replay"><X size={20}/></Link>
       <Link href="/athlete/replay?history=1" className={styles.history}>Mes Replay</Link>
