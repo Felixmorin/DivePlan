@@ -1,7 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import { APP_TIME_ZONE, addMontrealDays, startOfMontrealDay, parseMontrealSessionDate } from "@/lib/timezone";
-import { progression, sessionStatistics, type RatingObservation, type SessionObservation } from "./calculations";
+import { progression, type RatingObservation } from "./calculations";
 import { replayEdition, replay2026Schema, type ReplaySettings } from "./edition-2026";
 
 function heightInMeters(height: string, label: string | null) {
@@ -20,13 +20,12 @@ export async function calculateReplay2026(
   const from = startOfMontrealDay(parseMontrealSessionDate(start));
   const until = addMontrealDays(startOfMontrealDay(parseMontrealSessionDate(end)), 1);
   const args = [subject.id, from.toISOString(), until.toISOString(), APP_TIME_ZONE];
-  const sessions = await tx.query<SessionObservation>(`
+  const sessions = await tx.query<{ date: string; plannedMinutes: number | null }>(`
     SELECT to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS date,
-           to_char(c."startedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
-           to_char(c."completedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "completedAt",
-           c.status
+           COALESCE(pe.duration,s.duration) AS "plannedMinutes"
     FROM "AthleteSessionCompletion" c
     JOIN "TrainingSession" s ON s.id=c."sessionId"
+    LEFT JOIN "PlanningEvent" pe ON pe.id=s."planningEventId"
     WHERE c."athleteId"=$1 AND c.status='COMPLETED' AND s.status<>'CANCELLED'
       AND s.date >= ($2::timestamptz AT TIME ZONE 'UTC') AND s.date < ($3::timestamptz AT TIME ZONE 'UTC')
       AND NOT EXISTS (
@@ -61,11 +60,12 @@ export async function calculateReplay2026(
   `, args);
   const comparable = ratings.rows.filter(r => heightInMeters(r.height, null) !== null);
   const progress = progression(comparable, "halves");
-  const stats = sessionStatistics(sessions.rows);
+  const plannedMinutes = sessions.rows.reduce((total, row) => total + Math.max(0, row.plannedMinutes ?? 0), 0);
   return replay2026Schema.parse({
     edition: replayEdition, start, end, firstName: subject.firstName, clubName: subject.clubName,
-    trainingMinutes: stats.minutes === null ? null : Math.round(stats.minutes),
-    completedSessions: stats.completed,
+    trainingMinutes: plannedMinutes || null,
+    trainingTimeBasis: "planned",
+    completedSessions: sessions.rows.length,
     attendanceDates: [...new Set(sessions.rows.map(row => row.date))],
     groupDives: Number(group.rows[0].total),
     repetitions: repetitions.rows.map(row => {

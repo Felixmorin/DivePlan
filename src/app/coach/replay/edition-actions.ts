@@ -118,6 +118,9 @@ export async function updateReplay2026(id: string, revision: number, input: unkn
       if (publication) throw new Error("Annule la programmation avant de modifier le brouillon.");
       let draft = replay2026Schema.parse(row.stories);
       if (action.type === "schedule") {
+        if (draft.trainingTimeBasis !== "planned") {
+          throw new Error("Actualise les données du brouillon et prévisualise-le avant de programmer la publication.");
+        }
         const savedExport = draft.settings.exportEnabled;
         if (savedExport && row.minor && !draft.settings.guardianConsent) {
           throw new Error("Vérifie le consentement pour l’export, puis prévisualise de nouveau le brouillon.");

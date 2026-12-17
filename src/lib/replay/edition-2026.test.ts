@@ -34,7 +34,8 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       CREATE TABLE "User"(id text primary key,"firstName" text);
       CREATE TABLE "TrainingGroup"(id text primary key,"coachId" text);
       CREATE TABLE "Athlete"(id text primary key,"userId" text,"clubId" text,"groupId" text,"birthDate" date,active boolean);
-      CREATE TABLE "TrainingSession"(id text primary key,date timestamp,status text);
+      CREATE TABLE "PlanningEvent"(id text primary key,duration int);
+      CREATE TABLE "TrainingSession"(id text primary key,date timestamp,status text,duration int,"planningEventId" text);
       CREATE TABLE "AthleteSessionCompletion"("athleteId" text,"sessionId" text,"startedAt" timestamp,"completedAt" timestamp,status text);
       CREATE TABLE "AthleteSessionAbsence"("athleteId" text,"sessionId" text);
       CREATE TABLE "AthleteDiveRepetition"("athleteId" text,"diveCode" text,height text,"heightLabel" text,"familyOverride" text,"repetitionsCompleted" int,timestamp timestamp);
@@ -46,12 +47,14 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       INSERT INTO "TrainingGroup" VALUES ('group','coach'),('other','other');
       INSERT INTO "Athlete" VALUES ('alice','alice','club','group','2011-01-01',true),
         ('leo','leo','club','group','2000-01-01',true),('outside','outside','club','other','2000-01-01',true);
-      INSERT INTO "TrainingSession" VALUES ('a','2026-02-19 01:00','COMPLETED'),
-         ('b','2026-03-15 18:00','COMPLETED'),('absent','2026-06-01','COMPLETED');
+      INSERT INTO "PlanningEvent" VALUES ('calendar-b',75);
+      INSERT INTO "TrainingSession" VALUES ('a','2026-02-19 01:00','COMPLETED',120,NULL),
+         ('b','2026-03-15 18:00','COMPLETED',40,'calendar-b'),
+         ('absent','2026-06-01','COMPLETED',120,NULL),('cancelled','2026-06-02','CANCELLED',120,NULL);
       INSERT INTO "AthleteSessionCompletion" VALUES
-        ('alice','a','2026-02-19 01:00','2026-02-19 02:35','COMPLETED'),
-        ('leo','b','2026-03-15 18:00','2026-03-15 18:40','COMPLETED'),
-        ('leo','absent',NULL,NULL,'COMPLETED');
+        ('alice','a','2026-02-19 01:00','2026-04-19 02:35','COMPLETED'),
+        ('leo','b',NULL,NULL,'COMPLETED'),
+        ('leo','absent',NULL,NULL,'COMPLETED'),('leo','cancelled',NULL,NULL,'COMPLETED');
       INSERT INTO "AthleteSessionAbsence" VALUES ('leo','absent');
       INSERT INTO "AthleteDiveRepetition" VALUES
         ('alice','105C','ONE_METER',NULL,NULL,18,'2026-02-19 01:30'),
@@ -98,7 +101,8 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     const preview = await actions.previewReplay2026(alice);
     const other = await actions.previewReplay2026(leo);
     assert.deepEqual([preview.snapshot.firstName, other.snapshot.firstName], ["Alice", "Léo"]);
-    assert.deepEqual([preview.snapshot.trainingMinutes, other.snapshot.trainingMinutes], [95, 40]);
+    assert.deepEqual([preview.snapshot.trainingMinutes, other.snapshot.trainingMinutes], [120, 75]);
+    assert.equal(preview.snapshot.trainingTimeBasis, "planned");
     assert.deepEqual([preview.snapshot.attendanceDates, other.snapshot.attendanceDates], [["2026-02-18"], ["2026-03-15"]]);
     assert.deepEqual([preview.snapshot.settings.dnaSettings?.profile, other.snapshot.settings.dnaSettings?.profile], ["batisseur", "cascadeur"]);
     assert.deepEqual(preview.snapshot.progress?.scores, [4.5, 6]);
@@ -124,8 +128,23 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     assert.deepEqual((await actions.previewReplay2026(alice)).snapshot, preview.snapshot);
     await actions.updateReplay2026(alice, 3, { type: "cancel" });
     assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
+    // Reopen a draft written before the calculation changed.
+    await db.query(`UPDATE "AthleteReplay" SET stories=jsonb_set(stories-'trainingTimeBasis','{trainingMinutes}','406556') WHERE id=$1`, [alice]);
+    await db.exec(`
+      UPDATE "TrainingSession" SET duration=135 WHERE id='a';
+      INSERT INTO "TrainingSession"(id,date,status,duration)
+        SELECT 'late-'||i,'2026-06-01'::timestamp+i*interval '1 day','COMPLETED',125 FROM generate_series(1,24) i;
+      INSERT INTO "AthleteSessionCompletion"
+        SELECT 'alice',id,date,'2026-12-01','COMPLETED' FROM "TrainingSession" WHERE id LIKE 'late-%';
+    `);
+    await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /Actualise les données/);
     await actions.updateReplay2026(alice, 4, { type: "refresh" });
-    assert.equal((await actions.previewReplay2026(alice)).snapshot.repetitions[0].total, 50);
+    const refreshed = (await actions.previewReplay2026(alice)).snapshot;
+    assert.equal(refreshed.repetitions[0].total, 50);
+    assert.equal(refreshed.completedSessions, 25);
+    assert.equal(refreshed.trainingMinutes, 3135);
+    assert.equal(refreshed.trainingTimeBasis, "planned");
+    assert.deepEqual(refreshed.settings, preview.snapshot.settings);
     await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /modifié ailleurs/);
     await actions.updateReplay2026(alice, 5, { type: "schedule", localTime: "2099-07-08T18:30" });
     await db.exec(`UPDATE "ReplayPublication" SET "availableAt"=now() WHERE "withdrawnAt" IS NULL`);

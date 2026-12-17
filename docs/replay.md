@@ -72,7 +72,7 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 | Story du prototype | Source dans DivePlan |
 | --- | --- |
 | 1. Ouverture | Prénom issu de `User`, club issu de `Club`, dates de `ReplayCampaign`. Le logo Mustang s’affiche pour le club correspondant. |
-| 2. Temps d’entraînement | Durée entre `AthleteSessionCompletion.startedAt` et `completedAt` pour les séances confirmées et chronométrées. |
+| 2. Durée prévue des séances complétées | Somme des durées du calendrier (`PlanningEvent.duration`) ou de la séance (`TrainingSession.duration`) pour les séances complétées, hors absences et annulations. |
 | 3. Séances terminées | `AthleteSessionCompletion.status = COMPLETED`, séances annulées et absences marquées exclues. |
 | 4. Calendrier | Dates des séances confirmées en heure de Toronto. Une case par date distincte, y compris lorsque deux séances ont eu lieu le même jour. |
 | 5. Transition « Faisons le compte » | Total des séances terminées. |
@@ -90,6 +90,8 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 La story et le segment de progression disparaissent ensemble lorsqu’une source optionnelle manque. Les dates sont interprétées dans le fuseau de DivePlan (`America/Toronto`). Les heures locales ambiguës ou inexistantes lors d’un changement d’heure sont refusées. La publication utilise `ReplayPublication.availableAt` en UTC et emporte une copie du brouillon. Le report conserve cette copie et l’annulation rouvre le brouillon. L’accueil, l’historique et l’URL directe vérifient l’identité du titulaire et l’heure côté serveur. La visibilité se déclenche au premier accès admissible.
 
 Appliquer la migration **0035** après **0033** et **0034** selon le registre de l’environnement.
+
+Actualiser les brouillons Canvas 2026 générés avant la correction de la durée pour recalculer le total. L’actualisation conserve les réglages. Les copies déjà programmées ou publiées conservent la valeur et le libellé enregistrés lors de leur prévisualisation.
 
 ### Recette Chrome sur PostgreSQL local
 
