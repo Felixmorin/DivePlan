@@ -1627,7 +1627,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  function finaleConfetti(t, centerY) {
   const age=t-4.1
   if(age<0)return
-  for(let i=0;i<105;i++){
+  for(let i=0;i<175;i++){
    const elapsed=age-(i%11)*.035
    if(elapsed<0)continue
    const angle=i*2.39996
@@ -1673,13 +1673,21 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   const yearText=String(replayYear)
   c.strokeText(yearText.slice(0,2),52,y+39,81)
   c.strokeText(yearText.slice(2),348,y+39,81)
-  for(let i=0;i<46;i++){
+  for(let i=0;i<76;i++){
    const a=i*2.39996
    const radius=98+(i*37)%77
    const x=200+radius*Math.cos(a)
    const py=y+radius*.76*Math.sin(a)+5*Math.sin(t+i)
    const size=1.2+1.1*Math.cos(i*4+t)
    if(i%7===0)star(x,py,size+2.5,'#fff1dc')
+   else if(i%3===0){
+    c.save()
+    c.translate(x,py)
+    c.rotate(a)
+    c.fillStyle=i%2?'#ff688c':'#fff1dc'
+    c.fillRect(-1.5,-3,3,6)
+    c.restore()
+   }
    else ellipse(x,py,size,size,i%3?'#ff174a':'#ffdbdc')
   }
   c.restore()
