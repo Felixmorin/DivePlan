@@ -40,6 +40,11 @@ export function Replay2026Studio({ roster, rows }: { roster: Roster[]; rows: Rep
     setReviewed(opened.frozen ? null : { id, revision: opened.revision });
   }
 
+  async function refreshPreview(id: string, revision: number) {
+    await updateReplay2026(id, revision, { type: "refresh" });
+    await openPreview(id);
+  }
+
   function schedulePublication(event: FormEvent<HTMLFormElement>, row: NonNullable<typeof schedule>) {
     event.preventDefault();
     const localTime = String(new FormData(event.currentTarget).get("publication"));
@@ -81,7 +86,7 @@ export function Replay2026Studio({ roster, rows }: { roster: Roster[]; rows: Rep
             : <>
               <button disabled={pending} onClick={() => run(() => openPreview(row.id))}>{status === "published" ? "Ouvrir le Replay" : "Prévisualiser"}</button>
               {status === "draft" && <>
-                <button disabled={pending} onClick={() => run(async () => { await updateReplay2026(row.id, row.revision, { type: "refresh" }); await openPreview(row.id); })}>Actualiser les données</button>
+                <button disabled={pending} onClick={() => run(() => refreshPreview(row.id, row.revision))}>Actualiser les données</button>
                 <button disabled={pending} onClick={() => { setError(""); setSettingsRow(row); }}>Réglages</button>
                 <button disabled={pending} onClick={() => run(async () => {
                   if (reviewed?.id === row.id && reviewed.revision === row.revision) setSchedule(row);
@@ -104,11 +109,15 @@ export function Replay2026Studio({ roster, rows }: { roster: Roster[]; rows: Rep
       <section role="dialog" aria-modal="true" aria-label="Prévisualisation Replay 2026">
         <div className={styles.toolbar}>
           <button onClick={() => setPreview(null)}>Quitter l’aperçu</button>
-          {!preview.frozen && <button onClick={() => {
+          {!preview.frozen && preview.snapshot.trainingTimeBasis === "planned" && <button onClick={() => {
             setPreview(null);
             setSchedule({ id: preview.id, revision: preview.revision, status: "draft", availableAt: null });
           }}>Programmer la publication</button>}
+          {!preview.frozen && preview.snapshot.trainingTimeBasis !== "planned" && <button disabled={pending}
+            onClick={() => run(() => refreshPreview(preview.id, preview.revision))}>Actualiser les données</button>}
         </div>
+        {!preview.frozen && preview.snapshot.trainingTimeBasis !== "planned" &&
+          <p className={styles.dialog}>Actualise le brouillon pour recalculer la durée des séances avant de programmer la publication.</p>}
         {error && <p role="alert">{error}</p>}
         <Replay2026Player key={preview.id + ":" + preview.revision} snapshot={preview.snapshot}/>
       </section>

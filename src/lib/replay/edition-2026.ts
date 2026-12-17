@@ -56,6 +56,7 @@ export const replay2026Schema = z.object({
   firstName: z.string(),
   clubName: z.string(),
   trainingMinutes: z.number().int().nonnegative().nullable(),
+  trainingTimeBasis: z.literal("planned").optional(),
   completedSessions: z.number().int().nonnegative(),
   attendanceDates: z.array(z.iso.date()),
   groupDives: z.number().int().nonnegative(),

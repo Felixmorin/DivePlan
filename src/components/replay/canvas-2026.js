@@ -92,7 +92,10 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const period = dateLabel(athleteStats.start)+' au '+dateLabel(athleteStats.end)+' '+replayYear
  const introLabel = 'DivePlan Replay '+replayYear+' · '+athleteStats.clubName+' · '+period
  const durationLabel = training.minutes===null?'—':Math.floor(training.minutes/60)+' h '+String(training.minutes%60).padStart(2,'0')
- const trainingLabel = 'Temps d’entraînement chronométré du '+period+' · '+durationLabel
+ const plannedTrainingTime = athleteStats.trainingTimeBasis === 'planned'
+ const trainingLabel = (plannedTrainingTime
+  ? 'Durée prévue des séances complétées du '
+  : 'Temps d’entraînement chronométré du ')+period+' · '+durationLabel
  function storyProgress(active, progress) {
   const count = slides.length - 1
   const segmentWidth = (352 - (count - 1) * 6) / count
@@ -281,7 +284,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.restore()
   }
   storyHeader(clamp(time/6.8))
-  reveal(time,1.54,()=>label('TEMPS D’ENTRAÎNEMENT',200,216,12,2.4,'#ffd9de'))
+  reveal(time,1.54,()=>label(plannedTrainingTime ? 'DURÉE PRÉVUE DES SÉANCES COMPLÉTÉES' : 'TEMPS D’ENTRAÎNEMENT',200,216,plannedTrainingTime?10:12,plannedTrainingTime?1.1:2.4,'#ffd9de'))
   reveal(time,5.62,()=>{
    label(fullDays?'Au moins '+fullDays+(fullDays===1?' jour':' jours'):'Du temps passé à t’entraîner',200,638,22,0)
    label('où tu aurais pu faire la grasse matinée…',200,670,14,0,'#ead9df')
@@ -1624,7 +1627,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const congratulations=firstName?'BRAVO, '+firstName.toLocaleUpperCase('fr-CA')+' !':'BRAVO À TOI !'
  const recap=[
   ['Plongeons',personalDives ? totalText : '—'],
-  ['Temps d’entraînement',durationLabel],
+  [plannedTrainingTime ? 'Durée prévue' : 'Temps d’entraînement',durationLabel],
   ['Séances',numberFR(training.sessions)],
   ['Plongeon préféré',favoriteCode||'—']
  ]
