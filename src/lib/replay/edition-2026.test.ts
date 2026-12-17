@@ -104,7 +104,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       INSERT INTO "ReplayPublication"(id,"replayId",snapshot,"availableAt")
         VALUES ('retired-publication','retired-draft','[]',now()-interval '1 day');
     `);
-    assert.equal(await access.hasPublishedReplay("alice"), false);
+    assert.equal(await access.getAthleteReplayAvailability("alice"), null);
     assert.equal((await access.getPublishedReplays("alice", "retired-publication")).length, 0);
     await viewActions.recordReplayView("retired-publication", 1);
     assert.deepEqual((await db.query('SELECT position FROM "ReplayView"')).rows, []);
@@ -151,15 +151,20 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     assert.equal(publication.utc, "2099-01-08 23:30");
     assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
     assert.equal((await access.getPublishedReplays("alice", null)).length, 0);
-    assert.equal(await access.hasPublishedReplay("alice"), false);
+    const scheduled = await access.getAthleteReplayAvailability("alice");
+    assert.equal(scheduled?.published, false);
+    assert.equal(scheduled?.availableAt.toISOString(), "2099-01-08T23:30:00.000Z");
+    assert.equal(await access.getAthleteReplayAvailability("leo"), null);
     await viewActions.recordReplayView(publication.id, 1);
     assert.deepEqual((await db.query('SELECT position FROM "ReplayView"')).rows, []);
     await assert.rejects(actions.updateReplay2026(alice, 2, { type: "refresh" }), /Annule/);
 
     await db.exec(`UPDATE "AthleteDiveRepetition" SET "repetitionsCompleted"=50 WHERE "athleteId"='alice' AND timestamp>'2026-02-01'`);
     await actions.updateReplay2026(alice, 2, { type: "reschedule", localTime: "2099-07-08T18:30" });
+    assert.equal((await access.getAthleteReplayAvailability("alice"))?.availableAt.toISOString(), "2099-07-08T22:30:00.000Z");
     assert.deepEqual((await actions.previewReplay2026(alice)).snapshot, preview.snapshot);
     await actions.updateReplay2026(alice, 3, { type: "cancel" });
+    assert.equal(await access.getAthleteReplayAvailability("alice"), null);
     assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
     // Reopen a draft written before the calculation changed.
     await db.query(`UPDATE "AthleteReplay" SET stories=jsonb_set(stories-'attendanceBasis','{trainingMinutes}','3135') WHERE id=$1`, [alice]);
@@ -206,7 +211,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     await db.exec(`UPDATE "ReplayPublication" SET "availableAt"=now() WHERE "withdrawnAt" IS NULL`);
     const listed = await access.getPublishedReplays("alice", null);
     assert.equal(listed.length, 1);
-    assert.equal(await access.hasPublishedReplay("alice"), true);
+    assert.equal((await access.getAthleteReplayAvailability("alice"))?.published, true);
     const [published] = listed;
     assert.equal(edition.replay2026Schema.parse(published.snapshot).repetitions[0].total, 50);
     assert.equal((await access.getPublishedReplays("alice", published.id)).length, 1);

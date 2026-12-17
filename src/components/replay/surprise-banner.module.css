@@ -1,0 +1,29 @@
+.banner {
+  container-type: inline-size;
+  display: grid;
+  align-items: center;
+  width: 100%;
+  max-width: 783px;
+  min-height: 6rem;
+  aspect-ratio: 2169 / 606;
+  background: url("/replay-2026/surprise-banner.webp") center / 100% 100% no-repeat;
+}
+
+.copy {
+  display: grid;
+  gap: 0.2em;
+  width: 74%;
+  margin: 0;
+  padding: 0 0 1% 5.4%;
+  color: #bae7ff;
+  font-size: clamp(0.75rem, 3.25cqi, 1.55rem);
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.copy strong {
+  color: #fff;
+  font-size: clamp(1rem, 5.15cqi, 2.55rem);
+  font-weight: 850;
+  line-height: 1.05;
+}

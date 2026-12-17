@@ -84,6 +84,7 @@ test("home highlights bound the real SQL response and preserve calendar visibili
 
 test("real home page uses bounded highlights, keeps week and session data, and authenticates first",async()=>{
   let exists=true;let calls=0;let weekCalls=0;let fail=false;let empty=false;
+  let replay: { published: boolean; availableAt: Date; checkedAt: Date } | null = null;
   const source=readFileSync("src/app/athlete/page.tsx","utf8");
   const jsx=(type:unknown,props:unknown)=>({type,props});
   const dependencies:Record<string,unknown>={
@@ -99,7 +100,9 @@ test("real home page uses bounded highlights, keeps week and session data, and a
       getAthleteUpcomingHighlights:async(args:unknown)=>{calls++;assert.deepEqual(json(args),identity);if(fail)throw new Error("Synthetic SQL failure");return empty?[]:[{id:"camp",title:"Upcoming synthetic camp",type:"CAMP",startsAt:new Date("2026-11-03"),location:"Pool"}];}
     },
     "@/lib/db":{withDatabaseEgressComponent:(_component:string,work:()=>unknown)=>work()},
-    "@/lib/replay/access":{hasPublishedReplay:async(athleteId:string)=>{assert.equal(athleteId,"athlete-a");return false;}},
+    "@/lib/replay/access":{getAthleteReplayAvailability:async(athleteId:string)=>{assert.equal(athleteId,"athlete-a");return replay;}},
+    "@/components/replay/launch-banner": { ReplayLaunchBanner: "replay-launch-banner" },
+    "@/components/replay/surprise-banner": { ReplaySurpriseBanner: "replay-surprise-banner" },
     "@/lib/timezone":timezone,"@/lib/session-availability":{isSessionStartAvailable:()=>true}
   };
   for(const match of source.matchAll(/from "([^"]+)"/g))if(!(match[1] in dependencies))dependencies[match[1]]={};
@@ -113,4 +116,14 @@ test("real home page uses bounded highlights, keeps week and session data, and a
   empty=true;assert.ok(JSON.stringify(await exports.default!()).includes("Aucun camp ou compétition à venir"));
   exists=false;await assert.rejects(exports.default!(),/LOGIN/);assert.equal(calls,2);assert.equal(weekCalls,2);
   exists=true;fail=true;await assert.rejects(exports.default!(),/Synthetic SQL failure/);
+  fail=false;
+  assert.doesNotMatch(JSON.stringify(await exports.default!()), /replay-(surprise|launch)-banner/);
+  replay = { published: false, availableAt: new Date("2026-11-03"), checkedAt: new Date(now) };
+  const scheduled = JSON.stringify(await exports.default!());
+  assert.match(scheduled, /replay-surprise-banner/);
+  assert.doesNotMatch(scheduled, /replay-launch-banner/);
+  replay.published = true;
+  const published = JSON.stringify(await exports.default!());
+  assert.match(published, /replay-launch-banner/);
+  assert.doesNotMatch(published, /replay-surprise-banner/);
 });
