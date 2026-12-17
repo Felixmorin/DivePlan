@@ -1,12 +1,33 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireAthlete } from "@/lib/current-user";
-import { query } from "@/lib/db";
+import { getPublishedReplays } from "@/lib/replay/access";
 import { storiesSchema } from "@/lib/replay/model";
-import type { Story } from "@/lib/replay/model";
+import { replay2026Schema } from "@/lib/replay/edition-2026";
 import { PublishedPlayer } from "./published-player";
-export default async function AthleteReplayPage() { const { athlete } = await requireAthlete(); const rows = (await query<{
-    id: string;
-    snapshot: Story[];
-    name: string;
-    position: number | null;
-}>(`SELECT p.id,p.snapshot,c.name,v.position FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId" JOIN "ReplayCampaign" c ON c.id=r."campaignId" LEFT JOIN "ReplayView" v ON v."publicationId"=p.id WHERE r."athleteId"=$1 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now() ORDER BY p."createdAt" DESC`, [athlete.id])).rows; return <main style={{ minHeight: '100dvh', background: '#131B19', color: 'white', padding: 24 }}><Link href="/athlete">← Quitter</Link><h1 style={{ fontSize: 32, fontWeight: 900, margin: '24px 0' }}>Tes histoires méritent d’être célébrées.</h1>{rows.map(r => <section key={r.id}><h2>{r.name}</h2><PublishedPlayer id={r.id} stories={storiesSchema.parse(r.snapshot)} initial={r.position ?? 0}/></section>)}{!rows.length && <p>Ton coach prépare les prochains Replay.</p>}</main>; }
+
+export default async function AthleteReplayPage({ searchParams }: {
+  searchParams: Promise<{ publication?: string | string[] }>;
+}) {
+  const { athlete } = await requireAthlete();
+  const { publication } = await searchParams;
+  if (publication !== undefined && (typeof publication !== "string" || !publication)) notFound();
+  const rows = await getPublishedReplays(athlete.id, publication ?? null);
+  if (publication && !rows.length) notFound();
+
+  return <main style={{ minHeight: "100dvh", background: "#131B19", color: "white", padding: 24 }}>
+    <Link href={publication ? "/athlete/replay" : "/athlete"}>← Quitter</Link>
+    <h1 style={{ fontSize: 32, fontWeight: 900, margin: "24px 0" }}>Tes histoires méritent d’être célébrées.</h1>
+    {rows.map(row => <section key={row.id}>
+      <h2>{row.name}</h2>
+      {publication
+        ? <PublishedPlayer id={row.id} initial={row.position ?? 0}
+          content={Array.isArray(row.snapshot)
+            ? { stories: storiesSchema.parse(row.snapshot) }
+            : { edition: replay2026Schema.parse(row.snapshot) }}/>
+        : <Link prefetch={false} href={{ pathname: "/athlete/replay", query: { publication: row.id } }}
+          style={{ display: "inline-block", padding: 16, margin: "16px 0", background: "#D9FF43", color: "#131B19", borderRadius: 12, fontWeight: 800 }}>Découvrir mon Replay →</Link>}
+    </section>)}
+    {!rows.length && <p>Ton coach prépare les prochains Replay.</p>}
+  </main>;
+}

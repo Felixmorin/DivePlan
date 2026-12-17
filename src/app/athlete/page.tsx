@@ -49,7 +49,7 @@ export default async function AthleteTodayPage() {
 
       {demoRoutesEnabled() && <Link href="/athlete/simulation-demo" className="mb-5 block rounded-2xl border border-cyan-200/50 bg-[#102b41] p-4 font-black text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">Tester le vote des athlètes <span className="ml-2 text-xs font-bold text-cyan-200/70">MODE DÉMO</span></Link>}
 
-      {!!hasReplay && <Link href="/athlete/replay" className="mb-5 block rounded-2xl bg-[#D9FF43] p-6 text-[#131B19]"><strong>Ton année mérite d’être célébrée.</strong><span className="block">Découvrir mon Replay →</span></Link>}
+      {!!hasReplay && <Link href="/athlete/replay" prefetch={false} className="mb-5 block rounded-2xl bg-[#D9FF43] p-6 text-[#131B19]"><strong>Ton année mérite d’être célébrée.</strong><span className="block">Découvrir mon Replay →</span></Link>}
       <section className="today-card" aria-labelledby="today-title">
         <div className="today-card-content">
           <span className="today-badge">Aujourd&apos;hui</span>

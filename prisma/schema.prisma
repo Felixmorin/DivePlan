@@ -827,6 +827,8 @@ model AdminHealthCheckRun {
 }
 
 model ReplayCampaign {
+ edition String?
+ @@unique([clubId, coachId, edition, start, end], map: "ReplayCampaign_edition_period_key")
  plannedAt DateTime? @db.Timestamptz(6)
  id String @id
  clubId String

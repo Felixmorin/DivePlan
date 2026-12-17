@@ -1,14 +1,24 @@
 "use client";
+
 import { useCallback, useState } from "react";
 import type { Story } from "@/lib/replay/model";
+import type { Replay2026 } from "@/lib/replay/edition-2026";
 import { ReplayPlayer } from "@/components/replay/player";
+import { Replay2026Player } from "@/components/replay/player-2026";
 import { recordReplayView } from "@/app/coach/replay/actions";
-export function PublishedPlayer({ id, stories, initial }: {
-    id: string;
-    stories: Story[];
-    initial: number;
+
+export function PublishedPlayer({ id, content, initial }: {
+  id: string;
+  content: { stories: Story[] } | { edition: Replay2026 };
+  initial: number;
 }) {
-    const [open, setOpen] = useState(false);const [position,setPosition]=useState(initial);const [playback,setPlayback]=useState(0);
-    const save = useCallback((n: number) => { setPosition(n);void recordReplayView(id, n).catch(() => { }); }, [id]);
-    return open ? <div><button onClick={() => setOpen(false)}>Fermer ce Replay</button><button onClick={()=>{setPosition(0);setPlayback(p=>p+1);}}>Revoir depuis le début</button><ReplayPlayer key={playback} allowExport stories={stories} initial={position} onPosition={save}/></div> : <button onClick={() => setOpen(true)} style={{ padding: 16, margin: '16px 0', background: '#D9FF43', color: '#131B19', borderRadius: 12, fontWeight: 800 }}>Découvrir mon Replay →</button>;
+  const [playback, setPlayback] = useState(0);
+  const save = useCallback((position: number) => { void recordReplayView(id, position).catch(() => {}); }, [id]);
+  const startAt = playback === 0 ? initial : 0;
+  return <div>
+    <button onClick={() => setPlayback(value => value + 1)}>Revoir depuis le début</button>
+    {"edition" in content
+      ? <Replay2026Player key={playback} snapshot={content.edition} initial={startAt} onPosition={save}/>
+      : <ReplayPlayer key={playback} allowExport stories={content.stories} initial={startAt} onPosition={save}/>}
+  </div>;
 }

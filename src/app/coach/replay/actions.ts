@@ -37,7 +37,7 @@ export async function saveReplay(id: string, revision: number, raw: unknown, rea
         if (media.rowCount !== mediaIds.length)
             throw new Error('Média privé non autorisé');
     }
-    const result = await query(`UPDATE "AthleteReplay" r SET stories=$4::jsonb,revision=revision+1,ready=$6,"updatedAt"=now() FROM "ReplayCampaign" c,"Athlete" a,"TrainingGroup" g WHERE r.id=$1 AND r.revision=$5 AND c.id=r."campaignId" AND c."clubId"=$2 AND c."coachId"=$3 AND a.id=r."athleteId" AND a."groupId"=g.id AND g."coachId"=$3 RETURNING r.revision`, [id, clubId, coach.id, JSON.stringify(stories), z.number().int().nonnegative().parse(revision), z.boolean().parse(ready)]);
+    const result = await query(`UPDATE "AthleteReplay" r SET stories=$4::jsonb,revision=revision+1,ready=$6,"updatedAt"=now() FROM "ReplayCampaign" c,"Athlete" a,"TrainingGroup" g WHERE r.id=$1 AND r.revision=$5 AND c.id=r."campaignId" AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array' AND a.id=r."athleteId" AND a."groupId"=g.id AND g."coachId"=$3 RETURNING r.revision`, [id, clubId, coach.id, JSON.stringify(stories), z.number().int().nonnegative().parse(revision), z.boolean().parse(ready)]);
     if (!result.rowCount)
         throw new Error("Accès refusé ou brouillon modifié ailleurs. Rechargez la page.");
     return revision + 1;
@@ -50,7 +50,7 @@ export async function publishReplay(ids: string[], availableAt: string | null) {
         const rows = await tx.query<{
             id: string;
             stories: unknown;
-        }>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND g."coachId"=$3 AND r.ready=true FOR UPDATE OF r`, [ids, clubId, coach.id]);
+        }>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array' AND g."coachId"=$3 AND r.ready=true FOR UPDATE OF r`, [ids, clubId, coach.id]);
         if (rows.rows.length !== new Set(ids).size)
             throw new Error("Tous les bilans doivent être prêts et autorisés.");
         for (const r of rows.rows) {
@@ -76,25 +76,25 @@ export async function publishReplay(ids: string[], availableAt: string | null) {
     revalidatePath('/coach/replay');
     revalidatePath('/athlete');
 }
-export async function withdrawReplay(id: string) { const { clubId, coach } = await requireCoach(); await query(`UPDATE "ReplayPublication" p SET "withdrawnAt"=now() FROM "AthleteReplay" r,"ReplayCampaign" c,"Athlete" a,"TrainingGroup" g WHERE a.id=r."athleteId" AND g.id=a."groupId" AND g."coachId"=$3 AND p."replayId"=r.id AND c.id=r."campaignId" AND r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3`, [id, clubId, coach.id]); revalidatePath('/coach/replay'); }
+export async function withdrawReplay(id: string) { const { clubId, coach } = await requireCoach(); await query(`UPDATE "ReplayPublication" p SET "withdrawnAt"=now() FROM "AthleteReplay" r,"ReplayCampaign" c,"Athlete" a,"TrainingGroup" g WHERE a.id=r."athleteId" AND g.id=a."groupId" AND g."coachId"=$3 AND p."replayId"=r.id AND c.id=r."campaignId" AND r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array'`, [id, clubId, coach.id]); revalidatePath('/coach/replay'); }
 export async function regenerateReplay(id: string) { const { clubId, coach } = await requireCoach(); const r = (await query<{
     stories: unknown;
     start: string;
     end: string;
     revision: number;
-}>(`SELECT r.stories,c.start::text,c."end"::text,r.revision FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3`, [id, clubId, coach.id])).rows[0]; if (!r)
+}>(`SELECT r.stories,c.start::text,c."end"::text,r.revision FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array'`, [id, clubId, coach.id])).rows[0]; if (!r)
     throw new Error("Accès refusé"); const a = (await query<{
     athleteId: string;
 }>(`SELECT "athleteId" FROM "AthleteReplay" WHERE id=$1`, [id])).rows[0]; await saveReplay(id, r.revision, regenerate(storiesSchema.parse(r.stories), await calculateReplay(a.athleteId, r.start, r.end)), false); revalidatePath('/coach/replay'); }
 export async function recordReplayView(id: string, position: number) { const { athlete } = await requireAthlete(); await query(`INSERT INTO "ReplayView" ("publicationId",position) SELECT p.id,$3 FROM "ReplayPublication" p JOIN "AthleteReplay" r ON r.id=p."replayId" WHERE p.id=$1 AND r."athleteId"=$2 AND p."withdrawnAt" IS NULL AND p."availableAt"<=now() ON CONFLICT ("publicationId") DO UPDATE SET position=EXCLUDED.position,"lastViewedAt"=now()`, [id, athlete.id, z.number().int().min(0).max(59).parse(position)]); }
 export async function saveReplayTemplate(id: string, name: string) { const { clubId, coach } = await requireCoach(); const r = (await query<{
     stories: unknown;
-}>(`SELECT r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3`, [id, clubId, coach.id])).rows[0]; if (!r)
+}>(`SELECT r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array'`, [id, clubId, coach.id])).rows[0]; if (!r)
     throw new Error("Accès refusé"); const stories = storiesSchema.parse(r.stories).map(s => ({ ...s, value: null, automatic: null, source: 'unavailable', text: '', justification: '', config: { ...s.config, mediaId: null, signatureId: null, logoId: null, displayName: '', coachName: '', profile: '', goals: [], achievements: [], chart: [], summary: [], exportEnabled: false, guardianConsent: false } })); await query(`INSERT INTO "ReplayTemplate" (id,"clubId","coachId",name,stories) VALUES ($1,$2,$3,$4,$5::jsonb)`, [randomUUID(), clubId, coach.id, z.string().trim().min(1).max(120).parse(name), JSON.stringify(stories)]); revalidatePath('/coach/replay'); }
 export async function duplicateReplayCampaign(id:string){
  const {clubId,coach}=await requireCoach();const newId=randomUUID();
  await withTransaction(async tx=>{
- const c=(await tx.query(`INSERT INTO "ReplayCampaign" (id,"clubId","coachId",name,season,start,"end",language) SELECT $4,"clubId","coachId",left(name,110)||' — copie',season,start,"end",language FROM "ReplayCampaign" WHERE id=$1 AND "clubId"=$2 AND "coachId"=$3 RETURNING id`,[id,clubId,coach.id,newId]));if(!c.rowCount)throw new Error('Accès refusé');
+ const c=(await tx.query(`INSERT INTO "ReplayCampaign" (id,"clubId","coachId",name,season,start,"end",language) SELECT $4,"clubId","coachId",left(name,110)||' — copie',season,start,"end",language FROM "ReplayCampaign" WHERE id=$1 AND "clubId"=$2 AND "coachId"=$3 AND NOT EXISTS(SELECT 1 FROM "AthleteReplay" r WHERE r."campaignId"="ReplayCampaign".id AND jsonb_typeof(r.stories)='object') RETURNING id`,[id,clubId,coach.id,newId]));if(!c.rowCount)throw new Error('Accès refusé');
  const rows=(await tx.query<{id:string;athleteId:string;stories:unknown;allowed:boolean}>(`SELECT r.id,r."athleteId",r.stories,(g."coachId"=$2) AS allowed FROM "AthleteReplay" r JOIN "Athlete" a ON a.id=r."athleteId" LEFT JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r."campaignId"=$1 FOR SHARE OF r`,[id,coach.id])).rows;
  for(const r of rows){if(!r.allowed)throw new Error('Athlète non autorisé');const replayId=randomUUID();const stories=storiesSchema.parse(r.stories).map(s=>({...s,id:randomUUID(),config:{...s.config,exportEnabled:false,guardianConsent:false}}));
  await tx.query(`INSERT INTO "AthleteReplay" (id,"campaignId","athleteId",stories) VALUES ($1,$2,$3,'[]'::jsonb)`,[replayId,newId,r.athleteId]);
@@ -110,7 +110,7 @@ export async function applyReplayTemplate(templateId: string, ids: string[]) { c
     throw new Error("Modèle introuvable"); const template = storiesSchema.parse(t.stories); const rows = await tx.query<{
     id: string;
     stories: unknown;
-}>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND g."coachId"=$3 FOR UPDATE OF r`, [ids, clubId, coach.id]); if (rows.rows.length !== new Set(ids).size)
+}>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array' AND g."coachId"=$3 FOR UPDATE OF r`, [ids, clubId, coach.id]); if (rows.rows.length !== new Set(ids).size)
     throw new Error("Accès refusé"); for (const r of rows.rows) {
     const existing = storiesSchema.parse(r.stories);
     const stories = template.map(t => { const old = existing.find(s => s.type === t.type); return old ? { ...old, color: t.color, animation: t.animation,config:{...old.config,variant:t.config.variant,animationStyle:t.config.animationStyle,topCount:t.config.topCount} } : { ...t, id: randomUUID() }; });
@@ -121,13 +121,13 @@ export async function recalculateStory(id: string, raw: unknown) { const { clubI
     athleteId: string;
     start: string;
     end: string;
-}>(`SELECT r."athleteId",c.start::text,c."end"::text FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3 AND g."coachId"=$3`, [id, clubId, coach.id])).rows[0]; if (!r)
+}>(`SELECT r."athleteId",c.start::text,c."end"::text FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=$1 AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array' AND g."coachId"=$3`, [id, clubId, coach.id])).rows[0]; if (!r)
     throw new Error('Accès refusé'); const start = story.config.start || r.start, end = story.config.end || r.end; if (start < r.start || end > r.end || end < start)
     throw new Error('Période hors campagne'); if(story.config.dataSource==='manual'||story.config.dataSource==='coach')return null;const values = await calculateReplay(r.athleteId, start, end, story.config); return values[story.type] ?? null; }
 export async function bulkReplay(ids: string[], raw: unknown) { const { clubId, coach } = await requireCoach(); z.array(z.string()).min(1).max(200).parse(ids); const input = z.discriminatedUnion('action', [z.object({ action: z.literal('theme'), color: storiesSchema.element.shape.color }), z.object({ action: z.literal('add'), story: storiesSchema.element })]).parse(raw); await withTransaction(async (tx) => { const rows = await tx.query<{
     id: string;
     stories: unknown;
-}>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND g."coachId"=$3 FOR UPDATE OF r`, [ids, clubId, coach.id]); if (rows.rows.length !== new Set(ids).size)
+}>(`SELECT r.id,r.stories FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId" JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId" WHERE r.id=ANY($1::text[]) AND c."clubId"=$2 AND c."coachId"=$3 AND jsonb_typeof(r.stories)='array' AND g."coachId"=$3 FOR UPDATE OF r`, [ids, clubId, coach.id]); if (rows.rows.length !== new Set(ids).size)
     throw new Error('Accès refusé'); for (const r of rows.rows) {
     const current = storiesSchema.parse(r.stories);
     if(input.action==='add'&&[input.story.config.mediaId,input.story.config.logoId,input.story.config.signatureId].some(Boolean))throw new Error('Les médias individuels doivent être ajoutés dans chaque bilan.');
