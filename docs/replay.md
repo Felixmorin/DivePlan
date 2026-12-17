@@ -72,10 +72,10 @@ Le studio Replay présente l’édition Canvas au-dessus des campagnes personnal
 | Story du prototype | Source dans DivePlan |
 | --- | --- |
 | 1. Ouverture | Prénom issu de `User`, club issu de `Club`, dates de `ReplayCampaign`. Le logo Mustang s’affiche pour le club correspondant. |
-| 2. Durée prévue des séances complétées | Somme des durées du calendrier (`PlanningEvent.duration`) ou de la séance (`TrainingSession.duration`) pour les séances complétées, hors absences et annulations. |
-| 3. Séances terminées | `AthleteSessionCompletion.status = COMPLETED`, séances annulées et absences marquées exclues. |
-| 4. Calendrier | Dates des séances confirmées en heure de Toronto. Une case par date distincte, y compris lorsque deux séances ont eu lieu le même jour. |
-| 5. Transition « Faisons le compte » | Total des séances terminées. |
+| 2. Durée prévue des séances avec présence | Somme des durées du calendrier (`PlanningEvent.duration`) ou de la séance (`TrainingSession.duration`) pour la même liste de séances que la story Présences. |
+| 3. Présences | Séances complétées du groupe actuel sur la portion de la saison couverte par le Replay, selon le périmètre du profil. S’y ajoutent les séances individuelles du calendrier, les assignations et les complétions individuelles sur la période du Replay. Les absences, les séances ignorées et les annulations sont exclues. |
+| 4. Calendrier | Dates des séances retenues en heure de Toronto. Une case par date distincte, y compris lorsque deux séances ont eu lieu le même jour. |
+| 5. Transition « Faisons le compte » | Total des présences. |
 | 6. Groupe | Somme des répétitions de la période pour les membres du groupe actuel dans le même club. |
 | 7. Plongeons personnels | `AthleteDiveRepetition` pour l’athlète. La vue réunit le journal de piscine, les passages de simulation terminés et les répétitions manuelles. |
 | 8. Hauteur cumulée | Somme du nombre de répétitions multiplié par leur hauteur mesurable. Les hauteurs personnalisées sans mesure explicite sont exclues de la somme. |
@@ -91,7 +91,7 @@ La story et le segment de progression disparaissent ensemble lorsqu’une source
 
 Appliquer la migration **0035** après **0033** et **0034** selon le registre de l’environnement.
 
-Actualiser les brouillons Canvas 2026 générés avant la correction de la durée pour recalculer le total. L’actualisation conserve les réglages. Les copies déjà programmées ou publiées conservent la valeur et le libellé enregistrés lors de leur prévisualisation.
+Actualiser les anciens brouillons Canvas 2026 pour recalculer les présences et leur durée avant de programmer. L’actualisation conserve les réglages. Les copies déjà programmées ou publiées conservent les valeurs et les libellés de leur prévisualisation.
 
 ### Recette Chrome sur PostgreSQL local
 

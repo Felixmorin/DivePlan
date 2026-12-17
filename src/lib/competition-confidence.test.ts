@@ -72,6 +72,7 @@ test("coach profile selects bounded ratings only for Competition and preserves c
   const { isValidElement } = await import("react");
   const jsx = await import("react/jsx-runtime");
   const timezone = await import("./timezone");
+  const { profileAttendanceRules } = await import("./athlete-attendance");
   const file = ts.createSourceFile("page.tsx", readFileSync("src/app/coach/athletes/[id]/page.tsx", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const node = file.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === "AthleteDetailPage");
   assert.ok(node);
@@ -89,7 +90,7 @@ test("coach profile selects bounded ratings only for Competition and preserves c
     exports, Date, console: { error: () => {} }, require: (name: string) => { assert.equal(name, "react/jsx-runtime"); return jsx; },
     requireCoach: async () => { if (!authorized) throw new Error("FORBIDDEN"); return { clubId }; }, query,
     read: (enabled: boolean, sql: string, args: unknown[]) => enabled ? query(sql,args) : Promise.resolve({ rows: [] }),
-    ...timezone, avatarUrlForPage: () => null, resolveAvatarUrls: async () => [null],
+    ...timezone, profileAttendanceRules, avatarUrlForPage: () => null, resolveAvatarUrls: async () => [null],
     getAthleteProgressTotals: async () => ({ chartData: [], sessionChartData: [], weeklyChartData: [], monthlyChartData: [], skillData: [], skillDives: [] }),
     getAthleteHistory: async () => ({ sessions: [], total: 0, page: 1, minutes: 0, filters: {} }),
     getCompetitionConfidence: async (athleteId: string, selected: string) => {

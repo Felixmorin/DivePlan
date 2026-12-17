@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as timezone from "./timezone";
+import * as attendance from "./athlete-attendance";
 
 test("athlete sections load only their own queries and authorize the profile before fetching history",async()=>{
  const sql:string[]=[];let progressCalls=0;let historyCalls=0;let exists=true;
@@ -15,6 +16,7 @@ test("athlete sections load only their own queries and authorize the profile bef
  });
  const dependencies:Record<string,unknown>={
   "@/lib/competition-confidence":confidenceExports,
+  "@/lib/athlete-attendance":attendance,
   "@/lib/athlete-history":{getAthleteHistory:async()=>{historyCalls++;return {sessions:[],total:0,page:1,minutes:0,filters:{}};}},
   "@/lib/current-user":{requireCoach:async()=>({clubId:"club-a"})},"@/lib/db":{query},
   "next/navigation":{notFound:()=>{throw new Error("not found");}},"@/lib/avatar-storage":{resolveAvatarUrls:async()=>[null]},
