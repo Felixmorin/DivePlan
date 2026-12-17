@@ -1,3 +1,5 @@
+import { competitionProgress } from '../../lib/replay/competition-progress'
+
 // Canvas scenes adapted from the supplied DivePlan Replay 2026 prototype.
 function loadImage(name) {
  const image = new Image()
@@ -11,7 +13,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const [dp,horse,mascot] = await Promise.all([
   loadImage('diveplan'),
   /mustang|plongeon boucherville/i.test(athleteStats.clubName) ? loadImage('mustang').catch(()=>null) : null,
-  athleteStats.settings.dnaSettings ? loadImage(athleteStats.settings.dnaSettings.profile).catch(()=>null) : null,
+  athleteStats.settings.dnaSettings ? loadImage(athleteStats.settings.dnaSettings.profile === 'perfectionniste' ? 'perseverant' : athleteStats.settings.dnaSettings.profile).catch(()=>null) : null,
   document.fonts.load('100px Sport'),
   document.fonts.load('14px Sans'),
  ])
@@ -1380,7 +1382,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    angle:-.32, arms:[[-103,-32],[105,-51]], feet:[[-86,94],[90,101]], accent:'#ff3058'
   },
   perfectionniste: {
-   name:'Le Perfectionniste', phrase:'Tu recommences jusqu’à ce que ce soit juste.',
+   name:'Le Persévérant', phrase:'Tu te relèves et tu réessaies.',
    angle:.12, arms:[[-60,26],[77,58]], feet:[[-45,143],[51,143]], accent:'#ff719c'
   },
   technicien: {
@@ -1632,7 +1634,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  function finaleConfetti(t, centerY) {
   const age=t-4.1
   if(age<0)return
-  for(let i=0;i<175;i++){
+  for(let i=0;i<500;i++){
    const elapsed=age-(i%11)*.035
    if(elapsed<0)continue
    const angle=i*2.39996
@@ -1826,6 +1828,83 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const pink = '#ff3157'
  const pale = '#ffafbe'
  const formatScore = (n,d=1) => n.toLocaleString('fr-CA',{minimumFractionDigits:d,maximumFractionDigits:d})
+ const competitionSeries=competitionProgress(results,athleteStats.start,athleteStats.end)
+ const competitionPageDuration=10.4
+ const competitionProgressDuration=competitionPageDuration*Math.max(1,competitionSeries.length)
+ const competitionProgressLabel='Évolution des scores en compétition · '+(competitionSeries.length
+  ? competitionSeries.map(series=>series.height+' m : '+series.points.map(point=>formatScore(point.points)+' le '+dateLabel(point.date)).join(', ')+(series.change===null?' · Évolution non calculable':' · '+formatCompetitionChange(series.change))).join('. ')
+  : 'Aucun score officiel renseigné sur cette période.')
+ function formatCompetitionChange(change) {
+  return change.toLocaleString('fr-CA',{style:'percent',signDisplay:'exceptZero',minimumFractionDigits:1,maximumFractionDigits:1})
+ }
+ function drawCompetitionProgress(time) {
+  loveSky()
+  const index=Math.min(competitionSeries.length-1,Math.floor(time/competitionPageDuration))
+  const series=competitionSeries[index]
+  const t=series?time-index*competitionPageDuration:time
+  const improved=series?.change>0
+  reveal(t,0,()=>{
+   displayLine(improved?'TU N’ES PLUS AU MÊME':'TES SCORES EN',143,41)
+   displayLine(improved?'POINT QU’AU DÉPART.':'COMPÉTITION.',188,41)
+  })
+  if(!series){
+   reveal(t,.6,()=>{
+    label('CHAQUE COMPÉTITION COMPTE.',200,337,16,1,pale)
+    label('Aucun score officiel renseigné',200,391,15,0)
+    label('sur cette période.',200,417,15,0)
+    label('Tes prochains résultats écriront la suite.',200,557,14,0,pale)
+   })
+  }else{
+   const phase=t-1.05
+   const scores=series.points.map(point=>point.points)
+   const low=Math.min(...scores), high=Math.max(...scores), range=Math.max(1,high-low)
+   const firstDate=Date.parse(series.points[0].date), lastDate=Date.parse(series.points.at(-1).date)
+   const points=series.points.map((point,i)=>[
+    lastDate>firstDate?43+(Date.parse(point.date)-firstDate)/(lastDate-firstDate)*309:43+i*309/Math.max(1,scores.length-1),
+    high===low?369:453-(point.points-low)/range*189,
+   ])
+   reveal(t,.2,()=>label('ÉVOLUTION · '+series.height+' '+(series.height===1?'MÈTRE':'MÈTRES'),200,230,12,2,pale))
+   c.save()
+   c.globalAlpha*=ease(t/.65)
+   c.strokeStyle='#ffffff24';c.lineWidth=1;c.setLineDash([4,5])
+   for(let y=270;y<=475;y+=51){c.beginPath();c.moveTo(36,y);c.lineTo(365,y);c.stroke()}
+   c.setLineDash([])
+   if(phase>=0){
+    const travel=smoothStep(phase/3.25)*Math.max(0,points.length-1)
+    const segment=Math.min(Math.max(0,points.length-2),Math.floor(travel))
+    const next=points[Math.min(segment+1,points.length-1)]
+    const cursor=points[segment].map((value,i)=>value+(next[i]-value)*(travel-segment))
+    const trail=[...points.slice(0,segment+1),cursor]
+    const plot=()=>{c.beginPath();c.moveTo(...trail[0]);trail.slice(1).forEach(point=>c.lineTo(...point))}
+    plot();c.lineTo(cursor[0],476);c.lineTo(trail[0][0],476);c.closePath()
+    const shade=c.createLinearGradient(0,255,0,476);shade.addColorStop(0,'#ff315750');shade.addColorStop(1,'#ff315700')
+    c.fillStyle=shade;c.fill()
+    plot();c.strokeStyle=pink;c.lineWidth=4;c.lineJoin='round';c.lineCap='round';c.stroke()
+    beacon(...cursor,1)
+    c.fillStyle='white';c.beginPath();c.arc(...points[0],4,0,Math.PI*2);c.fill()
+   }
+   c.restore()
+   reveal(phase,.3,()=>label(formatScore(scores[0]),62,points[0][1]-17,17,0))
+   if(points.length>1)reveal(phase,3.25,()=>label(formatScore(scores.at(-1)),335,points.at(-1)[1]-18,19,0))
+   label(dateLabel(series.points[0].date).toLocaleUpperCase('fr-CA'),94,509,10,1,pale)
+   if(points.length>1)label(dateLabel(series.points.at(-1).date).toLocaleUpperCase('fr-CA'),309,509,10,1,pale)
+   reveal(phase,3.5,()=>{
+    const summaries=competitionSeries.length===1?[series]:[series,competitionSeries[(index+1)%competitionSeries.length]].sort((a,b)=>a.height-b.height)
+    summaries.forEach((item,i)=>{
+     const x=summaries.length===1?115:28+i*178
+     c.fillStyle='#ffffff0b';c.fillRect(x,536,169,85)
+     label(item.height+' '+(item.height===1?'MÈTRE':'MÈTRES'),x+84,561,13,1.5,pale)
+     c.font='40px Sport';c.textAlign='center';c.fillStyle=pink
+     c.fillText(item.change===null?'—':formatCompetitionChange(item.change),x+84,605,158)
+    })
+   })
+   reveal(phase,4.6,()=>label(series.change===null?'Deux dates et un score initial positif':'Le progrès n’est pas toujours une ligne droite.',200,666,series.change===null?13:14,0))
+   reveal(phase,5.3,()=>label(series.change===null?'permettent de calculer ton évolution.':improved?'Mais regarde jusqu’où tu es arrivé.':'Chaque compétition fait partie du chemin.',200,705,15,0,pale))
+   if(competitionSeries.length>1)label('HAUTEUR '+(index+1)+' / '+competitionSeries.length,200,740,9,1,pale)
+  }
+  label('Résultats officiels · '+period,200,765,9,0,'#bcaab0')
+  storyHeader(clamp(time/competitionProgressDuration))
+ }
  function couplet(t, lines, lineInterval=.57) {
   loveSky()
   lines.forEach((line,i)=>reveal(t,.10+i*lineInterval,()=>displayLine(line,344+i*54,33,i<2?'white':pale)))
@@ -1998,6 +2077,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   ]:[]),
   ...(direction ? [{draw:drawDirection,duration:10.8,label:directionLabel(),still:10.4}]:[]),
   ...(hasProgress ? [{draw:drawProgress,duration:progressDuration,still:12.8,label:'Progression en simulation · '+seasonProgress.code+' · '+chartHeight+' m · '+seasonProgress.scores.map(n=>formatScore(n)).join(' à ')+' · '+seasonProgress.dates.map(dateLabel).join(' au ')}]:[]),
+  {draw:drawCompetitionProgress,duration:competitionProgressDuration,still:t=>Math.floor(Math.min(t,competitionProgressDuration-.01)/competitionPageDuration)*competitionPageDuration+9.4,label:competitionProgressLabel},
   ...(hasMoments ? [{draw:drawMoments,duration:getDna()?momentsDuration:helixEntranceTime,still:t=>t<momentsIntroDuration?momentsIntroDuration-.01:t>=helixEntranceTime?momentsDuration-.02:10.8+momentsIntroExtension,
     label:'Tes moments de gloire · '+competition.dates.join(', ')+'. '+competition.personalRecords+' records personnels. '+(competition.bestScore?'Meilleur score '+formatScore(competition.bestScore.points,2)+'. ':'')+(competition.bestDive?'Meilleur plongeon '+competition.bestDive.code+', '+formatScore(competition.bestDive.mark)+'. ':'')}]:[]),
   ...(getDna() ? [{draw:dna,duration:dnaDuration,still:10.8,label:dnaLabel()}]:[]),

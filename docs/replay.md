@@ -22,6 +22,7 @@ Le studio des campagnes personnalisées a été retiré. Ses anciennes données 
 | 10. Classement | Jusqu’à cinq codes par total de répétitions, avec les hauteurs travaillées pour chaque code. |
 | 11. Direction | Famille enregistrée, ou famille déduite du code. Le brouillon conserve la sélection du coach et la blague. |
 | 12. Progression | Moyennes par passage de simulation, comparées sur deux fenêtres d’au moins trois observations pour un même code et une même hauteur. |
+| Évolution des scores en compétition | Page présente pour tous les athlètes, avant les moments de gloire. Courbes chronologiques des scores officiels saisis par le coach, séparées par hauteur, dans la période du Replay. Chaque hauteur défile dans la même page. Variation du premier au dernier score si les dates diffèrent et que le premier score est positif. Sans score, un message remplace le graphique ; sans comparaison possible, la variation affiche « — ». |
 | 13. Moments de gloire et transition ADN | Résultats officiels datés saisis par le coach. Les simulations, listes et événements du calendrier ne constituent pas des résultats officiels. |
 | 14. Profil ADN | Profil choisi par le coach pour l’athlète et la période. Le lecteur affiche automatiquement la phrase associée. |
 | 15. « Quelle année ! » | Prénom, profil et récapitulatif du brouillon figé. |
