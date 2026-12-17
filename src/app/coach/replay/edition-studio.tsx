@@ -109,15 +109,15 @@ export function Replay2026Studio({ roster, rows }: { roster: Roster[]; rows: Rep
       <section role="dialog" aria-modal="true" aria-label="Prévisualisation Replay 2026">
         <div className={styles.toolbar}>
           <button onClick={() => setPreview(null)}>Quitter l’aperçu</button>
-          {!preview.frozen && preview.snapshot.trainingTimeBasis === "planned" && <button onClick={() => {
+          {!preview.frozen && preview.snapshot.attendanceBasis === "group-and-individual" && <button onClick={() => {
             setPreview(null);
             setSchedule({ id: preview.id, revision: preview.revision, status: "draft", availableAt: null });
           }}>Programmer la publication</button>}
-          {!preview.frozen && preview.snapshot.trainingTimeBasis !== "planned" && <button disabled={pending}
+          {!preview.frozen && preview.snapshot.attendanceBasis !== "group-and-individual" && <button disabled={pending}
             onClick={() => run(() => refreshPreview(preview.id, preview.revision))}>Actualiser les données</button>}
         </div>
-        {!preview.frozen && preview.snapshot.trainingTimeBasis !== "planned" &&
-          <p className={styles.dialog}>Actualise le brouillon pour recalculer la durée des séances avant de programmer la publication.</p>}
+        {!preview.frozen && preview.snapshot.attendanceBasis !== "group-and-individual" &&
+          <p className={styles.dialog}>Actualise le brouillon pour recalculer les présences et leur durée avant de programmer la publication.</p>}
         {error && <p role="alert">{error}</p>}
         <Replay2026Player key={preview.id + ":" + preview.revision} snapshot={preview.snapshot}/>
       </section>

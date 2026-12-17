@@ -9,6 +9,7 @@ import { z } from "zod";
 import * as timezone from "../timezone";
 import * as calculations from "./calculations";
 import * as edition from "./edition-2026";
+import * as attendance from "../athlete-attendance";
 
 function load<T>(file: string, dependencies: Record<string, unknown>): T {
   const exports = {};
@@ -31,11 +32,14 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     await db.exec(`
       CREATE TABLE "Club"(id text primary key,name text);
       CREATE TABLE "Coach"(id text primary key);
-      CREATE TABLE "User"(id text primary key,"firstName" text);
+      CREATE TABLE "User"(id text primary key,"firstName" text,"lastName" text);
       CREATE TABLE "TrainingGroup"(id text primary key,"coachId" text);
       CREATE TABLE "Athlete"(id text primary key,"userId" text,"clubId" text,"groupId" text,"birthDate" date,active boolean);
-      CREATE TABLE "PlanningEvent"(id text primary key,duration int);
-      CREATE TABLE "TrainingSession"(id text primary key,date timestamp,status text,duration int,"planningEventId" text);
+      CREATE TABLE "PlanningEvent"(id text primary key,duration int,"athleteId" text);
+      CREATE TABLE "TrainingWeek"(id text primary key,"clubId" text,"groupId" text);
+      CREATE TABLE "TrainingSession"(id text primary key,date timestamp,status text,duration int,"planningEventId" text,"weekId" text DEFAULT 'outside-week',title text DEFAULT 'Entraînement');
+      CREATE TABLE "SessionBlock"(id text primary key,"sessionId" text);
+      CREATE TABLE "SessionBlockAssignment"("sessionBlockId" text,"athleteId" text);
       CREATE TABLE "AthleteSessionCompletion"("athleteId" text,"sessionId" text,"startedAt" timestamp,"completedAt" timestamp,status text);
       CREATE TABLE "AthleteSessionAbsence"("athleteId" text,"sessionId" text);
       CREATE TABLE "AthleteDiveRepetition"("athleteId" text,"diveCode" text,height text,"heightLabel" text,"familyOverride" text,"repetitionsCompleted" int,timestamp timestamp);
@@ -43,12 +47,13 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       CREATE TABLE "CompetitionSimulationScore"("simulationId" text,"turnIndex" int,rating float);
       INSERT INTO "Club" VALUES ('club','Mustang Plongeon Boucherville');
       INSERT INTO "Coach" VALUES ('coach'),('other');
-      INSERT INTO "User" VALUES ('alice','Alice'),('leo','Léo'),('outside','Autre');
+      INSERT INTO "User" VALUES ('alice','Alice','Exemple'),('leo','Léo','Exemple'),('outside','Autre','Exemple');
       INSERT INTO "TrainingGroup" VALUES ('group','coach'),('other','other');
       INSERT INTO "Athlete" VALUES ('alice','alice','club','group','2011-01-01',true),
         ('leo','leo','club','group','2000-01-01',true),('outside','outside','club','other','2000-01-01',true);
-      INSERT INTO "PlanningEvent" VALUES ('calendar-b',75);
-      INSERT INTO "TrainingSession" VALUES ('a','2026-02-19 01:00','COMPLETED',120,NULL),
+      INSERT INTO "TrainingWeek" VALUES ('group-week','club','group'),('outside-week','club','other'),('other-club-week','elsewhere','group');
+      INSERT INTO "PlanningEvent" VALUES ('calendar-b',75,NULL);
+      INSERT INTO "TrainingSession"(id,date,status,duration,"planningEventId") VALUES ('a','2026-02-19 01:00','COMPLETED',120,NULL),
          ('b','2026-03-15 18:00','COMPLETED',40,'calendar-b'),
          ('absent','2026-06-01','COMPLETED',120,NULL),('cancelled','2026-06-02','CANCELLED',120,NULL);
       INSERT INTO "AthleteSessionCompletion" VALUES
@@ -75,7 +80,9 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
       "server-only": {}, "@/lib/db": database, "./edition-2026": edition,
     });
     const statistics = load<typeof import("./statistics-2026")>("src/lib/replay/statistics-2026.ts", {
-      "server-only": {}, "@/lib/timezone": timezone, "./calculations": calculations, "./edition-2026": edition,
+      "server-only": {},
+      "@/lib/timezone": { ...timezone, toMontrealDateInputValue: () => "2026-12-31" },
+      "@/lib/athlete-attendance": attendance, "./calculations": calculations, "./edition-2026": edition,
     });
     const actions = load<typeof import("../../app/coach/replay/edition-actions")>("src/app/coach/replay/edition-actions.ts", {
       "node:crypto": { randomUUID }, zod: { z }, "next/cache": { revalidatePath() {} },
@@ -103,6 +110,7 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     assert.deepEqual([preview.snapshot.firstName, other.snapshot.firstName], ["Alice", "Léo"]);
     assert.deepEqual([preview.snapshot.trainingMinutes, other.snapshot.trainingMinutes], [120, 75]);
     assert.equal(preview.snapshot.trainingTimeBasis, "planned");
+    assert.equal(preview.snapshot.attendanceBasis, "group-and-individual");
     assert.deepEqual([preview.snapshot.attendanceDates, other.snapshot.attendanceDates], [["2026-02-18"], ["2026-03-15"]]);
     assert.deepEqual([preview.snapshot.settings.dnaSettings?.profile, other.snapshot.settings.dnaSettings?.profile], ["batisseur", "cascadeur"]);
     assert.deepEqual(preview.snapshot.progress?.scores, [4.5, 6]);
@@ -129,21 +137,44 @@ test("Replay 2026 calcule, fige et publie le bon portrait au bon athlète", asyn
     await actions.updateReplay2026(alice, 3, { type: "cancel" });
     assert.equal((await access.getPublishedReplays("alice", publication.id)).length, 0);
     // Reopen a draft written before the calculation changed.
-    await db.query(`UPDATE "AthleteReplay" SET stories=jsonb_set(stories-'trainingTimeBasis','{trainingMinutes}','406556') WHERE id=$1`, [alice]);
+    await db.query(`UPDATE "AthleteReplay" SET stories=jsonb_set(stories-'attendanceBasis','{trainingMinutes}','3135') WHERE id=$1`, [alice]);
     await db.exec(`
       UPDATE "TrainingSession" SET duration=135 WHERE id='a';
       INSERT INTO "TrainingSession"(id,date,status,duration)
         SELECT 'late-'||i,'2026-06-01'::timestamp+i*interval '1 day','COMPLETED',125 FROM generate_series(1,24) i;
       INSERT INTO "AthleteSessionCompletion"
         SELECT 'alice',id,date,'2026-12-01','COMPLETED' FROM "TrainingSession" WHERE id LIKE 'late-%';
+      INSERT INTO "TrainingSession"(id,date,status,duration,"weekId")
+        SELECT 'group-'||i,'2026-10-01'::timestamp+i*interval '1 day','COMPLETED',120,'group-week' FROM generate_series(1,11) i;
+      UPDATE "TrainingSession" SET "weekId"='group-week' WHERE id='a';
+      INSERT INTO "PlanningEvent" VALUES ('solo-alice',120,'alice'),('solo-leo',140,'leo');
+      INSERT INTO "TrainingSession"(id,date,status,duration,"planningEventId","weekId") VALUES
+        ('solo','2026-07-15','COMPLETED',90,'solo-alice','outside-week'),
+        ('assigned','2026-07-16','COMPLETED',120,NULL,'outside-week'),
+        ('other-person','2026-10-17','COMPLETED',140,'solo-leo','group-week'),
+        ('group-absence','2026-10-18','COMPLETED',130,NULL,'group-week'),
+        ('group-skipped','2026-10-19','COMPLETED',130,NULL,'group-week'),
+        ('group-ready','2026-10-20','READY',150,NULL,'group-week'),
+        ('out-of-club','2026-10-21','COMPLETED',150,NULL,'other-club-week'),
+        ('group-cancelled','2026-10-22','CANCELLED',150,NULL,'group-week'),
+        ('out-of-season','2026-09-08','COMPLETED',150,NULL,'group-week'),
+        ('out-of-period','2027-01-15','COMPLETED',150,NULL,'group-week');
+      INSERT INTO "TrainingSession"(id,date,status,duration,"weekId",title)
+        VALUES ('legacy','2026-09-14','COMPLETED',130,'group-week','entrainement 14 sept');
+      INSERT INTO "SessionBlock" VALUES ('assigned-1','assigned'),('assigned-2','assigned');
+      INSERT INTO "SessionBlockAssignment" VALUES ('assigned-1','alice'),('assigned-2','alice');
+      INSERT INTO "AthleteSessionAbsence" VALUES ('alice','group-absence');
+      INSERT INTO "AthleteSessionCompletion" VALUES ('alice','group-skipped',NULL,NULL,'SKIPPED');
     `);
     await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /Actualise les données/);
     await actions.updateReplay2026(alice, 4, { type: "refresh" });
     const refreshed = (await actions.previewReplay2026(alice)).snapshot;
     assert.equal(refreshed.repetitions[0].total, 50);
-    assert.equal(refreshed.completedSessions, 25);
-    assert.equal(refreshed.trainingMinutes, 3135);
+    assert.equal(refreshed.completedSessions, 38);
+    assert.equal(refreshed.attendanceDates.length, 38);
+    assert.equal(refreshed.trainingMinutes, 4695);
     assert.equal(refreshed.trainingTimeBasis, "planned");
+    assert.equal(refreshed.attendanceBasis, "group-and-individual");
     assert.deepEqual(refreshed.settings, preview.snapshot.settings);
     await assert.rejects(actions.updateReplay2026(alice, 4, { type: "schedule", localTime: "2099-07-08T18:30" }), /modifié ailleurs/);
     await actions.updateReplay2026(alice, 5, { type: "schedule", localTime: "2099-07-08T18:30" });

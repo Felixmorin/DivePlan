@@ -93,9 +93,9 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const introLabel = 'DivePlan Replay '+replayYear+' · '+athleteStats.clubName+' · '+period
  const durationLabel = training.minutes===null?'—':Math.floor(training.minutes/60)+' h '+String(training.minutes%60).padStart(2,'0')
  const plannedTrainingTime = athleteStats.trainingTimeBasis === 'planned'
- const trainingLabel = (plannedTrainingTime
-  ? 'Durée prévue des séances complétées du '
-  : 'Temps d’entraînement chronométré du ')+period+' · '+durationLabel
+ const countsAttendance = athleteStats.attendanceBasis === 'group-and-individual'
+ const plannedHeading = countsAttendance ? 'Durée prévue des séances avec présence' : 'Durée prévue des séances complétées'
+ const trainingLabel = (plannedTrainingTime ? plannedHeading : 'Temps d’entraînement chronométré')+' du '+period+' · '+durationLabel
  function storyProgress(active, progress) {
   const count = slides.length - 1
   const segmentWidth = (352 - (count - 1) * 6) / count
@@ -284,7 +284,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
    c.restore()
   }
   storyHeader(clamp(time/6.8))
-  reveal(time,1.54,()=>label(plannedTrainingTime ? 'DURÉE PRÉVUE DES SÉANCES COMPLÉTÉES' : 'TEMPS D’ENTRAÎNEMENT',200,216,plannedTrainingTime?10:12,plannedTrainingTime?1.1:2.4,'#ffd9de'))
+  reveal(time,1.54,()=>label(plannedTrainingTime ? plannedHeading.toLocaleUpperCase('fr-CA') : 'TEMPS D’ENTRAÎNEMENT',200,216,plannedTrainingTime?10:12,plannedTrainingTime?1.1:2.4,'#ffd9de'))
   reveal(time,5.62,()=>{
    label(fullDays?'Au moins '+fullDays+(fullDays===1?' jour':' jours'):'Du temps passé à t’entraîner',200,638,22,0)
    label('où tu aurais pu faire la grasse matinée…',200,670,14,0,'#ead9df')
@@ -1628,7 +1628,7 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
  const recap=[
   ['Plongeons',personalDives ? totalText : '—'],
   [plannedTrainingTime ? 'Durée prévue' : 'Temps d’entraînement',durationLabel],
-  ['Séances',numberFR(training.sessions)],
+  [countsAttendance ? 'Présences' : 'Séances',numberFR(training.sessions)],
   ['Plongeon préféré',favoriteCode||'—']
  ]
  function finaleConfetti(t, centerY) {
@@ -1978,7 +1978,8 @@ export async function createReplayCanvas(canvas, athleteStats, reduce) {
   {draw,label:introLabel,still:3},
   ...(training.minutes===null ? [] : [{draw:drawTraining,label:trainingLabel,still:7}]),
   ...(training.sessions ? [
-   {draw:drawSessions,label:training.sessions+' séances terminées du '+period+'. « Elle a l’air frette. »',still:7},
+   {draw:drawSessions,label:training.sessions+(countsAttendance
+    ? (training.sessions===1?' présence':' présences') : (training.sessions===1?' séance terminée':' séances terminées'))+' du '+period+'. « Elle a l’air frette. »',still:7},
    {draw:drawCalendar,label:calendarLabel,still:7},
    ...(personalDives?[{draw:drawTransition,label:training.sessions+' entraînements. Faisons le compte.',duration:transitionDuration,still:t=>t<1.6?1.25:t<4.2?3:5.6}]:[]),
   ]:[]),

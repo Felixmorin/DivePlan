@@ -30,9 +30,9 @@ export async function generateReplay2026(athleteId: string, input: unknown) {
   const { start, end } = periodSchema.parse(input);
   const id = await withTransaction(async tx => {
     const subject = (await tx.query<{
-      id: string; firstName: string; clubName: string; groupId: string; clubId: string;
+      id: string; firstName: string; lastName: string; clubName: string; groupId: string; clubId: string;
     }>(`
-      SELECT a.id,a."groupId",a."clubId",u."firstName",club.name AS "clubName"
+      SELECT a.id,a."groupId",a."clubId",u."firstName",u."lastName",club.name AS "clubName"
       FROM "Athlete" a JOIN "User" u ON u.id=a."userId"
       JOIN "Club" club ON club.id=a."clubId" JOIN "TrainingGroup" g ON g.id=a."groupId"
       WHERE a.id=$1 AND a."clubId"=$2 AND g."coachId"=$3 AND a.active
@@ -74,6 +74,7 @@ type AuthorizedReplay = {
   end: string;
   athleteId: string;
   firstName: string;
+  lastName: string;
   clubName: string;
   clubId: string;
   groupId: string;
@@ -87,7 +88,7 @@ export async function updateReplay2026(id: string, revision: number, input: unkn
   await withTransaction(async tx => {
     const row = (await tx.query<AuthorizedReplay>(`
       SELECT r.stories,r.revision,c.start::text,c."end"::text,r."athleteId",
-             a."clubId",a."groupId",u."firstName",club.name AS "clubName",
+             a."clubId",a."groupId",u."firstName",u."lastName",club.name AS "clubName",
              a."birthDate" > (clock_timestamp() AT TIME ZONE 'America/Toronto')::date - interval '18 years' AS minor
       FROM "AthleteReplay" r JOIN "ReplayCampaign" c ON c.id=r."campaignId"
       JOIN "Athlete" a ON a.id=r."athleteId" JOIN "TrainingGroup" g ON g.id=a."groupId"
@@ -118,7 +119,7 @@ export async function updateReplay2026(id: string, revision: number, input: unkn
       if (publication) throw new Error("Annule la programmation avant de modifier le brouillon.");
       let draft = replay2026Schema.parse(row.stories);
       if (action.type === "schedule") {
-        if (draft.trainingTimeBasis !== "planned") {
+        if (draft.attendanceBasis !== "group-and-individual") {
           throw new Error("Actualise les données du brouillon et prévisualise-le avant de programmer la publication.");
         }
         const savedExport = draft.settings.exportEnabled;
