@@ -1,0 +1,250 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { requireFullAccessCoach } from "@/lib/current-user";
+import { withTransaction } from "@/lib/db";
+import {
+  applyChanges, command, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
+  type Command, type Goals, type Publication, type Sections
+} from "./contracts";
+import { sources, type Scope, type Tx } from "./sources";
+
+type Revision = {
+  planId: string; revision: number; athleteId: string | null; effectiveFrom: string;
+  templateId: string | null; templateRevision: number | null;
+  copiedFromId?: string; copiedFromRevision?: number;
+  sections: Partial<Sections>; goals: Goals;
+};
+type Stored = Revision & { model?: Sections; createdAt: Date };
+const denied = () => new Error("Plan ou ressource inaccessible.");
+const conflict = () => new Error("Conflit de version. Actualisez le plan.");
+const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+function checkSize(input: unknown) {
+  if (Buffer.byteLength(JSON.stringify(input) ?? "") > 512 * 1024) throw new Error("Plan trop volumineux.");
+}
+
+async function run<T>(groupId: string, write: boolean, work: (tx: Tx, scope: Scope) => Promise<T>) {
+  const { clubId, coach, user } = await requireFullAccessCoach();
+  const scope = { clubId, coachId: coach.id, userId: user.id, groupId };
+  return withTransaction(async tx => {
+    // Serialize all edits of the same roster, including creation before a plan
+    // exists. Recheck the authenticated principal inside the transaction.
+    const { rows } = await tx.query(`
+      SELECT g.id FROM "TrainingGroup" g
+      JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
+      JOIN "User" u ON u.id=c."userId" AND u."clubId"=g."clubId"
+      WHERE g.id=$1 AND g."clubId"=$2 AND c.id=$3 AND u.id=$4 AND u."accessEnabled" AND u.role='COACH'
+      ${write ? "FOR NO KEY UPDATE OF g" : "FOR SHARE OF g"} FOR SHARE OF c,u`,
+      [groupId, clubId, coach.id, user.id]);
+    if (!rows.length) throw denied();
+    return work(tx, scope);
+  });
+}
+
+async function members(tx: Tx, scope: Scope, ids: string[]) {
+  if (!ids.length) return;
+  unique(ids);
+  const { rows } = await tx.query(`
+    SELECT a.id FROM "Athlete" a JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId"
+    WHERE a.id=ANY($1::text[]) AND a."clubId"=$2 AND a."groupId"=$3 AND a.active AND u.role='ATHLETE'
+    ORDER BY a.id FOR SHARE OF a,u`, [ids, scope.clubId, scope.groupId]);
+  if (rows.length !== ids.length) throw denied();
+}
+
+const projection = `p.id AS "planId",p."athleteId",r.revision,r."templateId",r."templateRevision",
+  to_char(r."effectiveFrom",'YYYY-MM-DD') AS "effectiveFrom",r.sections,r.goals,r."createdAt"`;
+
+async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promise<Stored> {
+  const { rows } = await tx.query<Stored>(`
+    SELECT ${projection}, m.sections AS model
+    FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=coalesce($4,p.revision)
+    LEFT JOIN "AnnualPlan" t ON t.id=r."templateId" AND t."clubId"=p."clubId"
+      AND t."groupId"=p."groupId" AND t."athleteId" IS NULL
+    LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
+    WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND (r."templateId" IS NULL OR m."planId" IS NOT NULL)`,
+    [id, scope.clubId, scope.groupId, revision ?? null]);
+  const row = rows[0];
+  if (!row) throw denied();
+  if (row.athleteId) await members(tx, scope, [row.athleteId]);
+  if (row.model) row.model = sections.parse(row.model);
+  return row;
+}
+
+export async function readAnnualPlan(input: unknown) {
+  const c = readInput.parse(input);
+  return run(c.groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, c.planId, c.revision);
+    const { data, modes } = resolve(row.sections, row.model);
+    const from = row.effectiveFrom;
+    // Never attribute pre-enrolment sessions or targets to a late arrival.
+    const weeks = seasonWeeks(data.structure).filter(w => w.end >= from);
+    data.slots = data.slots.filter(s => s.date >= from);
+    data.volumes = data.volumes.filter(v => v.week >= from);
+    data.strength = data.strength.filter(v => v.week >= from);
+    data.commonGoals = data.commonGoals.filter(g => g.due >= from);
+    const check = await sources(tx, scope, [{ ...row, sections: data }], row.athleteId);
+    const matches = check(data, row, false);
+    return {
+      planId: row.planId, groupId: c.groupId, athleteId: row.athleteId,
+      revision: row.revision, publishedAt: row.createdAt, effectiveFrom: from,
+      templateId: row.templateId, templateRevision: row.templateRevision,
+      modes, data, goals: row.goals, weeks, matches, checkedAt: new Date().toISOString()
+    };
+  });
+}
+
+async function prepare(tx: Tx, scope: Scope, c: Publication) {
+  const { planId, expected, sections: model } = c;
+  if (expected) {
+    const head = await load(tx, scope, planId);
+    if (head.athleteId) throw denied();
+    if (head.revision !== expected) throw conflict();
+  }
+  validate(model, [], model.structure.start);
+  const followers = expected ? (await tx.query<Stored>(`
+    SELECT ${projection} FROM "AnnualPlan" p
+    JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
+    JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId" AND a.active
+    WHERE p."templateId"=$1 AND p."clubId"=$2 AND p."groupId"=$3 ORDER BY p.id`,
+    [planId, scope.clubId, scope.groupId])).rows : [];
+  const template: Revision = { planId, revision: expected + 1, sections: model, goals: [],
+    effectiveFrom: model.structure.start, athleteId: null, templateId: null, templateRevision: null };
+  const attached: Revision[] = [
+    ...followers.map(f => ({ ...f, revision: f.revision + 1, templateRevision: template.revision,
+      effectiveFrom: !f.sections.structure && model.structure.start > f.effectiveFrom
+        ? model.structure.start : f.effectiveFrom })),
+    ...c.add.map(a => ({ ...a, templateId: planId, templateRevision: template.revision,
+      revision: 1, sections: {}, goals: [] }))
+  ];
+  unique([planId, ...attached.map(p => p.planId)]);
+  await members(tx, scope, attached.map(p => p.athleteId!));
+  const rows = [template, ...attached];
+  const check = await sources(tx, scope, rows);
+  check(model, template, true);
+  const impacts = attached.map(row => {
+    const { data } = resolve(row.sections, model);
+    let problem: string | null = null;
+    try {
+      validate(data, row.goals, row.effectiveFrom);
+      check(data, row, true);
+    } catch (error) {
+      problem = error instanceof Error ? error.message : "Conflit de plan.";
+    }
+    return { athleteId: row.athleteId, planId: row.planId, expected: row.revision - 1,
+      effectiveFrom: row.effectiveFrom, end: data.structure.end,
+      custom: keys.filter(k => k in row.sections), problem };
+  });
+  const preview = { impacts, confirmation: hash([scope, c, impacts]) };
+  return { preview, rows };
+}
+
+export async function previewAnnualPublication(input: unknown) {
+  checkSize(input);
+  const c = publication.parse(input);
+  return run(c.groupId, false, async (tx, scope) => (await prepare(tx, scope, c)).preview);
+}
+
+async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>): Promise<Revision> {
+  let row: Revision;
+  let model: Sections | undefined;
+  if (c.action === "create" || c.action === "copy") {
+    await members(tx, scope, [c.athleteId]);
+    let data: Sections;
+    if (c.action === "create") data = c.sections;
+    else {
+      if (c.source.groupId !== scope.groupId) throw denied();
+      const source = await load(tx, scope, c.source.planId, c.source.revision);
+      data = resolve(source.sections, source.model).data;
+      // Copy the schedule, never the execution, evidence or personal objectives.
+      data.competitions = [];
+      data.commonGoals = [];
+      for (const slot of data.slots) {
+        delete slot.sessionId;
+        delete slot.planningEventId;
+      }
+    }
+    row = { planId: c.planId, athleteId: c.athleteId, revision: 1, effectiveFrom: data.structure.start,
+      sections: data, goals: c.action === "create" ? c.goals : [], templateId: null, templateRevision: null };
+    if (c.action === "copy") {
+      row.copiedFromId = c.source.planId;
+      row.copiedFromRevision = c.source.revision;
+    }
+  } else {
+    const current = await load(tx, scope, c.planId);
+    if (!current.athleteId) throw denied();
+    if (current.revision !== c.expected) throw conflict();
+    row = { ...current, revision: current.revision + 1 };
+    if (c.action === "detach") {
+      if (!current.templateId) throw conflict();
+      row.sections = resolve(current.sections, current.model).data;
+      row.templateId = row.templateRevision = null;
+    } else {
+      model = current.model;
+      row.sections = applyChanges(current.sections, c.changes, !!current.templateId);
+      row.goals = c.goals ?? current.goals;
+      const start = (row.sections.structure ?? model!.structure).start;
+      if (start > current.effectiveFrom || (!model && current.effectiveFrom === current.sections.structure?.start))
+        row.effectiveFrom = start;
+    }
+  }
+  const { data } = resolve(row.sections, model);
+  validate(data, row.goals, row.effectiveFrom);
+  const check = await sources(tx, scope, [{ ...row, sections: data }]);
+  check(data, row, true);
+  return row;
+}
+
+async function persist(tx: Tx, scope: Scope, rows: Revision[], requestId: string, digest: string) {
+  // Heads and snapshots are written in batches. The deferred FK requires all
+  // heads to point at a published revision at commit, including on first insert.
+  const batch = JSON.stringify(rows.map(({ planId, revision, templateId, templateRevision, copiedFromId, copiedFromRevision,
+    athleteId, effectiveFrom, goals, sections }) =>
+    ({ planId, revision, templateId, templateRevision, copiedFromId, copiedFromRevision, athleteId, effectiveFrom, goals, sections })));
+  const result = await tx.query(`
+    WITH changes AS (
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS x("planId" uuid, revision int,"templateId" uuid,"athleteId" text)
+    ), inserted AS (
+      INSERT INTO "AnnualPlan" (id,"clubId","groupId","athleteId","templateId",revision)
+      SELECT "planId",$2,$3,"athleteId","templateId",1 FROM changes WHERE revision=1
+      ON CONFLICT DO NOTHING RETURNING id
+    ), updated AS (
+      UPDATE "AnnualPlan" p SET revision=x.revision,"templateId"=x."templateId" FROM changes x
+      WHERE x.revision>1 AND p.id=x."planId" AND p."clubId"=$2 AND p."groupId"=$3
+        AND p.revision=x.revision-1 RETURNING p.id
+    ) SELECT id FROM inserted UNION ALL SELECT id FROM updated`, [batch, scope.clubId, scope.groupId]);
+  if (result.rows.length !== rows.length) throw conflict();
+  await tx.query(`
+    INSERT INTO "AnnualPlanRevision" ("planId",revision,"templateId","templateRevision","coachId",
+      "requestId","requestHash","effectiveFrom",sections,goals,"copiedFromId","copiedFromRevision")
+    SELECT "planId",revision,"templateId","templateRevision",$2,$3,$4,"effectiveFrom",sections,goals,"copiedFromId","copiedFromRevision"
+    FROM jsonb_to_recordset($1::jsonb) AS x("planId" uuid,revision int,"templateId" uuid,
+      "templateRevision" int,"effectiveFrom" date,sections jsonb,goals jsonb,"copiedFromId" uuid,"copiedFromRevision" int)`,
+    [batch, scope.coachId, requestId, digest]);
+}
+
+export async function mutateAnnualPlan(input: unknown) {
+  checkSize(input);
+  const c = command.parse(input);
+  const digest = hash(c);
+  return run(c.groupId, true, async (tx, scope) => {
+    const { rows: [previous] } = await tx.query<{ revision: number; requestHash: string; athleteId: string | null }>(`
+      SELECT r.revision,r."requestHash",p."athleteId" FROM "AnnualPlanRevision" r
+      JOIN "AnnualPlan" p ON p.id=r."planId"
+      WHERE p.id=$1 AND r."requestId"=$2 AND p."clubId"=$3 AND p."groupId"=$4 AND r."coachId"=$5`,
+      [c.planId, c.requestId, scope.clubId, c.groupId, scope.coachId]);
+    if (previous) {
+      if (previous.athleteId) await members(tx, scope, [previous.athleteId]);
+      if (previous.requestHash !== digest) throw conflict();
+      return { planId: c.planId, revision: previous.revision };
+    }
+    let rows: Revision[];
+    if (c.action === "publish") {
+      const { confirmation, ...proposal } = c;
+      const prepared = await prepare(tx, scope, proposal);
+      if (prepared.preview.confirmation !== confirmation || prepared.preview.impacts.some(i => i.problem)) throw conflict();
+      rows = prepared.rows;
+    } else rows = [await individual(tx, scope, c)];
+    await persist(tx, scope, rows, c.requestId, digest);
+    return { planId: c.planId, revision: rows[0].revision };
+  });
+}
