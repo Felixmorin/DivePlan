@@ -10,7 +10,7 @@ import * as contracts from "./annual-plan/contracts";
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql");
 const fixture = `
   INSERT INTO "Club"(id,name) VALUES ('club','Club'),('other','Other');
   INSERT INTO "User"(id,"firstName","lastName",email,role,"clubId")
@@ -117,7 +117,9 @@ test("annual plans on a populated disposable database", async t => {
   const modules: Record<string, unknown> = {
     "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./sources": sources,
     "@/lib/db": { withTransaction: db.transaction.bind(db) },
-    "@/lib/current-user": { requireFullAccessCoach: async () => {
+    "@/lib/current-user": { requireAthlete: async () => ({
+      clubId: "club", user: { id: "ua" }, athlete: { id: "a" }
+    }), requireFullAccessCoach: async () => {
       if (!full) throw new Error("FORBIDDEN");
       return principal;
     } }
@@ -127,6 +129,7 @@ test("annual plans on a populated disposable database", async t => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, { exports: results, require: (name: string) => modules[name] });
   modules["../competition-results"] = results;
+  modules["./constraints"] = await import("./annual-plan/constraints");
   modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
@@ -190,9 +193,9 @@ test("annual plans on a populated disposable database", async t => {
       await tx.query("SAVEPOINT reader");
       await tx.query("CREATE ROLE annual_plan_reader");
       await tx.query(`DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO annual_plan_reader', current_schema()); END $$`);
-      await tx.query(`GRANT SELECT ON "AnnualPlan","AnnualPlanRevision" TO annual_plan_reader`);
+      await tx.query(`GRANT SELECT ON "AnnualPlan","AnnualPlanRevision","AnnualPlanConstraint" TO annual_plan_reader`);
       await tx.query("SET LOCAL ROLE annual_plan_reader");
-      for (const table of ["AnnualPlan", "AnnualPlanRevision"]) {
+      for (const table of ["AnnualPlan", "AnnualPlanRevision", "AnnualPlanConstraint"]) {
         assert.equal((await tx.query(`SELECT 1 FROM "${table}"`)).rows.length, 0);
       }
       await tx.query("ROLLBACK TO SAVEPOINT reader");
@@ -203,6 +206,104 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await read(a)).revision, 1);
   });
 
+  await t.test("contraintes individuelles : dates inclusives, validation, chevauchement et annulation", async () => {
+    const { planId, groupId, requestId } = fresh();
+    const owner = { planId, groupId, athleteId: "a" };
+    const slot = { ...model.slots[0], planningEventId: undefined, volume: 40 };
+    const slots = [slot, { ...slot, id: "last", date: model.structure.end, volume: null }];
+    await save({ ...owner, requestId, action: "create", sections: { ...model, slots }, goals: [] });
+    const id = randomUUID();
+    const rule = { type: "Blessure", status: "Adaptation légère", area: "Épaule", instruction: "Adapter",
+      start: slot.date, end: slot.date, review: slot.date, reduction: 25 };
+    const command = { ...owner, requestId: id, id, sequence: 0, revision: 1, rule };
+    const decide = api.decideConstraint;
+    const inspect = () => api.readAnnualConstraints(owner);
+    for (const patch of [{ start: "2026-12-29" }, { end: "2027-01-13" }, { end: "2026-12-30" },
+      { start: "2027-02-29" }, { review: "2026-12-30" }, { reduction: 101 }]) {
+      await assert.rejects(decide({ ...command, rule: { ...rule, ...patch } }));
+    }
+    await assert.rejects(decide({ ...command, rule: { ...rule, type: "Sans impact" } }));
+    await assert.rejects(decide({ ...command, rule: { ...rule, status: "Repos" } }));
+    await assert.rejects(decide({ ...command, rule: { ...rule, end: "2027-01-13" } }));
+    const preview = await decide(command);
+    assert.equal(preview.weeks[0].after.volume, 30);
+    await assert.rejects(decide(command, ""));
+    await assert.rejects(decide({ ...command, rule: { ...rule, instruction: "Autre" } }, preview.confirmation));
+    assert.equal((await inspect()).sequence, 0);
+    assert.equal((await read({ planId, groupId })).revision, 1);
+    assert.equal((await read({ planId, groupId })).data.slots[0].volume, 40);
+    assert.equal((await inspect()).weeks[0].adjusted.volume, 40);
+    const another = randomUUID();
+    const rest = { ...command, requestId: another, id: another, rule: { ...rule, status: "Repos", reduction: 100,
+      start: model.structure.start, end: model.structure.end } };
+    const stale = await decide(rest);
+    await Promise.all([decide(command, preview.confirmation), decide(command, preview.confirmation)]);
+    await assert.rejects(decide(rest, stale.confirmation), /Conflit/);
+    assert.equal((await inspect()).sequence, 1);
+    const apply = async (input: unknown) => decide(input, (await decide(input)).confirmation);
+    const stronger = await apply({ ...rest, sequence: 1, rule: { ...rule, reduction: 50 } });
+    assert.equal(stronger.weeks[0].overlaps, 1);
+    assert.equal(stronger.weeks[0].after.volume, 20);
+    const pause = await apply({ ...rest, requestId: randomUUID(), sequence: 2 });
+    assert.equal(pause.weeks.at(-1)?.before.volume, null);
+    assert.equal(pause.weeks.at(-1)?.after.sessions, 0);
+    assert.equal((await api.readAnnualSeason({ ...owner, label: "A", templateId: null, ...model.structure })).season.planned.days, 0);
+    assert.equal((await read({ planId, groupId })).data.slots[0].volume, 40);
+
+    assert.equal((await read({ planId, groupId })).revision, 1);
+    const remove = { ...rest, sequence: 3, rule: null, requestId: randomUUID() };
+    await decide(remove);
+    assert.equal((await inspect()).weeks[0].adjusted.sessions, 0);
+    await apply(remove);
+    const result = await api.readConstraintWeeks(owner);
+    assert.equal(result.weeks[0].adjusted.volume, 30);
+    assert.equal(result.weeks[0].initial.volume, 40);
+    assert.equal(result.weeks.at(-1)?.adjusted.volume, null);
+    assert.equal((await inspect()).history.length, 4);
+    assert.equal((await inspect()).history[0].rule, null);
+    await db.transaction(async tx => {
+      await tx.query("SAVEPOINT restricted");
+      await tx.query("CREATE ROLE constraint_reader");
+      await tx.query(`DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO constraint_reader', current_schema()); END $$`);
+      await tx.query(`GRANT SELECT ON "AnnualPlanConstraint" TO constraint_reader`);
+      await tx.query("SET LOCAL ROLE constraint_reader");
+      assert.equal((await tx.query(`SELECT 1 FROM "AnnualPlanConstraint"`)).rows.length, 0);
+      await tx.query("ROLLBACK TO SAVEPOINT restricted");
+    });
+    assert.ok(!JSON.stringify(result).includes("Épaule"));
+    await assert.rejects(api.readAnnualConstraints({ ...owner, athleteId: "b" }));
+    await assert.rejects(api.readAnnualConstraints({ ...owner, planId: group.planId }));
+    await assert.rejects(api.readAnnualConstraints({ ...owner, groupId: "foreign" }));
+    await assert.rejects(decide({ ...command, athleteId: "b" }, preview.confirmation));
+    await assert.rejects(api.readAnnualConstraints({ ...owner, planId: randomUUID(), groupId: "foreign", athleteId: "z" }));
+    await assert.rejects(api.readOwnRestrictions({ planId: b.planId, groupId }));
+    await db.exec(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "passwordSetAt" timestamp;
+      UPDATE "User" SET "passwordSetAt"=now() WHERE id='ua'`);
+    const own = await api.readOwnRestrictions({ planId, groupId });
+    assert.equal(own[0].instruction, "Adapter");
+    assert.ok(!("area" in own[0]));
+    const edit = { planId, groupId, action: "edit", requestId: randomUUID(), expected: 1,
+      changes: { slots: { mode: "CUSTOM", value: [{ ...slot, volume: 80 }, slots[1]] } } };
+    await save(edit);
+    const moved = await inspect();
+    assert.ok(moved.stale.includes(id));
+    assert.equal(moved.weeks[0].adjusted.volume, 80);
+    assert.equal(moved.weeks[0].initial.volume, 40);
+    const reassess = { ...command, requestId: randomUUID(), sequence: 4, revision: 2,
+      rule: { ...rule, review: model.structure.end, reduction: 10 } };
+    const reevaluation = await apply(reassess);
+    assert.equal(reevaluation.weeks[0].after.volume, 72);
+    assert.equal((await inspect()).history[0].rule?.review, model.structure.end);
+    await db.exec(`UPDATE "Athlete" SET active=false WHERE id='a'`);
+    await assert.rejects(inspect());
+    await assert.rejects(api.readOwnRestrictions({ planId, groupId }));
+    await db.exec(`UPDATE "Athlete" SET active=true WHERE id='a'`);
+    full = false;
+    await assert.rejects(inspect());
+    await assert.rejects(decide(command, preview.confirmation));
+    full = true;
+    await assert.rejects(db.query(`DELETE FROM "AnnualPlanConstraint" WHERE "planId"=$1`, [planId]));
+  });
   await t.test("late enrolment, source reconciliation, individual overrides and stale preview", async () => {
     const initial = await read(a);
     assert.equal(initial.matches.length, 1);

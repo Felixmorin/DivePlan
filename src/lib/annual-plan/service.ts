@@ -1,10 +1,14 @@
 import "server-only";
-import { breakdown, inside, totals, type Season, type Session } from "./season";
+import { overlap, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
 import type { CompetitionTurn } from "../competition-simulation";
 import type { PlanOption } from "./navigation";
 import { createHash } from "node:crypto";
-import { requireFullAccessCoach } from "@/lib/current-user";
+import {
+  activeRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
+  type Event, type Impact
+} from "./constraints";
+import { requireAthlete, requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
 import {
   applyChanges, command, configuration, context, duplicateSchedule, effectiveSections, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
@@ -202,7 +206,10 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
         .sort((a, b) => a.date.localeCompare(b.date));
       return { sessions, meets };
     }
-    const current = schedule(data, plan.matches, check);
+    const events = athleteId ? await history(tx, planId) : [];
+    const adjustedData = events.length ? { ...data, slots: adjusted(applicable(plan), adjustment(events)) } : data;
+    const bySlot = new Map(plan.matches.map(m => [m.slotId, m]));
+    const current = schedule(adjustedData, adjustedData.slots.map(s => bySlot.get(s.id)!), check);
     const initial = schedule(original, initialMatches, initialCheck);
     for (const [i, m] of plan.matches.entries()) {
       if (m.state === "ABSENT") absences.push(data.slots[i].date);
@@ -222,6 +229,137 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const blocksForNavigation = data.structure.blocks.filter(b => b.end >= from)
       .map(({ id, name, start, end }) => ({ id, name, start, end }));
     return { structure: { ...data.structure, blocks: blocksForNavigation }, from, season };
+  });
+}
+
+
+type Individual = { planId: string; groupId: string; athleteId: string };
+
+async function history(tx: Tx, planId: string, recent = false) {
+  const { rows } = await tx.query<Event>(`
+    WITH latest AS (
+      SELECT DISTINCT ON (decision->>'id') sequence
+      FROM "AnnualPlanConstraint" WHERE "planId"=$1
+      ORDER BY decision->>'id', sequence DESC
+    ), recent AS (
+      SELECT sequence FROM "AnnualPlanConstraint" WHERE "planId"=$1 ORDER BY sequence DESC LIMIT $2
+    )
+    SELECT sequence, revision, "createdAt", decision,
+      CASE WHEN sequence IN (SELECT sequence FROM recent) THEN impact ELSE '{"weeks":[]}'::jsonb END AS impact
+    FROM "AnnualPlanConstraint" WHERE "planId"=$1 AND
+      (sequence IN (SELECT sequence FROM latest) OR sequence IN (SELECT sequence FROM recent))
+    ORDER BY sequence`, [planId, recent ? 50 : 0]);
+  return rows;
+}
+
+async function personal(tx: Tx, scope: Scope, c: Individual, recent = false) {
+  const row = await load(tx, scope, c.planId);
+  if (row.athleteId !== c.athleteId) throw denied();
+  const { plan } = await snapshot(tx, scope, row);
+  const events = await history(tx, c.planId, recent);
+  return { plan, events };
+}
+
+async function constraintData(input: unknown, recent: boolean) {
+  const c = constraintContext.parse(input);
+  return run(c.groupId, false, async (tx, scope) => {
+    const { plan, events } = await personal(tx, scope, c, recent);
+    const first = plan.revision === 1 ? plan : (await snapshot(tx, scope, await load(tx, scope, c.planId, 1))).plan;
+    const weeks = aggregateWeeks(plan, first, events);
+    const slots = applicable(plan);
+    const keys = new Set(slots.map(slotKey));
+    const rules = activeRules(events);
+    const latest = new Map(events.map(e => [e.decision.id, e.decision]));
+    return {
+      revision: plan.revision, sequence: events.at(-1)?.sequence ?? 0,
+      start: plan.effectiveFrom, end: plan.data.structure.end, checkedAt: plan.checkedAt,
+      blocks: plan.data.structure.blocks.filter(b => b.end >= plan.effectiveFrom)
+        .map(({ id, start, end, name }) => ({ id, start: start < plan.effectiveFrom ? plan.effectiveFrom : start, end, name })),
+      weeks, rules,
+      stale: rules.filter(r => {
+        const approved = latest.get(r.id)!.approved;
+        return approved.some(key => !keys.has(key)) ||
+          slots.filter(s => inside(s.date, r)).length !== approved.length;
+      }).map(r => r.id),
+      absences: plan.matches.flatMap((m, i) => m.state === "ABSENT" ? [m.date ?? plan.data.slots[i].date] : []),
+      history: events.slice(-50).reverse().map(({ decision, createdAt, ...event }) => ({
+        ...event, id: decision.id, rule: decision.rule, date: createdAt.toISOString()
+      }))
+    };
+  });
+}
+
+export function readAnnualConstraints(input: unknown) {
+  return constraintData(input, true);
+}
+
+// 06: no coach notes, medical details or raw session identifiers.
+export async function readConstraintWeeks(input: unknown) {
+  const { weeks, revision, sequence, checkedAt, stale } = await constraintData(input, false);
+  return { weeks, revision, sequence, checkedAt, stale };
+}
+
+export async function readOwnRestrictions(input: unknown) {
+  const { groupId, planId } = context.parse(input);
+  const { user, clubId, athlete } = await requireAthlete();
+  return withTransaction(async tx => {
+    const result = await tx.query(`
+      SELECT p.id FROM "AnnualPlan" p
+      JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId"
+      JOIN "User" u ON u.id=a."userId" AND u."clubId"=p."clubId"
+      JOIN "TrainingGroup" g ON g.id=p."groupId" AND g."clubId"=p."clubId"
+      WHERE p.id=$1 AND p."groupId"=$2 AND p."clubId"=$3 AND a.id=$4 AND a.active
+        AND u.id=$5 AND u.role='ATHLETE' AND u."accessEnabled" AND u."passwordSetAt" IS NOT NULL
+      FOR SHARE OF p,a,u,g`, [planId, groupId, clubId, athlete.id, user.id]);
+    if (!result.rows.length) throw denied();
+    return activeRules(await history(tx, planId)).map(({ status, start, end, instruction, review }) =>
+      ({ status, start, end, instruction, review }));
+  });
+}
+
+export async function decideConstraint(input: unknown, confirmation?: string) {
+  checkSize(input);
+  const c = decision.parse(input);
+  return run(c.groupId, confirmation !== undefined, async (tx, scope) => {
+    const { plan, events } = await personal(tx, scope, c);
+    const digest = hash([scope, c, confirmation]);
+    if (confirmation !== undefined) {
+      const { rows: [receipt] } = await tx.query<{ requestHash: string; sequence: number; impact: { weeks: Impact[] } }>(`
+        SELECT "requestHash", sequence, impact FROM "AnnualPlanConstraint" WHERE "planId"=$1 AND "requestId"=$2`,
+        [c.planId, c.requestId]);
+      if (receipt) {
+        if (receipt.requestHash !== digest) throw conflict();
+        return { sequence: receipt.sequence, weeks: receipt.impact.weeks, confirmation };
+      }
+    }
+    if (plan.revision !== c.revision || (events.at(-1)?.sequence ?? 0) !== c.sequence) throw conflict();
+    const prior = activeRules(events).find(r => r.id === c.id);
+    if (!prior && (c.rule === null || c.id !== c.requestId)) throw denied();
+    if (c.rule && (c.rule.start < plan.effectiveFrom || c.rule.end > plan.data.structure.end ||
+        (c.rule.review && c.rule.review > plan.data.structure.end))) throw new Error("Période hors saison.");
+    const period = c.rule;
+    const approved = period ? applicable(plan).filter(s => inside(s.date, period)).map(slotKey) : [];
+    const sequence = c.sequence + 1;
+    const event: Event = { sequence, revision: plan.revision, createdAt: new Date(),
+      decision: { id: c.id, rule: c.rule, approved }, impact: { weeks: [] } };
+    const before = aggregateWeeks(plan, plan, events);
+    const after = aggregateWeeks(plan, plan, [...events, event]);
+    const others = activeRules(events).filter(r => r.id !== c.id);
+    const weeks: Impact[] = after.flatMap((w, i) => {
+      if (!(prior && overlap(prior, w)) && !(c.rule && overlap(c.rule, w))) return [];
+      const overlaps = others.filter(r => c.rule && overlap(r, c.rule) && overlap(r, w) && overlap(c.rule, w)).length;
+      return [{ number: w.number, start: w.start, end: w.end, before: before[i].adjusted, after: w.adjusted, overlaps }];
+    });
+    const token = hash([scope, c, approved, weeks, plan.matches]);
+    if (confirmation !== undefined) {
+      if (confirmation !== token) throw conflict();
+      await tx.query(`
+        INSERT INTO "AnnualPlanConstraint"
+          ("planId",revision,sequence,"requestId","requestHash","coachId",decision,impact)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [c.planId, plan.revision, sequence, c.requestId, digest, scope.coachId, event.decision, { weeks }]);
+    }
+    return { sequence, weeks, confirmation: token };
   });
 }
 

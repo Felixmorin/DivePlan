@@ -4,7 +4,8 @@ import { AnnualPlan } from "@/components/coach/annual-plan";
 import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
+import { AnnualConstraints } from "@/components/coach/annual-constraints";
+import { readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -26,6 +27,16 @@ export default async function PlanificationPage({ searchParams }: { searchParams
     );
   }
 
+  if (params.constraints === "1" && plan.athleteId) {
+    const owner = { planId: plan.planId, groupId: plan.groupId, athleteId: plan.athleteId };
+    const data = await readAnnualConstraints(owner);
+    const block = data.blocks.find(b => b.id === params.block);
+    return <CoachShell active="Planification">
+      <AnnualConstraints key={plan.planId + data.sequence + "-" + data.revision} owner={owner}
+        data={data} name={plan.label + " · " + plan.name} block={block?.id}
+        today={toMontrealDateInputValue()} back={planHref(plan, "season", Number(params.week) || 1, block?.id)} />
+    </CoachShell>;
+  }
   const view = params.tab === "season" ? await readAnnualSeason(plan) : { ...await readAnnualStructure(plan), season: undefined };
   const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);

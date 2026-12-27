@@ -317,6 +317,7 @@ model CompetitionDive {
 
 model Coach {
   annualRevisions AnnualPlanRevision[]
+  annualConstraints AnnualPlanConstraint[]
   replayTemplates ReplayTemplate[]
   replayCampaigns ReplayCampaign[]
   id                    String            @id @default(cuid())
@@ -461,7 +462,25 @@ model AnnualPlan {
   @@unique([templateId, athleteId])
 }
 
+model AnnualPlanConstraint {
+  planId      String @db.Uuid
+  revision    Int
+  sequence    Int
+  requestId   String @db.Uuid
+  requestHash String
+  coachId     String
+  createdAt   DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  decision    Json
+  impact      Json
+  plan        AnnualPlanRevision @relation(fields: [planId, revision], references: [planId, revision], onDelete: NoAction, onUpdate: NoAction)
+  coach       Coach @relation(fields: [coachId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([planId, sequence])
+  @@unique([planId, requestId])
+}
+
 model AnnualPlanRevision {
+  constraints AnnualPlanConstraint[]
   planId           String   @db.Uuid
   revision         Int
   coachId          String

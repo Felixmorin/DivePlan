@@ -254,6 +254,9 @@ export function SeasonView({ plan, state, season, options }: Props & { state: Na
     <div className={styles.context}>
       <h2>{plan.name}</h2><span>{range(planned)} · {planned.weeks.length} sem.</span>
       {model && <a href={planHref(model, "season")}>Modèle · {model.label}</a>}
+      {plan.athleteId && <a href={planHref(plan, "season", state.week.number, state.block?.id) + "&constraints=1"}>
+        Contraintes &amp; Absences
+      </a>}
       <span id="season-edit">La modification de cette saison est indisponible.</span>
     </div>
     <Card className={styles.band}>
