@@ -1,0 +1,66 @@
+import type { Goals, Sections } from "./contracts";
+
+export type Period = { start: string; end: string };
+export type Week = Period & { number: number };
+export type Meet = { date: string; title: string; location: string | null };
+export type Session = { date: string; pool: boolean; dryland: boolean; unknown?: boolean; volume?: number | null };
+export type Schedule = { sessions: Session[]; meets: Meet[] };
+export type Metrics = ReturnType<typeof totals>;
+export type Season = {
+  revision: number;
+  checkedAt: string;
+  initial: Metrics;
+  planned: Summary;
+  completed: Metrics;
+  missing: number;
+  blocks: SeasonBlock[];
+  goals: Goals;
+  meets: Meet[];
+  absences: string[];
+  results: { date: string; score: number | null; difficulty: number | null }[];
+  inherited: string[];
+};
+
+export function inside(date: string, period: Period) {
+  return date >= period.start && date <= period.end;
+}
+
+export function overlap(a: Period, b: Period) {
+  return a.start <= b.end && a.end >= b.start;
+}
+
+export function totals({ sessions, meets }: Schedule, period: Period) {
+  const rows = sessions.filter(s => inside(s.date, period));
+  return {
+    unknown: rows.filter(s => s.unknown).length,
+    days: new Set(rows.map(s => s.date)).size,
+    pool: rows.filter(s => s.pool).length,
+    dryland: rows.filter(s => s.dryland).length,
+    competitions: meets.filter(e => inside(e.date, period)).length
+  };
+}
+
+export function breakdown(data: Sections, schedule: Schedule, weeks: Week[], from: string) {
+  function summarize(period: Period) {
+    const start = period.start < from ? from : period.start;
+    const range = { start, end: period.end };
+    const slots = schedule.sessions.filter(s => inside(s.date, range));
+    return {
+      ...range, ...totals(schedule, range),
+      weeks: weeks.filter(w => overlap(w, range)).map(w => w.number),
+      meets: schedule.meets.filter(e => inside(e.date, range)),
+      dives: slots.length && slots.every(s => s.volume != null)
+        ? slots.reduce((sum, s) => sum + (s.volume ?? 0), 0) : null
+    };
+  }
+  function visible<T extends Period>(items: T[]) {
+    return items.filter(item => item.end >= from).sort((a, b) => a.start.localeCompare(b.start));
+  }
+  const blocks = visible(data.structure.blocks).map(block => ({
+    ...block, ...summarize(block),
+    phases: visible(block.phases).map(p => ({ ...p, ...summarize(p) }))
+  }));
+  return { annual: summarize(data.structure), blocks };
+}
+export type Summary = ReturnType<typeof breakdown>["annual"];
+export type SeasonBlock = ReturnType<typeof breakdown>["blocks"][number];

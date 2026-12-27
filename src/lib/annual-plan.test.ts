@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
+import { breakdown } from "./annual-plan/season";
 import * as contracts from "./annual-plan/contracts";
 import * as sources from "./annual-plan/sources";
 
@@ -66,6 +67,29 @@ test("civil weeks include partial boundaries, leap day and DST, without a fixed 
   assert.throws(() => contracts.sections.parse({ ...model, slots: [{ ...model.slots[0], date: "2027-03-14", time: "02:30" }] }));
 });
 
+test("season totals preserve partial volumes and split a shared week by date", () => {
+  const structure = { ...model.structure, blocks: [
+    { id: "one", name: "A", start: model.structure.start, end: "2027-01-05", phases: [] },
+    { id: "two", name: "B", start: "2027-01-06", end: model.structure.end, phases: [] }
+  ] };
+  const sessions = [
+    { date: "2027-01-05", pool: true, dryland: true, volume: 0 },
+    { date: "2027-01-05", pool: true, dryland: false, volume: 10 },
+    { date: "2027-01-06", pool: false, dryland: false, unknown: true, volume: null }
+  ];
+  const { annual, blocks } = breakdown({ ...model, structure }, { sessions, meets: [] },
+    contracts.seasonWeeks(structure), structure.start);
+  assert.equal(annual.days, 2);
+  assert.equal(annual.unknown, 1);
+  assert.equal(annual.dives, null);
+  assert.equal(blocks[0].dives, 10);
+  assert.equal(blocks[0].pool, 2);
+  assert.equal(blocks[0].dryland, 1);
+  assert.deepEqual(blocks[0].weeks, [1, 2]);
+  assert.deepEqual(blocks[1].weeks, [2, 3]);
+  assert.equal(blocks[1].days, 1);
+});
+
 test("annual plans on a populated disposable database", async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -77,6 +101,7 @@ test("annual plans on a populated disposable database", async t => {
     await db.exec(sql("prisma/migrations/" + dir + "/migration.sql"));
   }
   await db.exec(sql("db/migrations/0006_admin_coach_access.sql"));
+  await db.exec(sql("db/migrations/0030_competition_simulations.sql"));
   await db.exec(fixture);
   const existing = async () => (await db.query(`SELECT s.*,c.status AS completion,e.title AS event
     FROM "TrainingSession" s JOIN "AthleteSessionCompletion" c ON c."sessionId"=s.id
@@ -97,6 +122,12 @@ test("annual plans on a populated disposable database", async t => {
       return principal;
     } }
   };
+  const results = {};
+  runInNewContext(ts.transpileModule(sql("src/lib/competition-results.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, { exports: results, require: (name: string) => modules[name] });
+  modules["../competition-results"] = results;
+  modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
@@ -120,10 +151,35 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await api.readAnnualStructure(linked)).from, "2027-01-04");
     await assert.rejects(api.readAnnualStructure({ ...linked, athleteId: "a" }));
     await assert.rejects(api.readAnnualStructure({ ...linked, groupId: "foreign" }));
+    const athlete = options.find(p => p.athleteId === "a")!;
+    const team = options.find(p => !p.athleteId)!;
+    const late = (await api.readAnnualSeason(linked)).season;
+    assert.equal(late.planned.start, "2027-01-04");
+    assert.equal(late.planned.days, 0);
+    assert.equal(late.planned.competitions, 1);
+    assert.equal(late.blocks[0].phases[0].start, "2027-01-04");
+    await assert.rejects(api.readAnnualSeason({ ...linked, athleteId: "a" }));
+    await assert.rejects(api.readAnnualSeason({ ...linked, groupId: "foreign" }));
+    await db.exec(`
+      INSERT INTO "CompetitionSimulation"(id,"sessionId",status,turns)
+        VALUES ('sim','s','COMPLETED','[{"athleteId":"a","difficulty":2},{"athleteId":"b","difficulty":4}]');
+      INSERT INTO "CompetitionSimulationScore"(id,"simulationId","turnIndex","judgeCoachId",rating)
+        VALUES ('score','sim',0,'c',7);
+    `);
+    const individual = (await api.readAnnualSeason(athlete)).season;
+    assert.equal(individual.planned.days, 1);
+    assert.equal(individual.planned.pool, 1);
+    assert.equal(individual.planned.dives, 0);
+    assert.equal(individual.completed.pool, 1);
+    assert.equal(individual.meets[0].title, "Meet");
+    assert.equal(individual.results[0].score, 14);
+    assert.equal(individual.results[0].difficulty, 2);
+    assert.equal((await api.readAnnualSeason(team)).season.results.length, 0);
     await db.query(`UPDATE "Athlete" SET active=false WHERE id='b'`);
     try {
       assert.equal((await api.listAnnualPlans()).length, 2);
       await assert.rejects(api.readAnnualStructure(linked));
+      await assert.rejects(api.readAnnualSeason(linked));
     } finally {
       await db.query(`UPDATE "Athlete" SET active=true WHERE id='b'`);
     }
@@ -300,6 +356,10 @@ test("annual plans on a populated disposable database", async t => {
     await save({ ...proposal, confirmation: await confirmed(proposal) });
     const initial = await read(member);
     assert.equal(initial.matches[0].state, "NOT_APPLICABLE");
+    const view = await api.readAnnualSeason({ ...member, athleteId: "b", label: "B", name: model.structure.name,
+      start: model.structure.start, end: model.structure.end });
+    assert.equal(view.season.planned.days, 0);
+    assert.equal(view.season.planned.dives, null);
     assert.equal(initial.data.slots[0].planningEventId, undefined);
     await save({ ...member, action: "detach", expected: 1, requestId: randomUUID() });
     const detached = await read(member);
@@ -356,6 +416,11 @@ test("annual plans on a populated disposable database", async t => {
       UPDATE "TrainingSession" SET "weekId"='wx' WHERE id='s'`);
     await denied();
     assert.equal((await read(a)).matches[0].state, "UNAVAILABLE");
+    const partial = await api.readAnnualSeason({ ...a, athleteId: "a", label: "A", name: model.structure.name,
+      start: model.structure.start, end: model.structure.end });
+    assert.equal(partial.season.missing, 1);
+    assert.equal(partial.season.planned.unknown, 1);
+    assert.equal(partial.season.completed.days, 0);
     assert.equal((await read(a)).data.slots[0].planningEventId, undefined);
     await db.exec(`UPDATE "TrainingSession" SET "weekId"='w' WHERE id='s'`);
     assert.equal((await read(ref)).matches[0].state, "COMPLETED");

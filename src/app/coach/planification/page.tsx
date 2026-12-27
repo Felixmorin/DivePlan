@@ -4,7 +4,7 @@ import { AnnualPlan } from "@/components/coach/annual-plan";
 import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { listAnnualPlans, readAnnualStructure } from "@/lib/annual-plan/service";
+import { listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -26,7 +26,8 @@ export default async function PlanificationPage({ searchParams }: { searchParams
     );
   }
 
-  const { structure, from } = await readAnnualStructure(plan);
+  const view = params.tab === "season" ? await readAnnualSeason(plan) : { ...await readAnnualStructure(plan), season: undefined };
+  const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);
   const href = planHref(plan, tab, week.number, block?.id);
   const canonical = new URLSearchParams(href.split("?")[1]);
@@ -36,7 +37,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   }
   return (
     <CoachShell active="Planification">
-      <AnnualPlan options={options} plan={plan} structure={structure} from={from} />
+      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} />
     </CoachShell>
   );
 }

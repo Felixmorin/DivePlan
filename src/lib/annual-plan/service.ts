@@ -1,4 +1,7 @@
 import "server-only";
+import { breakdown, inside, totals, type Season, type Session } from "./season";
+import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
+import type { CompetitionTurn } from "../competition-simulation";
 import type { PlanOption } from "./navigation";
 import { createHash } from "node:crypto";
 import { requireFullAccessCoach } from "@/lib/current-user";
@@ -114,23 +117,111 @@ export async function readAnnualStructure({ groupId, planId, athleteId }: PlanOp
   });
 }
 
+async function snapshot(tx: Tx, scope: Scope, row: Stored) {
+  const { data: resolved, modes } = resolve(row.sections, row.model);
+  const from = row.effectiveFrom;
+  const data = effectiveSections(resolved, from);
+  const weeks = seasonWeeks(data.structure).filter(w => w.end >= from);
+  const check = await sources(tx, scope, [{ ...row, sections: data }], row.athleteId);
+  const matches = check(data, row, "read");
+  return { check, plan: {
+    planId: row.planId, groupId: scope.groupId, athleteId: row.athleteId,
+    revision: row.revision, publishedAt: row.createdAt, effectiveFrom: from,
+    templateId: row.templateId, templateRevision: row.templateRevision,
+    modes, data, goals: row.goals, weeks, matches, checkedAt: new Date().toISOString()
+  } };
+}
+
 export async function readAnnualPlan(input: unknown) {
   checkSize(input);
   const c = readInput.parse(input);
   return run(c.groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, c.planId, c.revision);
-    const { data: resolved, modes } = resolve(row.sections, row.model);
-    const from = row.effectiveFrom;
-    const data = effectiveSections(resolved, from);
-    const weeks = seasonWeeks(data.structure).filter(w => w.end >= from);
-    const check = await sources(tx, scope, [{ ...row, sections: data }], row.athleteId);
-    const matches = check(data, row, "read");
-    return {
-      planId: row.planId, groupId: c.groupId, athleteId: row.athleteId,
-      revision: row.revision, publishedAt: row.createdAt, effectiveFrom: from,
-      templateId: row.templateId, templateRevision: row.templateRevision,
-      modes, data, goals: row.goals, weeks, matches, checkedAt: new Date().toISOString()
+    return (await snapshot(tx, scope, row)).plan;
+  });
+}
+
+// Only linked, authorized sessions identify the training discipline. A weekly
+// strength focus or free-form slot text cannot establish a dryland session.
+async function sessionTypes(tx: Tx, ids: string[], athleteId: string | null) {
+  const types = new Map<string, Pick<Session, "pool" | "dryland">>();
+  if (!ids.length) return types;
+  const { rows } = await tx.query<{ id: string; pool: boolean; dryland: boolean }>(`
+    SELECT b."sessionId" AS id, bool_or(b.type='POOL') AS pool, bool_or(b.type='DRYLAND') AS dryland
+    FROM "SessionBlock" b WHERE b."sessionId"=ANY($1::text[])
+      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM "SessionBlockAssignment" a
+        WHERE a."sessionBlockId"=b.id AND a."athleteId"=$2))
+    GROUP BY b."sessionId"`, [ids, athleteId]);
+  for (const { id, pool, dryland } of rows) types.set(id, { pool, dryland });
+  return types;
+}
+
+async function simulationResults(tx: Tx, dates: Map<string, string>, athleteId: string | null) {
+  if (!athleteId || !dates.size) return [];
+  const { rows } = await tx.query<{ sessionId: string; turns: CompetitionTurn[]; scores: CompetitionScore[] }>(`
+    SELECT c."sessionId", c.turns, coalesce(json_agg(json_build_object(
+      'turnIndex', s."turnIndex", 'rating', s.rating) ORDER BY s."turnIndex",s.id)
+      FILTER (WHERE s.id IS NOT NULL), '[]') AS scores
+    FROM "CompetitionSimulation" c LEFT JOIN "CompetitionSimulationScore" s ON s."simulationId"=c.id
+    WHERE c."sessionId"=ANY($1::text[]) AND c.status='COMPLETED'
+    GROUP BY c.id`, [[...dates.keys()]]);
+  return rows.flatMap(row => {
+    const result = rankCompetitionAthletes(row.turns, row.scores).find(a => a.athleteId === athleteId);
+    if (!result) return [];
+    const dd = result.passages.map(p => p.turn.difficulty);
+    return [{ date: dates.get(row.sessionId)!, score: result.missingPassages ? null : result.totalPoints,
+      difficulty: dd.every(d => d != null) ? dd.reduce((sum, d) => sum + d, 0) : null }];
+  }).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption) {
+  return run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    if (row.athleteId !== athleteId) throw denied();
+    const { check, plan } = await snapshot(tx, scope, row);
+    const { data, weeks, effectiveFrom: from, revision, checkedAt } = plan;
+    const period = { start: from, end: data.structure.end };
+    const first = revision === 1 ? row : await load(tx, scope, planId, 1);
+    const original = effectiveSections(resolve(first.sections, first.model).data, first.effectiveFrom);
+    const initialCheck = revision === 1 ? check : await sources(tx, scope, [{ ...first, sections: original }], athleteId);
+    const initialMatches = revision === 1 ? plan.matches : initialCheck(original, first, "read");
+    const ids = [...plan.matches, ...initialMatches].flatMap(m => m.sessionId ? [m.sessionId] : []);
+    const types = await sessionTypes(tx, ids, athleteId);
+    const completed = new Map<string, string>();
+    const absences: string[] = [];
+    function schedule(sections: Sections, matches: typeof plan.matches, lookup: typeof check) {
+      const sessions: Session[] = [];
+      for (const [index, slot] of sections.slots.entries()) {
+        const match = matches[index];
+        if (match.state === "CANCELLED" || match.state === "NOT_APPLICABLE") continue;
+        const kind = match.sessionId && types.get(match.sessionId);
+        sessions.push({ date: slot.date, volume: slot.volume, pool: !!kind && kind.pool, dryland: !!kind && kind.dryland,
+          unknown: !kind || (!kind.pool && !kind.dryland) });
+      }
+      const meets = lookup.competitions(sections.competitions).filter(e => inside(e.date, sections.structure))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      return { sessions, meets };
+    }
+    const current = schedule(data, plan.matches, check);
+    const initial = schedule(original, initialMatches, initialCheck);
+    for (const [i, m] of plan.matches.entries()) {
+      if (m.state === "ABSENT") absences.push(data.slots[i].date);
+      if (m.sessionId && m.date && m.state === "COMPLETED" && inside(m.date, period)) completed.set(m.sessionId, m.date);
+    }
+    const sessions = Array.from(completed, ([id, date]) => ({ date, pool: false, dryland: false, ...types.get(id) }));
+    const { annual, blocks } = breakdown(data, current, weeks, from);
+    const season: Season = {
+      revision, checkedAt, planned: annual, blocks, meets: current.meets, absences,
+      initial: totals(initial, { start: first.effectiveFrom, end: original.structure.end }),
+      completed: totals({ sessions, meets: [] }, period),
+      missing: plan.matches.filter(m => m.state === "UNAVAILABLE").length,
+      goals: [...plan.goals, ...data.commonGoals],
+      results: await simulationResults(tx, completed, athleteId),
+      inherited: keys.filter(k => plan.modes[k] === "INHERITED")
     };
+    const blocksForNavigation = data.structure.blocks.filter(b => b.end >= from)
+      .map(({ id, name, start, end }) => ({ id, name, start, end }));
+    return { structure: { ...data.structure, blocks: blocksForNavigation }, from, season };
   });
 }
 

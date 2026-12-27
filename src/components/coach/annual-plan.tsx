@@ -6,7 +6,8 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { cn } from "@/lib/utils";
+import { SeasonView, SeasonActions } from "./annual-season";
+import type { Season } from "@/lib/annual-plan/season";
 import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
 
 // Civil dates are already local. Keep SSR and browser output identical across ICU versions.
@@ -110,8 +111,8 @@ function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
   );
 }
 
-export function AnnualPlan({ plan, options, structure, from }: {
-  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string;
+export function AnnualPlan({ plan, options, structure, from, season }: {
+  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season;
 }) {
   const params = useSearchParams();
   const state = navigation(structure, from, Object.fromEntries(params));
@@ -120,15 +121,21 @@ export function AnnualPlan({ plan, options, structure, from }: {
     <div className="annual-shell">
       <header className="annual-header">
         <h1>Plan annuel</h1>
-        <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>
+        {tab === "season" && season ? <SeasonActions plan={plan} season={season} /> :
+          <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>}
         <ContextFilters options={options} plan={plan} tab={tab} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
-        {Object.entries(tabs).map(([id, title]) => (
+        {Object.entries(tabs).map(([id, title]) => id === "season" && !season ? (
+          <Link key={id} href={planHref(plan, "season", week.number, block?.id)}>{title}</Link>
+        ) : (
           <PlanLink key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
             aria-current={id === tab ? "page" : undefined}>{title}</PlanLink>
         ))}
       </nav>
+      {tab === "season" && season ? (
+        <SeasonView plan={plan} state={state} season={season} options={options} />
+      ) : (
       <div className="annual-main">
         <Card className="annual-chart-card space-y-5 p-4 sm:p-6">
           <div aria-live="polite" className="flex items-start gap-3">
@@ -140,7 +147,7 @@ export function AnnualPlan({ plan, options, structure, from }: {
               </p>
             </div>
           </div>
-          {(tab === "season" || tab === "block") && (
+          {tab === "block" && (
             blocks.length ? (
               <Selector label="Bloc" value={block?.id ?? ""} onChange={id => {
                 const target = blocks.find(b => b.id === id);
@@ -152,24 +159,12 @@ export function AnnualPlan({ plan, options, structure, from }: {
               </Selector>
             ) : <EmptyState title="Aucun bloc défini" />
           )}
-          {tab === "season" && (
-            <nav aria-label="Semaines de la saison" className="week-track">
-              {weeks.map(w => (
-                <PlanLink key={w.start} href={planHref(plan, tab, w.number, state.blockFor(w.number)?.id)}
-                  aria-label={`Semaine ${w.number}, ${range(w)}`} aria-current={w.number === week.number ? "date" : undefined}
-                  className={cn("grid min-h-11 place-items-center rounded-lg border text-sm font-bold",
-                    w.number === week.number ? "border-[var(--color-navy)] bg-[var(--color-navy)] text-white" :
-                      "border-[var(--color-border)] hover:border-[var(--color-brand-strong)]")}>
-                  {w.number}
-                </PlanLink>
-              ))}
-            </nav>
-          )}
           {tab === "block" && block && <p className="font-bold">{block.name}</p>}
           {tab === "week" && <p className="font-bold">Semaine {week.number} · {range(week)}</p>}
         </Card>
         <WeekPanel plan={plan} state={state} />
       </div>
+      )}
     </div>
   );
 }

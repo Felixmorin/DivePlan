@@ -5,7 +5,7 @@ import type { Goals, Sections } from "./contracts";
 export type Scope = { clubId: string; coachId: string; userId: string; groupId: string };
 export type Tx = Pick<PoolClient, "query">;
 type SourcePlan = { athleteId: string | null; sections: Partial<Sections>; goals: Goals };
-type Event = { id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
+type Event = { title: string; location: string | null; id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
 type Session = {
   id: string; date: string; planningEventId: string | null; status: string;
   absent: boolean; completion: string | null;
@@ -36,7 +36,7 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
   // A linked session outside this scope is not a free-standing schedule.
   for (const s of sessionRows) if (s.planningEventId) events.add(s.planningEventId);
   const eventRows = events.size ? (await tx.query<Event>(`
-    SELECT e.id, e."athleteId", e.type, e."cancelledAt" IS NOT NULL AS cancelled,
+    SELECT e.id, e.title, e.location, e."athleteId", e.type, e."cancelledAt" IS NOT NULL AS cancelled,
       EXISTS (SELECT 1 FROM "TrainingSession" s WHERE s."planningEventId"=e.id) AS linked,
       to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4, 'YYYY-MM-DD') AS date
     FROM "PlanningEvent" e
@@ -121,5 +121,13 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
     });
     return matches;
   }
-  return check;
+  return Object.assign(check, {
+    // Only consult these after check() has removed inaccessible references.
+    competitions(ids: string[]) {
+      return ids.flatMap(id => {
+        const e = byEvent.get(id);
+        return e && !e.cancelled ? [{ date: e.date, title: e.title, location: e.location }] : [];
+      });
+    }
+  });
 }
