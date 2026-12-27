@@ -1,4 +1,5 @@
 import "server-only";
+import type { PlanOption } from "./navigation";
 import { createHash } from "node:crypto";
 import { requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
@@ -70,6 +71,45 @@ async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promis
   if (row.athleteId) await members(tx, scope, [row.athleteId]);
   if (row.model) row.model = sections.parse(row.model);
   return row;
+}
+
+// Only return selector metadata. Inherited dates come from the pinned revision.
+export async function listAnnualPlans() {
+  const { clubId, coach, user } = await requireFullAccessCoach();
+  return withTransaction(async tx => {
+    const result = await tx.query<PlanOption>(`
+      SELECT p.id AS "planId", p."groupId", p."athleteId",
+        CASE WHEN p."athleteId" IS NULL THEN g.name
+             ELSE concat_ws(' ', au."firstName", au."lastName") END AS label,
+        s.value->>'name' AS name, s.value->>'start' AS start, s.value->>'end' AS "end"
+      FROM "TrainingGroup" g
+      JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
+      JOIN "User" u ON u.id=c."userId" AND u."clubId"=c."clubId"
+      JOIN "AnnualPlan" p ON p."groupId"=g.id AND p."clubId"=g."clubId"
+      JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
+      LEFT JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=g."clubId" AND a."groupId"=g.id AND a.active
+      LEFT JOIN "User" au ON au.id=a."userId" AND au."clubId"=g."clubId" AND au.role='ATHLETE'
+      LEFT JOIN "AnnualPlan" t ON t.id=r."templateId" AND t."groupId"=g.id AND t."clubId"=g."clubId" AND t."athleteId" IS NULL
+      LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
+      CROSS JOIN LATERAL (SELECT coalesce(r.sections->'structure',m.sections->'structure') AS value) s
+      WHERE g."clubId"=$1 AND c.id=$2 AND u.id=$3 AND u.email=$4 AND u."accessEnabled" AND u.role='COACH'
+        AND (p."athleteId" IS NULL OR au.id IS NOT NULL)
+        AND (r."templateId" IS NULL OR m."planId" IS NOT NULL)
+      ORDER BY start DESC, p."athleteId" NULLS FIRST, label, p.id`,
+      [clubId, coach.id, user.id, user.email]);
+    return result.rows;
+  });
+}
+
+export async function readAnnualStructure({ groupId, planId, athleteId }: PlanOption) {
+  return run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    if (row.athleteId !== athleteId) throw denied();
+    const { data } = resolve(row.sections, row.model);
+    const { structure } = data;
+    const blocks = structure.blocks.map(({ id, name, start, end }) => ({ id, name, start, end }));
+    return { structure: { ...structure, blocks }, from: row.effectiveFrom };
+  });
 }
 
 export async function readAnnualPlan(input: unknown) {

@@ -1,3 +1,4 @@
+import { PlanMobileNav } from "@/components/coach/plan-mobile-nav";
 import Link from "@/components/ui/app-link";
 import Image from "next/image";
 import { Activity, Award, CalendarDays, Computer, Dumbbell, FileText, LayoutDashboard, Library, LogOut, Settings, Trophy, Users, Waves } from "lucide-react";
@@ -52,6 +53,7 @@ export async function CoachShell({ children, active }: { children: React.ReactNo
   const visibleUtilityNav = availableUtilityNav;
   const clubName = user.club?.name ?? "Performance aquatique";
   const logo = user.club?.logo?.trim();
+  const annual = active === "Planification";
 
   return (
     <CoachShellFrame>
@@ -107,52 +109,68 @@ export async function CoachShell({ children, active }: { children: React.ReactNo
         </div>
       </aside>
       <header className="sticky top-0 z-20 border-b border-[var(--color-border)] bg-[var(--color-coach-bg)]/95 px-4 py-3 backdrop-blur lg:hidden">
-        <div className="mb-3 flex items-center justify-between">
+        <div className={cn("flex items-center justify-between", !annual && "mb-3")}>
           <Link href="/coach" className="flex items-center gap-2 font-black focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
             <BrandMark logo={logo} clubName={clubName} mobile />
             DivePlan
           </Link>
           <span className="rounded-full bg-white px-3 py-1 text-xs font-black text-[var(--color-ink-muted)] shadow-sm">{active}</span>
         </div>
-        <nav className="coach-mobile-nav -mx-1 flex max-w-full gap-1 overflow-x-auto pb-1">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const isActive = active === item.label || active === item.match;
-            return (
-              <Link key={item.href} href={item.href} style={isActive ? { color: "#ffffff" } : undefined} className={cn("flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-black transition duration-[var(--duration-fast)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]", isActive ? "bg-[var(--color-navy)] text-white hover:text-white" : "text-[var(--color-ink-muted)]")}>
-                <Icon className={cn("h-4 w-4", isActive && "text-white")} />
-                <span className={cn(isActive && "text-white")}>{item.label}</span>
-                {item.underConstruction && <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-black leading-none text-amber-800">En construction</span>}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="mt-2 flex items-center gap-1 border-t border-[var(--color-border)] pt-2">
-          {visibleUtilityNav.map((item) => {
-            const Icon = item.icon;
-            const isActive = active === item.label || active === item.match;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-label={item.label}
-                style={isActive ? { color: "#ffffff" } : undefined}
-                className={cn("flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-black transition duration-[var(--duration-fast)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]", isActive ? "bg-[var(--color-navy)] text-white" : "text-[var(--color-ink-muted)] hover:bg-white")}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-          <SignOutWithPushCleanup action={signOutCoach} className="ml-auto shrink-0">
-            <button type="submit" className="flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-black text-[var(--color-ink-muted)] transition duration-[var(--duration-fast)] hover:bg-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-              <LogOut className="h-4 w-4" />
-              <span>Déconnexion</span>
+        {!annual && (
+          <>
+            <nav className="coach-mobile-nav -mx-1 flex max-w-full gap-1 overflow-x-auto pb-1">
+              {visibleNav.map((item) => {
+                const Icon = item.icon;
+                const isActive = active === item.label || active === item.match;
+                return (
+                  <Link key={item.href} href={item.href} style={isActive ? { color: "#ffffff" } : undefined} className={cn("flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-black transition duration-[var(--duration-fast)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]", isActive ? "bg-[var(--color-navy)] text-white hover:text-white" : "text-[var(--color-ink-muted)]")}>
+                    <Icon className={cn("h-4 w-4", isActive && "text-white")} />
+                    <span className={cn(isActive && "text-white")}>{item.label}</span>
+                    {item.underConstruction && <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-black leading-none text-amber-800">En construction</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="mt-2 flex items-center gap-1 border-t border-[var(--color-border)] pt-2">
+              {visibleUtilityNav.map((item) => {
+                const Icon = item.icon;
+                const isActive = active === item.label || active === item.match;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-label={item.label}
+                    style={isActive ? { color: "#ffffff" } : undefined}
+                    className={cn("flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-black transition duration-[var(--duration-fast)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]", isActive ? "bg-[var(--color-navy)] text-white" : "text-[var(--color-ink-muted)] hover:bg-white")}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+              <SignOutWithPushCleanup action={signOutCoach} className="ml-auto shrink-0">
+                <button type="submit" className="flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-black text-[var(--color-ink-muted)] transition duration-[var(--duration-fast)] hover:bg-white focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+                  <LogOut className="h-4 w-4" />
+                  <span>Déconnexion</span>
+                </button>
+              </SignOutWithPushCleanup>
+            </div>
+          </>
+        )}
+      </header>
+      {annual && (
+        <PlanMobileNav items={[...visibleNav, ...visibleUtilityNav].map(({ href, label }) => ({ href, label }))}>
+          <SignOutWithPushCleanup action={signOutCoach}>
+            <button type="submit" className="flex min-h-11 items-center gap-2 text-sm font-bold">
+              <LogOut className="size-4" /> Déconnexion
             </button>
           </SignOutWithPushCleanup>
-        </div>
-      </header>
-      <main className="min-w-0 lg:pl-68 lg:group-data-[collapsed=true]/coach:pl-20">
+        </PlanMobileNav>
+      )}
+      <main className={cn(
+        "min-w-0 lg:pl-68 lg:group-data-[collapsed=true]/coach:pl-20",
+        annual && "annual-page min-h-screen max-lg:pb-[calc(5rem+env(safe-area-inset-bottom))]"
+      )}>
         <div className="w-full px-3 py-4 sm:px-4 lg:px-5 xl:px-6">{children}</div>
       </main>
     </CoachShellFrame>

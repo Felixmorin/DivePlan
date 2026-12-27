@@ -112,6 +112,22 @@ test("annual plans on a populated disposable database", async t => {
   const receipts = await Promise.all([save(first), save(first)]);
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal((await read(a)).templateRevision, 1);
+  await t.test("navigation lists only authorized plans and resolves the linked season", async () => {
+    const options = await api.listAnnualPlans();
+    assert.deepEqual(Array.from(options, p => p.athleteId), [null, "a", "b"]);
+    const linked = options.find(p => p.athleteId === "b")!;
+    assert.equal(linked.name, model.structure.name);
+    assert.equal((await api.readAnnualStructure(linked)).from, "2027-01-04");
+    await assert.rejects(api.readAnnualStructure({ ...linked, athleteId: "a" }));
+    await assert.rejects(api.readAnnualStructure({ ...linked, groupId: "foreign" }));
+    await db.query(`UPDATE "Athlete" SET active=false WHERE id='b'`);
+    try {
+      assert.equal((await api.listAnnualPlans()).length, 2);
+      await assert.rejects(api.readAnnualStructure(linked));
+    } finally {
+      await db.query(`UPDATE "Athlete" SET active=true WHERE id='b'`);
+    }
+  });
 
   await t.test("unprivileged SQL reads are isolated and a head needs its revision at commit", async () => {
     await db.transaction(async tx => {
@@ -350,10 +366,12 @@ test("annual plans on a populated disposable database", async t => {
     full = false;
     await assert.rejects(save(create), /FORBIDDEN/);
     await assert.rejects(read(a), /FORBIDDEN/);
+    await assert.rejects(api.listAnnualPlans(), /FORBIDDEN/);
     full = true;
     const coach = principal;
     principal = { ...coach, user: { id: "ua", email: "ua@example.test" } };
     await assert.rejects(read(a), /inaccessible/);
+    assert.equal((await api.listAnnualPlans()).length, 0);
     principal = { ...coach, user: { ...coach.user, email: "stale@example.test" } };
     await assert.rejects(save(first), /inaccessible/);
     principal = { clubId: "other", user: { id: "ux", email: "ux@example.test" }, coach: { id: "x" } };
@@ -363,6 +381,7 @@ test("annual plans on a populated disposable database", async t => {
       sections: { ...model, competitions: [], slots: [] } };
     await save(foreign);
     principal = coach;
+    assert.ok((await api.listAnnualPlans()).every(p => p.groupId === "g"));
     const source = { groupId: "g", planId: foreign.planId, revision: 1 };
     await assert.rejects(read(source), /inaccessible/);
     await assert.rejects(save({ ...fresh(), action: "copy", source, athleteId: "a" }), /inaccessible/);

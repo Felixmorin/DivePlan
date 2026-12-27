@@ -104,7 +104,7 @@ function plus(date: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-export function seasonWeeks({ start, end, weekStartsOn }: Sections["structure"]) {
+export function seasonWeeks({ start, end, weekStartsOn }: Pick<Sections["structure"], "start" | "end" | "weekStartsOn">) {
   const days = (Date.parse(end) - Date.parse(start)) / 86400000;
   if (days < 0 || days > 6998) throw new Error("Bornes de saison invalides.");
   const weeks = [];
