@@ -64,7 +64,7 @@ export function adjustment(events: Event[]) {
 }
 
 export function slotKey(s: Slot) {
-  return JSON.stringify([s.id, s.date, s.position, s.time, s.duration, s.content, s.volume, s.sessionId, s.planningEventId]);
+  return JSON.stringify([s.id, s.date, s.position, s.time, s.duration, s.content, s.volume, s.sessionId, s.planningEventId, ...(s.equipment ?? [])]);
 }
 
 export function adjusted(slots: Slot[], reductions: Map<string, number>) {

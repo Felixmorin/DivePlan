@@ -143,6 +143,8 @@ test("annual plans on a populated disposable database", async t => {
   modules["./constraints"] = await import("./annual-plan/constraints");
   modules["./block"] = await import("./annual-plan/block");
   modules["./navigation"] = await import("./annual-plan/navigation");
+  modules["./week"] = await import("./annual-plan/week");
+  modules["../timezone"] = await import("./timezone");
   modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
@@ -431,6 +433,12 @@ test("annual plans on a populated disposable database", async t => {
     const reduced = await metrics();
     assert.equal(reduced.total.initial.volume, 40);
     assert.equal(reduced.total.adjusted.volume, 20);
+    const calendar = (await api.readAnnualWeek({ ...owner, label: "A", ...model.structure }, { week: "1" })).calendar;
+    assert.equal(calendar.restrictions.length, 2);
+    assert.equal(calendar.slots[0].adjusted, 20);
+    assert.equal(calendar.total.initial.volume, 40);
+    assert.equal(calendar.total.adjusted.volume, 20);
+    assert.equal(calendar.total.sessions, null);
     assert.equal(reduced.total.changes, 1);
     assert.equal(reduced.total.sessions, null);
     assert.equal(reduced.sequence, 2);
@@ -800,6 +808,120 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(api.configurationSource({ groupId: "g2", planId: batch.planId }), /inaccessible/);
     assert.equal(receipt.impacts.length, 2);
     assert.equal((await read({ ...personal, planId: batch.participants[0].planId })).templateId, batch.planId);
+  });
+  await t.test("weekly calendar, group preview, links, explicit copy, restrictions and unique session workflow", async () => {
+    const local = fresh();
+    const init = { ...publish, ...local, add: publish.add.map(m => ({ ...m, planId: randomUUID() })) };
+    await save({ ...init, confirmation: await confirmed(init) });
+    const option = (await api.listAnnualPlans()).find(p => p.planId === local.planId)!;
+    const week = async (number: number) => (await api.readAnnualWeek(option, { week: String(number) })).calendar;
+    const original = await week(1);
+    const modulesNavigation = await import("./annual-plan/navigation");
+    const targetUrl = new URL(modulesNavigation.planHref(option, "week", 2, "block"), "http://localhost");
+    const viaUrl = await api.readAnnualWeek(option, Object.fromEntries(targetUrl.searchParams));
+    assert.equal(viaUrl.calendar.week.start, "2027-01-04");
+    assert.equal(viaUrl.calendar.slots.length, 0);
+    assert.equal((await week(0)).week.number, 1);
+    assert.equal(original.slots[0].match.sessionId, "s");
+    assert.equal(original.total.sessions, 1);
+    assert.equal(original.total.initial.sessions, 1);
+    assert.equal(original.total.adjusted.sessions, 1);
+    assert.equal(original.choices.some(s => s.id === "sx"), false);
+    await assert.rejects(api.readAnnualWeek({ ...option, groupId: "g2" }, {}));
+    const owner = { ...local, requestId: randomUUID(), expected: 1, week: 1 };
+    const extra = { ...model.slots[0], id: "sat", date: "2027-01-02", time: "10:00", planningEventId: undefined,
+      equipment: ["1M", "3M"], content: "Éducatifs", volume: 20 };
+    const add = { ...owner, change: { kind: "save", slot: extra } };
+    const preview = (await api.changeAnnualWeek(add)).preview!;
+    assert.equal(preview.impacts.length, 2);
+    assert.equal((await week(1)).slots.length, 1);
+    await api.changeAnnualWeek(add, preview.confirmation);
+    assert.equal((await week(1)).slots.length, 2);
+    assert.equal((await week(1)).total.sessions, 1);
+    await assert.rejects(api.changeAnnualWeek({ ...owner, expected: 2, change: { kind: "copy" } }));
+    const copy = { ...owner, expected: 2, requestId: randomUUID(), change: { kind: "copy", destination: 2 } };
+    const copyCheck = (await api.changeAnnualWeek(copy)).preview!;
+    assert.equal(copyCheck.copies.length, 2);
+    assert.equal((await week(2)).slots.length, 0);
+    await api.changeAnnualWeek(copy, copyCheck.confirmation);
+    const target = await week(2);
+    assert.equal(target.slots.length, 2);
+    assert.ok(target.slots.every(s => s.match.state === "UNLINKED"));
+    assert.ok(target.slots.some(s => s.slot.date === "2027-01-09"));
+    const duplicates = { ...copy, expected: 3, requestId: randomUUID() };
+    const conflicts = (await api.changeAnnualWeek(duplicates)).preview!;
+    assert.ok(conflicts.copies.every(c => c.reason?.includes("Conflit")));
+    await assert.rejects(api.changeAnnualWeek(duplicates, copyCheck.confirmation));
+    assert.equal((await week(2)).revision, 3);
+    const partial = (await api.changeAnnualWeek({ ...copy, expected: 3, requestId: randomUUID(),
+      change: { kind: "copy", destination: 3 } })).preview!;
+    assert.equal(partial.copies.length, 2);
+    assert.ok(partial.copies.every(c => c.reason), "the partial final week has no Thursday or Saturday");
+    await assert.rejects(api.changeAnnualWeek({ ...owner, requestId: randomUUID(), expected: 3,
+      change: { kind: "save", slot: { ...extra, id: "bad", sessionId: "sx" } } }));
+    const schedule = { ...owner, expected: 3, requestId: randomUUID(), change: { kind: "schedule", id: "sat" } };
+    const approval = (await api.changeAnnualWeek(schedule)).preview!;
+    await api.changeAnnualWeek(schedule, approval.confirmation);
+    await api.changeAnnualWeek(schedule, approval.confirmation);
+    const pending = (await week(1)).slots.find(s => s.slot.id === "sat")!;
+    assert.equal(pending.match.state, "SCHEDULED");
+    assert.equal(pending.slot.planningEventId, schedule.requestId);
+    await assert.rejects(api.changeAnnualWeek({ ...schedule, requestId: randomUUID(), expected: 4 }));
+    assert.equal((await week(1)).choices.filter(c => c.id === schedule.requestId).length, 1);
+    const created = randomUUID();
+    try {
+      await db.query(`INSERT INTO "TrainingSession"(id,date,title,duration,"weekId","coachId",status,"planningEventId")
+        VALUES ($1,'2027-01-02 15:00','Eau',60,'w','c','DRAFT',$2)`, [created, schedule.requestId]);
+      await assert.rejects(db.query(`INSERT INTO "TrainingSession"(id,date,title,duration,"weekId","coachId",status,"planningEventId")
+        VALUES ($1,'2027-01-02 15:00','Eau',60,'w','c','DRAFT',$2)`, [randomUUID(), schedule.requestId]));
+      assert.equal((await week(1)).slots.find(s => s.slot.id === "sat")?.match.sessionId, created);
+      assert.equal((await week(1)).total.adjusted.sessions, 2);
+      const direct = { ...extra, time: "22:00", sessionId: "s", date: "2026-12-31", position: "P2" };
+      await assert.rejects(api.changeAnnualWeek({ ...owner, expected: 4, change: { kind: "save", slot: direct } }));
+    } finally {
+      await db.query('DELETE FROM "TrainingSession" WHERE id=$1', [created]);
+    }
+    const personal = (await api.listAnnualPlans()).find(o => o.planId === init.add[0].planId)!;
+    const personalWeek = async () => (await api.readAnnualWeek(personal, { week: "1" })).calendar;
+    const apply = async (change: unknown) => {
+      const cmd = { ...owner, planId: personal.planId, expected: (await personalWeek()).revision, requestId: randomUUID(), change };
+      const before = (await api.changeAnnualWeek(cmd)).preview!;
+      await api.changeAnnualWeek(cmd, before.confirmation);
+    };
+    const weeklyGoal = { ...goal, id: randomUUID(), week: model.structure.start, due: "2027-01-01",
+      blockId: undefined, evaluationId: undefined };
+    await apply({ kind: "goal", goal: weeklyGoal });
+    assert.equal((await personalWeek()).goals[0].title, weeklyGoal.title);
+    assert.equal((await week(1)).goals.length, 0);
+    const slot = { ...extra, position: "P2", id: "sunday", date: "2027-01-03", volume: 12 };
+    await apply({ kind: "save", slot });
+    await apply({ kind: "save", slot: { ...slot, volume: 24 } });
+    assert.equal((await personalWeek()).slots.find(r => r.slot.id === slot.id)?.slot.volume, 24);
+    assert.ok(!(await week(1)).slots.some(r => r.slot.id === slot.id));
+    await apply({ kind: "remove", id: slot.id });
+    assert.ok(!(await personalWeek()).slots.some(r => r.slot.id === slot.id));
+    await apply({ kind: "removeGoal", id: weeklyGoal.id });
+    assert.equal((await personalWeek()).goals.length, 0);
+
+    // Switch from the event to its session explicitly, then remove only the slot.
+    const linked = (await personalWeek()).slots.find(r => r.match.sessionId === "s")!;
+    await apply({ kind: "save", slot: { ...linked.slot, planningEventId: undefined, sessionId: "s" } });
+    assert.equal((await personalWeek()).total.sessions, 1);
+    assert.equal((await personalWeek()).slots.find(r => r.slot.id === linked.slot.id)?.slot.sessionId, "s");
+    await apply({ kind: "remove", id: linked.slot.id });
+    assert.equal((await personalWeek()).total.sessions, null);
+    assert.equal((await week(1)).total.sessions, 1);
+    assert.equal((await week(1)).restrictions.length, 0);
+    const second = (await api.listAnnualPlans()).find(o => o.planId === init.add[1].planId)!;
+    assert.equal((await api.readAnnualWeek(second, { week: "1" })).calendar.week.number, 2);
+    await assert.rejects(api.readAnnualWeek({ ...second, athleteId: "a" }, {}));
+    full = false;
+    try {
+      await assert.rejects(api.readAnnualWeek(option, { week: "1" }), /FORBIDDEN/);
+      await assert.rejects(api.changeAnnualWeek(schedule, approval.confirmation), /FORBIDDEN/);
+    } finally {
+      full = true;
+    }
   });
   await t.test("coach guard, membership, club, principal, event, session and evaluation IDs", async () => {
     const create = { ...fresh(), action: "create", athleteId: "a", sections: model, goals: [] };

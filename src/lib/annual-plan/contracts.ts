@@ -21,7 +21,7 @@ const goal = z.strictObject({
 const goals = z.array(goal).max(250);
 const slot = z.strictObject({
   id, date: day, position: z.enum(["P1", "P2"]), time: z.iso.time({ precision: -1 }),
-  duration: z.int().positive().max(1440), content: label, volume: count.nullable(),
+  duration: z.int().positive().max(1440), equipment: z.array(label).max(12).optional(), content: label, volume: count.nullable(),
   sessionId: id.optional(), planningEventId: id.optional()
 }).refine(s => !(s.sessionId && s.planningEventId), "Une seule source par créneau.")
   .refine(s => {
@@ -205,8 +205,8 @@ export function duplicateSchedule(data: Sections, target: Sections["structure"])
     structure: target, commonGoals: [], competitions: [],
     volumes: data.volumes.map(v => ({ ...v, week: week(v.week) })),
     strength: data.strength.map(s => ({ ...s, week: week(s.week) })),
-    slots: data.slots.map(({ id, date, time, position, duration, content, volume }) =>
-      ({ id, date: plus(date, offset), time, position, duration, content, volume }))
+    slots: data.slots.map(({ id, date, time, position, duration, equipment, content, volume }) =>
+      ({ id, date: plus(date, offset), time, position, duration, equipment, content, volume }))
   };
 }
 

@@ -123,6 +123,7 @@ type SessionBuilderProps = {
   templates: Array<{ id: string; name: string; category: string; payload: SessionTemplatePayload }>;
   recentSessions: Array<{ id: string; title: string; date: Date; groupId: string; payload: SessionTemplatePayload }>;
   initialPlanningEventId?: string;
+  annualSlot?: boolean;
   initialGroupId?: string;
   initialDate?: string;
   initialTime?: string;
@@ -138,7 +139,7 @@ type SessionBuilderProps = {
 
 const steps = ["Démarrer", "Contenu", "Dryland", "Piscine", "Publier"];
 
-export function SessionBuilder({ athletes, drylandLibrary, groups, athletePoolAverageById, athletePoolInsightsById = {}, competitionDivesByAthleteId, planningEvents, initialTemplate, templates, recentSessions, initialPlanningEventId, initialGroupId: providedGroupId, initialDate, initialTime, initialCoachAthleteNotes, initialSimulationEnabled = false, initialSimulationAthleteIds = [], initialSimulationHeight, editingSession = false, initialExerciseId, onCreate, onCreateExercise }: SessionBuilderProps) {
+export function SessionBuilder({ athletes, drylandLibrary, groups, athletePoolAverageById, athletePoolInsightsById = {}, competitionDivesByAthleteId, planningEvents, initialTemplate, templates, recentSessions, initialPlanningEventId, annualSlot = false, initialGroupId: providedGroupId, initialDate, initialTime, initialCoachAthleteNotes, initialSimulationEnabled = false, initialSimulationAthleteIds = [], initialSimulationHeight, editingSession = false, initialExerciseId, onCreate, onCreateExercise }: SessionBuilderProps) {
   const { notify } = useToast();
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -155,7 +156,7 @@ export function SessionBuilder({ athletes, drylandLibrary, groups, athletePoolAv
   const [simulationAthleteIds, setSimulationAthleteIds] = useState(initialSimulationAthleteIds.length ? initialSimulationAthleteIds : templateSimulationBlock?.athleteIds ?? []);
   const [simulationBlockId, setSimulationBlockId] = useState<string | null>(startsWithSimulation ? "competition-simulation" : null);
   const [simulationHeight, setSimulationHeight] = useState<CompetitionSimulationHeight>(initialSimulationHeight ?? parseSimulationHeight(templateSimulationBlock?.description) ?? "ONE_METER");
-  const draftKey = `diveplan:session-builder:${initialTemplate?.id ?? "new"}`;
+  const draftKey = `diveplan:session-builder:${initialTemplate?.id ?? "new"}` + (annualSlot ? ":schedule:" + initialPlanningEventId : "");
   const restoredDraft = useRef(false);
   const [library, setLibrary] = useState(drylandLibrary);
   const selectedInitialEvent = planningEvents.find((event) => event.id === initialPlanningEventId);
@@ -226,7 +227,7 @@ export function SessionBuilder({ athletes, drylandLibrary, groups, athletePoolAv
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      title: initialTemplate?.payload.title ?? "",
+      title: initialTemplate?.payload.title ?? (annualSlot ? selectedInitialEvent?.title : undefined) ?? "",
       date: initialDate ?? (selectedInitialEvent ? toMontrealDateInputValue(selectedInitialEvent.startsAt) : toMontrealDateInputValue()),
       time: initialTime ?? (selectedInitialEvent ? toMontrealDateTimeInputValue(selectedInitialEvent.startsAt).slice(11, 16) : ""),
       duration: Math.min(600, Math.max(15, selectedInitialEvent?.duration ?? initialTemplate?.payload.duration ?? 90)),
@@ -586,6 +587,12 @@ export function SessionBuilder({ athletes, drylandLibrary, groups, athletePoolAv
     }
 
     void form.handleSubmit((values) => {
+      // Changing date or group can clear the event. An annual slot needs that link.
+      if (annualSlot && (!selectedInitialEvent || values.planningEventId !== initialPlanningEventId)) {
+        setPublishError("Sélectionnez l’horaire du plan annuel ou revenez au calendrier pour vérifier la liaison.");
+        setStep(0);
+        return;
+      }
       setPublishError(null);
       startTransition(async () => {
         try {

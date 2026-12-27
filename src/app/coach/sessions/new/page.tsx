@@ -13,10 +13,10 @@ import Link from "@/components/ui/app-link";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewSessionPage({ searchParams }: { searchParams: Promise<{ templateId?: string; exerciseId?: string; planningEventId?: string }> }) {
+export default async function NewSessionPage({ searchParams }: { searchParams: Promise<{ templateId?: string; exerciseId?: string; planningEventId?: string; annualSlot?: string }> }) {
   setDatabaseEgressRoute("/coach/sessions/new");
   const { clubId } = await requireCoach();
-  const { templateId, exerciseId, planningEventId } = await searchParams;
+  const { templateId, exerciseId, planningEventId, annualSlot } = await searchParams;
   if (clubId === "dev-club") {
     return (
       <CoachShell active="Seances">
@@ -123,6 +123,7 @@ export default async function NewSessionPage({ searchParams }: { searchParams: P
           templates={templates}
           recentSessions={recentSessions}
           initialPlanningEventId={planningEventId}
+          annualSlot={annualSlot === "1" && !!planningEventId}
           initialExerciseId={exerciseId}
           onCreate={createTrainingSession}
           onCreateExercise={createDrylandExercise}

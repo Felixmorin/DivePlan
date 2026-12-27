@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
 import { SeasonView, SeasonActions } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
+import { AnnualWeek, type Calendar } from "./annual-week";
 import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
 
 // Civil dates are already local. Keep SSR and browser output identical across ICU versions.
@@ -30,7 +31,7 @@ function Selector({ label, value, onChange, children }: {
   );
 }
 
-function ContextFilters({ options, plan, tab }: { options: PlanOption[]; plan: PlanOption; tab: Tab }) {
+function ContextFilters({ options, plan, tab, current }: { options: PlanOption[]; plan: PlanOption; tab: Tab; current: number }) {
   const router = useRouter();
   const individual = Boolean(plan.athleteId);
   // Prefer the same season and roster when moving between group and athlete.
@@ -44,7 +45,7 @@ function ContextFilters({ options, plan, tab }: { options: PlanOption[]; plan: P
   }
   const seasons = options.filter(p => p.groupId === plan.groupId && p.athleteId === plan.athleteId);
   function change(target?: PlanOption) {
-    if (target) router.push(planHref(target, tab), { scroll: false });
+    if (target) router.push(planHref(target, tab, tab === "week" ? current : undefined), { scroll: false });
   }
   return (
     <div className="annual-filters">
@@ -104,17 +105,17 @@ function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
       </Selector>
       {tab !== "week" && (
         <Button asChild className="w-full bg-[var(--color-navy)] text-white hover:bg-[var(--color-navy-3)]">
-          <PlanLink href={planHref(plan, "week", week.number, block?.id)}>
+          <Link href={planHref(plan, "week", week.number, block?.id)}>
             Ouvrir la semaine <ArrowRight aria-hidden className="size-4 text-[var(--color-brand)]" />
-          </PlanLink>
+          </Link>
         </Button>
       )}
     </Card>
   );
 }
 
-export function AnnualPlan({ plan, options, structure, from, season, metrics }: {
-  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season; metrics?: Metrics;
+export function AnnualPlan({ plan, options, structure, from, season, metrics, calendar }: {
+  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season; metrics?: Metrics; calendar?: Calendar;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -126,10 +127,10 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics }: 
         <h1>Plan annuel</h1>
         {tab === "season" && season ? <SeasonActions plan={plan} season={season} /> :
           <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>}
-        <ContextFilters options={options} plan={plan} tab={tab} />
+        <ContextFilters options={options} plan={plan} tab={tab} current={week.number} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
-        {Object.entries(tabs).map(([id, title]) => id === "season" && !season || id === "block" ? (
+        {Object.entries(tabs).map(([id, title]) => id === "season" && !season || id === "block" || id === "week" ? (
           <Link key={id} href={planHref(plan, id, week.number, block?.id)} aria-current={id === tab ? "page" : undefined}>{title}</Link>
         ) : (
           <PlanLink key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
@@ -138,6 +139,13 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics }: 
       </nav>
       {tab === "season" && season ? (
         <SeasonView plan={plan} state={state} season={season} options={options} />
+      ) : tab === "week" && calendar ? (
+        <>
+          {params.get("tests") === "1" && block && <Card className="p-4">
+            <TestWeek plan={plan} week={week.number} data={{ id: block.id, columns: [{ number: week.number, tests: calendar.tests }] }} />
+          </Card>}
+          <AnnualWeek key={plan.planId + "-" + calendar.week.number + "-" + calendar.revision} plan={plan} state={state} options={options} data={calendar} />
+        </>
       ) : (
       <div className={tab === "block" && block ? "min-w-0" : "annual-main"}>
         <Card className="annual-chart-card space-y-5 p-4 sm:p-6">
@@ -163,8 +171,6 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics }: 
             ) : <EmptyState title="Aucun bloc défini" />
           )}
           {tab === "block" && block && metrics?.id === block.id && <AnnualBlock plan={plan} data={metrics} week={week.number} />}
-          {tab === "week" && params.get("tests") === "1" && metrics?.id === block?.id && metrics &&
-            <TestWeek plan={plan} data={metrics} week={week.number} />}
           {tab === "week" && <p className="font-bold">Semaine {week.number} · {range(week)}</p>}
         </Card>
         {(tab !== "block" || !block) && <WeekPanel plan={plan} state={state} />}

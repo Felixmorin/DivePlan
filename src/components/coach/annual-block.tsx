@@ -23,7 +23,9 @@ function reasons(w: Metrics["total"]) {
   ].filter(Boolean).join(" · ") || "—";
 }
 
-export function TestWeek({ plan, data, week }: Props) {
+export function TestWeek({ plan, data, week }: {
+  plan: PlanOption; week: number; data: { id: string; columns: Pick<Metrics["columns"][number], "number" | "tests">[] }
+}) {
   const column = data.columns.find(c => c.number === week);
   return <section className="space-y-3">
     <h3 className="font-black">Tests S&amp;C · Semaine {week}</h3>

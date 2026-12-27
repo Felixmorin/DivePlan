@@ -5,7 +5,7 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualConstraints } from "@/components/coach/annual-constraints";
-import { readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
+import { readAnnualWeek, readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -34,11 +34,12 @@ export default async function PlanificationPage({ searchParams }: { searchParams
     return <CoachShell active="Planification">
       <AnnualConstraints key={plan.planId + data.sequence + "-" + data.revision} owner={owner}
         data={data} name={plan.label + " · " + plan.name} block={block?.id}
-        today={toMontrealDateInputValue()} back={planHref(plan, "season", Number(params.week) || 1, block?.id)} />
+        today={toMontrealDateInputValue()} back={planHref(plan, params.tab === "week" ? "week" : "season", Number(params.week) || 1, block?.id)} />
     </CoachShell>;
   }
   const testing = params.tab === "week" && params.tests === "1";
-  const view = params.tab === "block" || testing ? { ...await readAnnualBlock(plan, params), season: undefined }
+  const view = params.tab === "week" ? { ...await readAnnualWeek(plan, params), season: undefined, metrics: undefined }
+    : params.tab === "block" ? { ...await readAnnualBlock(plan, params), season: undefined }
     : params.tab === "season" ? { ...await readAnnualSeason(plan), metrics: undefined }
     : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;
@@ -51,7 +52,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   }
   return (
     <CoachShell active="Planification">
-      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} metrics={view.metrics} />
+      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} metrics={view.metrics} calendar={"calendar" in view ? view.calendar : undefined} />
     </CoachShell>
   );
 }
