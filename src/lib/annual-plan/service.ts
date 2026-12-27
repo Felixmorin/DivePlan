@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
 import {
-  applyChanges, command, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
+  applyChanges, command, effectiveSections, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
   type Command, type Goals, type Publication, type Sections
 } from "./contracts";
 import { sources, type Scope, type Tx } from "./sources";
@@ -14,7 +14,7 @@ type Revision = {
   copiedFromId?: string; copiedFromRevision?: number;
   sections: Partial<Sections>; goals: Goals;
 };
-type Stored = Revision & { model?: Sections; createdAt: Date };
+type Stored = Revision & { model?: Sections; createdAt: Date; initiallyLinked: boolean };
 const denied = () => new Error("Plan ou ressource inaccessible.");
 const conflict = () => new Error("Conflit de version. Actualisez le plan.");
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -34,8 +34,9 @@ async function run<T>(groupId: string, write: boolean, work: (tx: Tx, scope: Sco
       JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
       JOIN "User" u ON u.id=c."userId" AND u."clubId"=g."clubId"
       WHERE g.id=$1 AND g."clubId"=$2 AND c.id=$3 AND u.id=$4 AND u."accessEnabled" AND u.role='COACH'
+        AND u.email=$5
       ${write ? "FOR NO KEY UPDATE OF g" : "FOR SHARE OF g"} FOR SHARE OF c,u`,
-      [groupId, clubId, coach.id, user.id]);
+      [groupId, clubId, coach.id, user.id, user.email]);
     if (!rows.length) throw denied();
     return work(tx, scope);
   });
@@ -56,8 +57,9 @@ const projection = `p.id AS "planId",p."athleteId",r.revision,r."templateId",r."
 
 async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promise<Stored> {
   const { rows } = await tx.query<Stored>(`
-    SELECT ${projection}, m.sections AS model
+    SELECT ${projection}, m.sections AS model, initial."templateId" IS NOT NULL AS "initiallyLinked"
     FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=coalesce($4,p.revision)
+    JOIN "AnnualPlanRevision" initial ON initial."planId"=p.id AND initial.revision=1
     LEFT JOIN "AnnualPlan" t ON t.id=r."templateId" AND t."clubId"=p."clubId"
       AND t."groupId"=p."groupId" AND t."athleteId" IS NULL
     LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
@@ -71,19 +73,16 @@ async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promis
 }
 
 export async function readAnnualPlan(input: unknown) {
+  checkSize(input);
   const c = readInput.parse(input);
   return run(c.groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, c.planId, c.revision);
-    const { data, modes } = resolve(row.sections, row.model);
+    const { data: resolved, modes } = resolve(row.sections, row.model);
     const from = row.effectiveFrom;
-    // Never attribute pre-enrolment sessions or targets to a late arrival.
+    const data = effectiveSections(resolved, from);
     const weeks = seasonWeeks(data.structure).filter(w => w.end >= from);
-    data.slots = data.slots.filter(s => s.date >= from);
-    data.volumes = data.volumes.filter(v => v.week >= from);
-    data.strength = data.strength.filter(v => v.week >= from);
-    data.commonGoals = data.commonGoals.filter(g => g.due >= from);
     const check = await sources(tx, scope, [{ ...row, sections: data }], row.athleteId);
-    const matches = check(data, row, false);
+    const matches = check(data, row, "read");
     return {
       planId: row.planId, groupId: c.groupId, athleteId: row.athleteId,
       revision: row.revision, publishedAt: row.createdAt, effectiveFrom: from,
@@ -101,7 +100,7 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
     if (head.revision !== expected) throw conflict();
   }
   validate(model, [], model.structure.start);
-  const followers = expected ? (await tx.query<Stored>(`
+  const followers = expected ? (await tx.query<Revision>(`
     SELECT ${projection} FROM "AnnualPlan" p
     JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
     JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId" AND a.active
@@ -120,13 +119,13 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
   await members(tx, scope, attached.map(p => p.athleteId!));
   const rows = [template, ...attached];
   const check = await sources(tx, scope, rows);
-  check(model, template, true);
+  check(model, template, "write");
   const impacts = attached.map(row => {
     const { data } = resolve(row.sections, model);
     let problem: string | null = null;
     try {
       validate(data, row.goals, row.effectiveFrom);
-      check(data, row, true);
+      check(data, row, "write");
     } catch (error) {
       problem = error instanceof Error ? error.message : "Conflit de plan.";
     }
@@ -154,7 +153,7 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
     else {
       if (c.source.groupId !== scope.groupId) throw denied();
       const source = await load(tx, scope, c.source.planId, c.source.revision);
-      data = resolve(source.sections, source.model).data;
+      data = effectiveSections(resolve(source.sections, source.model).data, source.effectiveFrom);
       // Copy the schedule, never the execution, evidence or personal objectives.
       data.competitions = [];
       data.commonGoals = [];
@@ -176,21 +175,28 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
     row = { ...current, revision: current.revision + 1 };
     if (c.action === "detach") {
       if (!current.templateId) throw conflict();
-      row.sections = resolve(current.sections, current.model).data;
+      const data = effectiveSections(resolve(current.sections, current.model).data, current.effectiveFrom);
+      const check = await sources(tx, scope, [{ ...current, sections: data }]);
+      // Check assignment in the original inheritance mode before materializing.
+      check(data, current, "detach");
+      validate(data, current.goals, current.effectiveFrom);
+      row.sections = data;
       row.templateId = row.templateRevision = null;
-    } else {
-      model = current.model;
-      row.sections = applyChanges(current.sections, c.changes, !!current.templateId);
-      row.goals = c.goals ?? current.goals;
-      const start = (row.sections.structure ?? model!.structure).start;
-      if (start > current.effectiveFrom || (!model && current.effectiveFrom === current.sections.structure?.start))
-        row.effectiveFrom = start;
+      return row;
     }
+    model = current.model;
+    row.sections = applyChanges(current.sections, c.changes, !!current.templateId);
+    row.goals = c.goals ?? current.goals;
+    const start = (row.sections.structure ?? model!.structure).start;
+    if (start > current.effectiveFrom || !current.initiallyLinked) row.effectiveFrom = start;
   }
   const { data } = resolve(row.sections, model);
   validate(data, row.goals, row.effectiveFrom);
+  // A past model session can have been cancelled since publication. It is
+  // outside this membership, but explicit personal references must be checked.
+  if (!row.sections.slots) data.slots = data.slots.filter(s => s.date >= row.effectiveFrom);
   const check = await sources(tx, scope, [{ ...row, sections: data }]);
-  check(data, row, true);
+  check(data, row, "write");
   return row;
 }
 

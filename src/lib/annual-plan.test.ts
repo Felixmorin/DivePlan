@@ -87,7 +87,7 @@ test("annual plans on a populated disposable database", async t => {
   await db.exec("BEGIN;" + migration + "\nCOMMIT;");
   assert.deepEqual(await existing(), before);
 
-  let principal = { clubId: "club", coach: { id: "c" }, user: { id: "uc" } };
+  let principal = { clubId: "club", coach: { id: "c" }, user: { id: "uc", email: "uc@example.test" } };
   let full = true;
   const modules: Record<string, unknown> = {
     "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./sources": sources,
@@ -112,6 +112,24 @@ test("annual plans on a populated disposable database", async t => {
   const receipts = await Promise.all([save(first), save(first)]);
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal((await read(a)).templateRevision, 1);
+
+  await t.test("unprivileged SQL reads are isolated and a head needs its revision at commit", async () => {
+    await db.transaction(async tx => {
+      await tx.query("SAVEPOINT reader");
+      await tx.query("CREATE ROLE annual_plan_reader");
+      await tx.query(`DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO annual_plan_reader', current_schema()); END $$`);
+      await tx.query(`GRANT SELECT ON "AnnualPlan","AnnualPlanRevision" TO annual_plan_reader`);
+      await tx.query("SET LOCAL ROLE annual_plan_reader");
+      for (const table of ["AnnualPlan", "AnnualPlanRevision"]) {
+        assert.equal((await tx.query(`SELECT 1 FROM "${table}"`)).rows.length, 0);
+      }
+      await tx.query("ROLLBACK TO SAVEPOINT reader");
+    });
+    await assert.rejects(db.transaction(async tx => {
+      await tx.query(`UPDATE "AnnualPlan" SET revision=99 WHERE id=$1`, [a.planId]);
+    }), /foreign key/i);
+    assert.equal((await read(a)).revision, 1);
+  });
 
   await t.test("late enrolment, source reconciliation, individual overrides and stale preview", async () => {
     const initial = await read(a);
@@ -227,6 +245,106 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(current.matches.length, 0);
   });
 
+  await t.test("late arrivals can detach and copy without resurrecting prior targets or sessions", async () => {
+    const late = { groupId: "g", planId: randomUUID() };
+    const proposal = { ...fresh(), action: "publish", expected: 0,
+      sections: { ...model, commonGoals: [{ ...goal, evaluationId: undefined }] },
+      add: [{ planId: late.planId, athleteId: "b", effectiveFrom: "2027-01-09" }] };
+    await save({ ...proposal, confirmation: await confirmed(proposal) });
+    await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=now() WHERE id IN ('evt','meet')`);
+    await save({ ...late, action: "edit", expected: 1, requestId: randomUUID(),
+      changes: { strength: { mode: "CUSTOM", value: [] } } });
+    const copy = { ...fresh(), action: "copy", source: { ...late, revision: 1 }, athleteId: "a" };
+    await save(copy);
+    const independent = await read({ groupId: "g", planId: copy.planId });
+    assert.equal(independent.data.slots.length, 0);
+    assert.equal(independent.data.volumes.length, 0);
+    const structure = (start: string) => ({ mode: "CUSTOM", value: { ...model.structure, start, blocks: [] } });
+    await save({ ...late, action: "detach", expected: 2, requestId: randomUUID() });
+    await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=NULL WHERE id IN ('evt','meet')`);
+    await save({ ...late, action: "edit", expected: 3, requestId: randomUUID(),
+      changes: { structure: structure("2027-01-09") } });
+    await save({ ...late, action: "edit", expected: 4, requestId: randomUUID(),
+      changes: { structure: structure(model.structure.start) } });
+    const current = await read(late);
+    assert.equal(current.effectiveFrom, "2027-01-09");
+    assert.equal(current.templateId, null);
+    for (const data of [current.data, (await read({ ...late, revision: 1 })).data]) {
+      assert.equal(data.slots.length + data.competitions.length + data.commonGoals.length + data.volumes.length, 0);
+    }
+    const original = await read({ groupId: "g", planId: proposal.planId });
+    assert.equal(original.data.commonGoals.length, 1);
+    assert.equal(original.data.slots[0].planningEventId, "evt");
+  });
+
+  await t.test("unassigned group sessions remain planned without a personal execution after detach", async () => {
+    const member = { ...b, planId: randomUUID() };
+    const proposal = { ...publish, ...fresh(),
+      add: [{ planId: member.planId, athleteId: "b", effectiveFrom: model.structure.start }] };
+    await save({ ...proposal, confirmation: await confirmed(proposal) });
+    const initial = await read(member);
+    assert.equal(initial.matches[0].state, "NOT_APPLICABLE");
+    assert.equal(initial.data.slots[0].planningEventId, undefined);
+    await save({ ...member, action: "detach", expected: 1, requestId: randomUUID() });
+    const detached = await read(member);
+    assert.equal(detached.matches[0].state, "UNLINKED");
+    assert.equal(detached.data.slots[0].id, model.slots[0].id);
+    assert.equal((await read({ ...member, revision: 1 })).matches[0].state, "NOT_APPLICABLE");
+  });
+
+  await t.test("a group publication and an individual override cannot both win from the same preview", async () => {
+    const member = { groupId: "g", planId: randomUUID() };
+    const proposal = { ...publish, ...fresh(), add: [{ ...publish.add[0], planId: member.planId }] };
+    await save({ ...proposal, confirmation: await confirmed(proposal) });
+    const next = { ...proposal, expected: 1, requestId: randomUUID(), add: [],
+      sections: { ...model, volumes: [{ week: "2027-01-04", volume: 90 }] } };
+    const update = { ...next, confirmation: await confirmed(next) };
+    const edit = { ...member, action: "edit", expected: 1, requestId: randomUUID(),
+      changes: { volumes: { mode: "CUSTOM", value: [] } } };
+    const race = await Promise.allSettled([save(update), save(edit)]);
+    assert.equal(race.filter(r => r.status === "fulfilled").length, 1);
+    assert.match(race.find(r => r.status === "rejected")!.reason.message, /Conflit/);
+    const head = await read(member);
+    const template = await read({ groupId: "g", planId: proposal.planId });
+    assert.equal(head.revision, 2);
+    assert.equal(head.templateRevision, template.revision);
+    assert.equal(head.modes.volumes, template.revision === 2 ? "INHERITED" : "CUSTOM");
+    assert.equal(head.data.volumes[0]?.volume, template.revision === 2 ? 90 : undefined);
+    assert.equal((await read({ ...member, revision: 1 })).data.volumes[0].volume, 50);
+  });
+
+  await t.test("the session and its schedule enforce the same scope, cancellation and dates", async () => {
+    const direct = { ...model.slots[0], planningEventId: undefined, sessionId: "s" };
+    const create = { ...fresh(), action: "create", athleteId: "a", goals: [], sections: { ...model, slots: [direct] } };
+    await save(create);
+    const ref = { groupId: "g", planId: create.planId };
+    const denied = async () => {
+      for (const sections of [model, create.sections])
+        await assert.rejects(save({ ...create, ...fresh(), sections }), /inaccessible/);
+    };
+    await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=now() WHERE id='evt'`);
+    await denied();
+    assert.equal((await read(ref)).matches[0].state, "COMPLETED");
+    await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=NULL WHERE id='evt';
+      UPDATE "TrainingSession" SET status='CANCELLED' WHERE id='s'`);
+    await denied();
+    assert.equal((await read(ref)).matches[0].state, "COMPLETED");
+    assert.equal((await read(ref)).matches[0].status, "CANCELLED");
+    await db.exec(`UPDATE "TrainingSession" SET status='COMPLETED' WHERE id='s'`);
+    await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=NULL,"startsAt"='2027-01-02 01:00' WHERE id='evt'`);
+    await denied();
+    await db.exec(`UPDATE "PlanningEvent" SET "startsAt"='2027-01-01 01:00',"athleteId"='b' WHERE id='evt'`);
+    await denied();
+    assert.equal((await read(ref)).data.slots[0].sessionId, undefined);
+    await db.exec(`UPDATE "PlanningEvent" SET "athleteId"=NULL WHERE id='evt';
+      UPDATE "TrainingSession" SET "weekId"='wx' WHERE id='s'`);
+    await denied();
+    assert.equal((await read(a)).matches[0].state, "UNAVAILABLE");
+    assert.equal((await read(a)).data.slots[0].planningEventId, undefined);
+    await db.exec(`UPDATE "TrainingSession" SET "weekId"='w' WHERE id='s'`);
+    assert.equal((await read(ref)).matches[0].state, "COMPLETED");
+  });
+
   await t.test("coach guard, membership, club, principal, event, session and evaluation IDs", async () => {
     const create = { ...fresh(), action: "create", athleteId: "a", sections: model, goals: [] };
     full = false;
@@ -234,12 +352,22 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(read(a), /FORBIDDEN/);
     full = true;
     const coach = principal;
-    principal = { ...coach, user: { id: "ua" } };
+    principal = { ...coach, user: { id: "ua", email: "ua@example.test" } };
     await assert.rejects(read(a), /inaccessible/);
-    principal = { clubId: "other", user: { id: "ux" }, coach: { id: "x" } };
+    principal = { ...coach, user: { ...coach.user, email: "stale@example.test" } };
+    await assert.rejects(save(first), /inaccessible/);
+    principal = { clubId: "other", user: { id: "ux", email: "ux@example.test" }, coach: { id: "x" } };
     await assert.rejects(read({ ...a, groupId: "foreign" }), /inaccessible/);
     await assert.rejects(save({ ...create, groupId: "foreign" }), /inaccessible/);
+    const foreign = { ...fresh(), groupId: "foreign", action: "create", athleteId: "z", goals: [],
+      sections: { ...model, competitions: [], slots: [] } };
+    await save(foreign);
     principal = coach;
+    const source = { groupId: "g", planId: foreign.planId, revision: 1 };
+    await assert.rejects(read(source), /inaccessible/);
+    await assert.rejects(save({ ...fresh(), action: "copy", source, athleteId: "a" }), /inaccessible/);
+    await assert.rejects(save({ ...fresh(), planId: foreign.planId, action: "detach", expected: 1 }), /inaccessible/);
+    await assert.rejects(preview({ ...publish, expected: 1, planId: foreign.planId, add: [] }), /inaccessible/);
     await assert.rejects(read({ ...a, groupId: "g2" }), /inaccessible/);
     await assert.rejects(save({ ...create, athleteId: "z" }), /inaccessible/);
     await assert.rejects(save({ ...create, clubId: "other" }));

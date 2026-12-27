@@ -119,6 +119,18 @@ export function seasonWeeks({ start, end, weekStartsOn }: Sections["structure"])
   return weeks;
 }
 
+// A detached plan and a copy must not materialize a hidden part of the model.
+// Competition dates come from PlanningEvent and are filtered by sources().
+export function effectiveSections(data: Sections, from: string): Sections {
+  return {
+    ...data,
+    slots: data.slots.filter(s => s.date >= from),
+    volumes: data.volumes.filter(v => v.week >= from),
+    strength: data.strength.filter(v => v.week >= from),
+    commonGoals: data.commonGoals.filter(g => g.due >= from)
+  };
+}
+
 export function unique(values: (string | undefined)[]) {
   const defined = values.filter(v => v !== undefined);
   if (new Set(defined).size !== defined.length) throw new Error("Doublon dans le plan.");

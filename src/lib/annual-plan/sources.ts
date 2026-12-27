@@ -5,10 +5,10 @@ import type { Goals, Sections } from "./contracts";
 export type Scope = { clubId: string; coachId: string; userId: string; groupId: string };
 export type Tx = Pick<PoolClient, "query">;
 type SourcePlan = { athleteId: string | null; sections: Partial<Sections>; goals: Goals };
-type Event = { id: string; athleteId: string | null; type: string; date: string; cancelled: boolean };
+type Event = { id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
 type Session = {
   id: string; date: string; planningEventId: string | null; status: string;
-  eventAthlete: string | null; absent: boolean; completion: string | null;
+  absent: boolean; completion: string | null;
 };
 
 // One batch per kind of external reference, even for a group publication.
@@ -23,24 +23,25 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
   }
   const evaluations = new Set(plans.flatMap(p => p.goals.flatMap(g => g.evaluationId ? [g.evaluationId] : [])));
   const { clubId, groupId, coachId } = scope;
-  const eventRows = events.size ? (await tx.query<Event>(`
-    SELECT id, "athleteId", type, "cancelledAt" IS NOT NULL AS cancelled,
-      to_char("startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4, 'YYYY-MM-DD') AS date
-    FROM "PlanningEvent"
-    WHERE id=ANY($1::text[]) AND "clubId"=$2 AND ("groupId"=$3 OR "groupId" IS NULL)
-    FOR SHARE`, [[...events], clubId, groupId, APP_TIME_ZONE])).rows : [];
   const sessionRows = sessions.size || events.size ? (await tx.query<Session>(`
-    SELECT s.id,s."planningEventId",s.status,e."athleteId" AS "eventAthlete",
+    SELECT s.id,s."planningEventId",s.status,
       to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $5,'YYYY-MM-DD') AS date,
       EXISTS (SELECT 1 FROM "AthleteSessionAbsence" x WHERE x."sessionId"=s.id AND x."athleteId"=$6) AS absent,
       (SELECT c.status FROM "AthleteSessionCompletion" c WHERE c."sessionId"=s.id AND c."athleteId"=$6) AS completion
     FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
-    LEFT JOIN "PlanningEvent" e ON e.id=s."planningEventId"
     WHERE (s.id=ANY($1::text[]) OR s."planningEventId"=ANY($2::text[]))
       AND w."clubId"=$3 AND w."groupId"=$4 AND s."coachId"=$7
-      AND (s."planningEventId" IS NULL OR
-        (e."clubId"=$3 AND (e."groupId" IS NULL OR e."groupId"=$4) AND e.type='TRAINING_SCHEDULE'))
     FOR SHARE OF s,w`, [[...sessions], [...events], clubId, groupId, APP_TIME_ZONE, readAthlete ?? null, coachId])).rows : [];
+  // Lock and validate the same event whichever end of the link was supplied.
+  // A linked session outside this scope is not a free-standing schedule.
+  for (const s of sessionRows) if (s.planningEventId) events.add(s.planningEventId);
+  const eventRows = events.size ? (await tx.query<Event>(`
+    SELECT e.id, e."athleteId", e.type, e."cancelledAt" IS NOT NULL AS cancelled,
+      EXISTS (SELECT 1 FROM "TrainingSession" s WHERE s."planningEventId"=e.id) AS linked,
+      to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4, 'YYYY-MM-DD') AS date
+    FROM "PlanningEvent" e
+    WHERE e.id=ANY($1::text[]) AND e."clubId"=$2 AND (e."groupId"=$3 OR e."groupId" IS NULL)
+    FOR SHARE OF e`, [[...events], clubId, groupId, APP_TIME_ZONE])).rows : [];
   const subjects = plans.flatMap(p => p.athleteId ? [p.athleteId] : []);
   const assignments = subjects.length && sessionRows.length ? (await tx.query<{ sessionId: string; athleteId: string }>(`
     SELECT b."sessionId", a."athleteId" FROM "SessionBlock" b
@@ -66,7 +67,8 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
   const scheduled = new Map(sessionRows.filter(s => s.planningEventId).map(s => [s.planningEventId, s]));
   const byEvaluation = new Map(evaluationRows.map(e => [e.id, e.athleteId]));
 
-  function check(data: Sections, plan: SourcePlan & { effectiveFrom: string }, strict: boolean) {
+  function check(data: Sections, plan: SourcePlan & { effectiveFrom: string }, mode: "read" | "write" | "detach") {
+    const strict = mode !== "read";
     const { goals, athleteId, effectiveFrom } = plan;
     const invalid = () => { if (strict) throw new Error("Référence inaccessible ou incohérente."); };
     for (const g of goals) {
@@ -77,21 +79,24 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
     }
     data.competitions = data.competitions.filter(id => {
       const e = byEvent.get(id);
+      if (e && !plan.sections.competitions && e.date < effectiveFrom) return false;
       if (!e || e.type !== "COMPETITION" || (e.athleteId && e.athleteId !== athleteId)
         || (strict && (e.cancelled || e.date < data.structure.start || e.date > data.structure.end))) {
         invalid();
         return false;
       }
-      return strict || e.date >= effectiveFrom;
+      return mode === "write" || e.date >= effectiveFrom;
     });
     const seen = new Set<string>();
     const matches = data.slots.map(slot => {
-      const event = slot.planningEventId ? byEvent.get(slot.planningEventId) : undefined;
       const s = slot.sessionId ? bySession.get(slot.sessionId) : scheduled.get(slot.planningEventId ?? "");
-      const badEvent = slot.planningEventId && (!event || event.type !== "TRAINING_SCHEDULE"
-        || (event.athleteId && event.athleteId !== athleteId) || (strict && (event.cancelled || event.date !== slot.date)));
-      if (badEvent || (slot.sessionId && !s) || (s && ((s.eventAthlete && s.eventAthlete !== athleteId)
-        || (strict && s.date !== slot.date) || seen.has(s.id)))) {
+      const eventId = slot.planningEventId ?? s?.planningEventId;
+      const event = eventId ? byEvent.get(eventId) : undefined;
+      const badEvent = eventId && (!event || event.type !== "TRAINING_SCHEDULE" || (event.linked && !s)
+        || (event.athleteId && event.athleteId !== athleteId)
+        || (strict ? event.cancelled || event.date !== slot.date : event.date < effectiveFrom));
+      if (badEvent || (slot.sessionId && !s) || (s && (seen.has(s.id)
+        || (strict ? s.status === "CANCELLED" || s.date !== slot.date : s.date < effectiveFrom)))) {
         invalid();
         delete slot.sessionId;
         delete slot.planningEventId;
@@ -103,11 +108,16 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
         // A group slot may be intended for only part of the roster. It is
         // never proof that a particular athlete participated.
         if (plan.sections.slots) invalid();
-        if (!strict) delete slot.sessionId;
+        if (mode !== "write") {
+          delete slot.sessionId;
+          delete slot.planningEventId;
+        }
         return { slotId: slot.id, state: "NOT_APPLICABLE" };
       }
+      const cancelled = event?.cancelled || s.status === "CANCELLED";
+      const state = athleteId ? s.completion ?? "UNKNOWN" : s.status;
       return { slotId: slot.id, sessionId: s.id, date: s.date, status: s.status,
-        state: s.absent ? "ABSENT" : (athleteId ? s.completion ?? "UNKNOWN" : s.status) };
+        state: s.absent ? "ABSENT" : cancelled && state !== "COMPLETED" ? "CANCELLED" : state };
     });
     return matches;
   }
