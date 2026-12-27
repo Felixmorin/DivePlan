@@ -8,10 +8,34 @@ import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
 import { breakdown } from "./annual-plan/season";
 import * as contracts from "./annual-plan/contracts";
+import { defaultReplaySettings, replayEdition } from "./replay/edition-2026";
+import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached, sumPoints, targetPoints } from "./annual-plan/competition";
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql");
+
+test("points, cibles, listes différentes et scores inconnus", () => {
+  const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
+  assert.equal(targetPoints(dives[0],3),25.2);
+  assert.equal(targetPoints(dives[0],null),null);
+  assert.equal(targetPoints(dives[1],3),0);
+  assert.equal(awarded(parseSheet("1;101A;1.4;6;;18")[0]),25.2);
+  assert.equal(awarded(parseSheet("1;101A;1.4;6;0;18")[0]),0);
+  assert.equal(awarded(parseSheet("1;101A;1.4;6;")[0]),null);
+  assert.equal(awarded(parseSheet("1;101A;;6;;18")[0]),null);
+  assert.equal(sumPoints([0,0]),0);
+  assert.equal(sumPoints([10,null]),null);
+  assert.equal(sumPoints([]),null);
+  assert.equal(reached(0,0),true);
+  assert.equal(reached(null,0),null);
+  assert.equal(sameList(dives,dives.slice(1)),false);
+  assert.equal(sameList(dives,[...dives].reverse()),false);
+  for (const input of ["1;101A;1;6;0\n1;101A;2;5;2","0;101A;1;8;0","1;101A;0;6;","1;101A;2;11;2","1;;2;8;1","1;101A;2;5;-2"]) {
+    assert.throws(() => parseSheet(input));
+  }
+  assert.equal(competitionCommand.safeParse({ confirmed: false }).success,false);
+});
 const fixture = `
   INSERT INTO "Club"(id,name) VALUES ('club','Club'),('other','Other');
   INSERT INTO "User"(id,"firstName","lastName",email,role,"clubId")
@@ -107,6 +131,12 @@ test("annual plans on a populated disposable database", async t => {
   await db.exec(sql("db/migrations/0030_competition_simulations.sql"));
   await db.exec(sql("db/migrations/0031_competition_simulation_repetitions.sql"));
   await db.exec(sql("db/migrations/0032_manual_dive_repetitions.sql"));
+  for (const dir of ["20260917153000_planning_event_end_date","20260910012000_competition_dives",
+    "20261013130000_named_competition_dive_lists","20261013120000_competition_dive_platform_height"]) {
+    await db.exec(sql("prisma/migrations/" + dir + "/migration.sql"));
+  }
+  await db.exec(sql("db/migrations/0033_replay.sql"));
+  await db.exec(sql("db/migrations/0035_replay_2026.sql"));
   await db.exec(fixture);
   const existing = async () => (await db.query(`SELECT s.*,c.status AS completion,e.title AS event
     FROM "TrainingSession" s JOIN "AthleteSessionCompletion" c ON c."sessionId"=s.id
@@ -118,6 +148,7 @@ test("annual plans on a populated disposable database", async t => {
   assert.deepEqual(await existing(), before);
 
   let principal = { clubId: "club", coach: { id: "c" }, user: { id: "uc", email: "uc@example.test" } };
+  let meetTime = "";
   let full = true;
   let queries = 0;
   const modules: Record<string, unknown> = {
@@ -125,7 +156,8 @@ test("annual plans on a populated disposable database", async t => {
     "@/lib/db": { withTransaction: (work: (tx: unknown) => Promise<unknown>) => db.transaction(tx => work({
       query: (statement: string, args: unknown[]) => {
         queries++;
-        return tx.query(statement, args);
+        return tx.query(meetTime && statement.includes("AS upcoming")
+          ? statement.replace("clock_timestamp()", meetTime) : statement, args);
       }
     })) },
     "@/lib/current-user": { requireAthlete: async () => ({
@@ -143,6 +175,8 @@ test("annual plans on a populated disposable database", async t => {
   modules["./constraints"] = await import("./annual-plan/constraints");
   modules["./block"] = await import("./annual-plan/block");
   modules["./navigation"] = await import("./annual-plan/navigation");
+  modules["./competition"] = await import("./annual-plan/competition");
+  modules["./competition-data"] = await import("./annual-plan/competition-data");
   modules["./week"] = await import("./annual-plan/week");
   modules["../timezone"] = await import("./timezone");
   modules["./season"] = await import("./annual-plan/season");
@@ -161,6 +195,153 @@ test("annual plans on a populated disposable database", async t => {
   const receipts = await Promise.all([save(first), save(first)]);
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal((await read(a)).templateRevision, 1);
+  await t.test("competition rounds, revisions, coach access and source isolation", async () => {
+    const athlete = (await api.listAnnualPlans()).find(p => p.athleteId === "a")!;
+    const view = async () => (await api.readAnnualCompetitions(athlete,{ block: "block", meet: "meet" })).competition;
+    await db.exec(`UPDATE "PlanningEvent" SET "startsAt"='2027-01-07 12:00' WHERE id='meet';
+      INSERT INTO "CompetitionDiveList"(id,"athleteId",name) VALUES ('list','a','Test'),('private','b','Autre');
+      INSERT INTO "CompetitionDive"(id,"listId","athleteId",height,"diveCode","diveName",position)
+      VALUES ('d1','list','a','ONE_METER','101A','Avant',1),('d2','private','b','ONE_METER','103B','Avant',1)`);
+    meetTime = "timestamptz '2026-12-01 00:00Z'";
+    const data = await view();
+    assert.equal(data.events.length,1);
+    assert.equal(data.detail!.lists.length,1);
+    assert.equal(data.detail!.lists[0].dives[0].position,1);
+    assert.equal(data.detail!.lists[0].dives[0].code,"101A");
+    assert.equal(data.detail!.rounds.length,0);
+    await assert.rejects(api.readAnnualCompetitions({ ...athlete, athleteId: "b" },{}));
+    await assert.rejects(api.readAnnualCompetitions({ ...athlete, groupId: "foreign" },{}));
+    const base = { ...a, athleteId: "a", revision: 1, eventId: "meet", discipline: "Solo", height: 1,
+      apparatus: "Tremplin", stage: "Finale", expected: 0, confirmed: true };
+    const change = { kind: "result", reference: "Feuille 12", status: "OK", total: null,
+      dives: parseSheet("2;103B;2;0;0\n1;101A;1.4;6;25.2") };
+    const write = api.saveAnnualCompetition;
+    const input = { ...base, change };
+    await assert.rejects(write({ ...input, confirmed: false }));
+    await assert.rejects(write({ ...input, change: { ...change, status: "INVALID", total: 5 } }));
+    await assert.rejects(write({ ...input, change: { ...change, status: "DNS" } }));
+    await assert.rejects(write({ ...input, change: { ...change, status: "OK", dives: [] } }));
+    await assert.rejects(write({ ...input, revision: 14 }));
+    await assert.rejects(write({ ...input, eventId: "personal" }));
+    await assert.rejects(write({ ...input, eventId: "bad" }));
+    await assert.rejects(write({ ...input, athleteId: "b" }));
+    await assert.rejects(write({ ...input, ...group }));
+    await assert.rejects(write({ ...input, groupId: "foreign" }));
+    full = false;
+    await assert.rejects(write(input));
+    await assert.rejects(view());
+    full = true;
+    await db.exec(`UPDATE "PlanningEvent" SET "startsAt"='2020-01-07 12:00' WHERE id='meet'`);
+    await assert.rejects(write(input));
+    await db.exec(`UPDATE "PlanningEvent" SET "startsAt"='2027-01-07 12:00' WHERE id='meet'`);
+
+    const goal = { ...base, change: { kind: "goal", potential: 90, total: 75, factor: 3,
+      reference: "Règlement du tournoi", dives: parseSheet("1;101A;1.4;6;") } };
+    await write(goal);
+    assert.equal((await write(goal)).duplicate,true);
+    await write({ ...goal, expected: 1, change: { ...goal.change, total: 80 } });
+    meetTime = "timestamptz '2027-02-01 00:00Z'";
+    await assert.rejects(write({ ...goal, expected: 2, change: { ...goal.change, total: 83 } }));
+    const receipts = await Promise.all([write(input),write(input)]);
+    assert.equal(receipts.filter(r => r.duplicate).length,1);
+    const result = (await view()).detail!.rounds.find(r => r.kind === "result")!;
+    assert.equal(roundTotal(result),25.2);
+    assert.equal(result.dives[0].code,"101A");
+    assert.equal(result.dives[1].points,0);
+    assert.equal(roundTotal({ ...result, total: 15 }),15);
+    assert.equal(roundTotal({ ...result, dives: parseSheet("1;101A;1.4;6;") }),null);
+    for (const status of ["DNF","INVALID","CANCELLED"] as const) {
+      assert.equal(roundTotal({ ...result, status }),null);
+    }
+    assert.equal((await write({ ...input, change: { ...change, dives: [...change.dives].reverse() } })).duplicate,true);
+    const bilan = { ...base, change: { kind: "review", mental: "Calme", tactics: "Rythme",
+      goalVersion: 2, resultVersion: 1, dives: [{position: 1,focus: "Entrée",achieved: false}] } };
+    await write(bilan);
+    const revised = { ...input, change: { ...change, dives: parseSheet("1;201A;1.5;6;27") } };
+    await assert.rejects(write(revised));
+    await write({ ...revised, expected: 1 });
+    await assert.rejects(write({ ...bilan, expected: 1, change: { ...bilan.change, mental: "Révision" } }));
+    assert.equal((await write(input)).duplicate,true);
+    await write({ ...input, stage: "Préliminaire", change: { ...change, status: "DNS", dives: [] } });
+    const saved = await view();
+    const rounds = saved.detail!.rounds;
+    const component = {} as typeof import("../components/coach/annual-competitions");
+    const renderModules: Record<string, unknown> = {
+      react: await import("react"),
+      "react/jsx-runtime": await import("react/jsx-runtime"),
+      "@/components/ui/app-link": { __esModule: true, default: "a" },
+      "@/components/ui/card": { Card: "section" }, "@/components/ui/button": { Button: "button" },
+      "@/app/coach/planification/competition-actions": {},
+      "@/lib/annual-plan/navigation": modules["./navigation"],
+      "@/lib/annual-plan/competition": modules["./competition"],
+      "./annual-competitions.module.css": { __esModule: true, default: { split: "split" } }
+    };
+    runInNewContext(ts.transpileModule(sql("src/components/coach/annual-competitions.tsx"), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText, { exports: component, require: (name: string) => renderModules[name] });
+    const { navigation } = await import("./annual-plan/navigation");
+    const props = { plan: athlete, data: saved, state: navigation(model.structure,model.structure.start,{ block: "block" }) };
+    const markup = renderToStaticMarkup(component.AnnualCompetitions(props));
+    assert.match(markup,/201A/);
+    assert.match(markup,/101A/);
+    assert.match(markup,/revalider/);
+    assert.equal((markup.match(/<dt/g) ?? []).length,4);
+    const team = (await api.listAnnualPlans()).find(p => !p.athleteId)!;
+    const collective = (await api.readAnnualCompetitions(team,{block:"block"})).competition;
+    assert.equal(collective.detail,null);
+    assert.doesNotMatch(renderToStaticMarkup(component.AnnualCompetitions({ ...props, plan: team, data: collective })), /201A/);
+    assert.equal(rounds.length,6);
+    assert.equal(rounds.some(r => r.stage === "Demi-finale"),false);
+    assert.equal(roundTotal(rounds.find(r => r.status === "DNS")),null);
+    assert.equal(rounds.find(r => r.kind === "result" && r.version === 2)!.dives[0].code,"201A");
+    await assert.rejects(db.exec(`UPDATE "AnnualRound" SET total=0`));
+    meetTime = "";
+  });
+  await t.test("Replay : rapprochement explicite, zéro, publication, doublons et hauteur", async () => {
+    const athlete = (await api.listAnnualPlans()).find(p => p.athleteId === "a")!;
+    const snapshot = {
+      edition: replayEdition, start: "2026-12-30", end: "2026-12-31",
+      firstName: "A", clubName: "Club", trainingMinutes: null, completedSessions: 0,
+      attendanceDates: [], groupDives: 0, repetitions: [], progress: null,
+      settings: { ...defaultReplaySettings, results: [
+        { date: "2026-12-31", height: 3, points: 0, personalRecord: false },
+        { date: "2026-12-30", height: 3, points: 18, personalRecord: false },
+        { date: "2026-12-31", height: 3, personalRecord: false }
+      ] }
+    };
+    await db.exec(`INSERT INTO "PlanningEvent"(id,"clubId","groupId",type,title,"startsAt")
+      VALUES ('replay-meet','club','g','COMPETITION','Replay','2026-12-31 16:00')`);
+    await db.query(`INSERT INTO "ReplayCampaign"(id,"clubId","coachId",name,season,start,"end",edition)
+      VALUES ('campaign','club','c','Nom','2026','2026-12-30','2026-12-31',$1)`, [replayEdition]);
+    await db.exec(`INSERT INTO "AthleteReplay"(id,"campaignId","athleteId",stories)
+      VALUES ('replay-a','campaign','a','{}'),('replay-b','campaign','b','{}')`);
+    await db.query(`INSERT INTO "ReplayPublication"(id,"replayId",snapshot)
+      VALUES ('pub-a','replay-a',$1),('pub-b','replay-b',$1)`, [JSON.stringify(snapshot)]);
+    meetTime = "timestamptz '2027-02-01 00:00Z'";
+    const view = async () => (await api.readAnnualCompetitions(athlete,{ meet: "replay-meet" })).competition.detail!;
+    const detail = await view();
+    assert.equal(detail.scores.length,1);
+    const score = detail.scores[0];
+    assert.equal(score.points,0);
+    const command = { ...a, athleteId: "a", revision: 1, eventId: "replay-meet", discipline: "Solo", height: 3,
+      apparatus: "Tremplin", stage: "Finale", expected: 0, confirmed: true,
+      change: { kind: "result", reference: "Replay", status: "OK", replay: score.key, total: null, dives: [] } };
+    await assert.rejects(api.saveAnnualCompetition({ ...command, height: 1 }));
+    await assert.rejects(api.saveAnnualCompetition({ ...command, change: { ...command.change, total: 99 } }));
+    await api.saveAnnualCompetition(command);
+    assert.equal((await api.saveAnnualCompetition(command)).duplicate,true);
+    await assert.rejects(api.saveAnnualCompetition({ ...command, stage: "Préliminaire" }));
+    const imported = await view();
+    assert.equal(imported.rounds.length,1);
+    assert.equal(imported.entries.length,1);
+    assert.equal(imported.rounds[0].source,"Replay");
+    assert.equal(roundTotal(imported.rounds[0]),0);
+    assert.equal(imported.rounds[0].dives.length,0);
+    assert.deepEqual((await db.query<{snapshot: unknown}>(`SELECT snapshot FROM "ReplayPublication" WHERE id='pub-a'`)).rows[0].snapshot,snapshot);
+    meetTime = "";
+    await db.exec(`DELETE FROM "PlanningEvent" WHERE id='replay-meet'`);
+    assert.equal((await db.query<{ calendarId: string }>(`SELECT "calendarId" FROM "AnnualEntry" WHERE "eventId" IS NULL`)).rows[0].calendarId,"replay-meet");
+  });
   await t.test("navigation lists only authorized plans and resolves the linked season", async () => {
     const options = await api.listAnnualPlans();
     assert.deepEqual(Array.from(options, p => p.athleteId), [null, "a", "b"]);

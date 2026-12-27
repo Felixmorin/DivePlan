@@ -1,4 +1,6 @@
 import "server-only";
+import { competitionCommand } from "./competition";
+import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
 import { APP_TIME_ZONE, parseMontrealDateTimeInput } from "../timezone";
 import { weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
 import { overlap, breakdown, inside, totals, type Season, type Session } from "./season";
@@ -734,6 +736,43 @@ export async function configureAnnualPlan(input: unknown, confirmation?: string)
       await persist(tx, scope, rows, c.requestId, hash([c, confirmation]));
     }
     return preview;
+  });
+}
+
+export async function readAnnualCompetitions({ groupId, planId, athleteId }: PlanOption, params: Params) {
+  return run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    if (row.athleteId !== athleteId) throw denied();
+    const { plan } = await snapshot(tx, scope, row);
+    const { structure, competitions } = plan.data;
+    const from = plan.effectiveFrom;
+    const { block } = navigation(structure, from, params);
+    const calendar = await meetCalendar(tx, scope, athleteId, from, structure.end);
+    const events = calendar.filter(e => block
+      ? e.date <= block.end && e.end >= block.start
+      : !structure.blocks.some(b => b.start <= e.date && b.end >= e.date))
+      .map(e => ({ ...e, planned: competitions.includes(e.id) }));
+    const selected = events.find(e => e.id === params.meet) ?? events[0];
+    const detail = selected?.type === "COMPETITION" && athleteId
+      ? await competitionDetail(tx, scope, athleteId, selected) : null;
+    return { structure, from, competition: {
+      events, selected, detail, revision: row.revision, checkedAt: plan.checkedAt
+    } };
+  });
+}
+
+export async function saveAnnualCompetition(input: unknown) {
+  checkSize(input);
+  const c = competitionCommand.parse(input);
+  return run(c.groupId, true, async (tx, scope) => {
+    const row = await load(tx, scope, c.planId);
+    if (row.athleteId !== c.athleteId) throw denied();
+    if (row.revision !== c.revision) throw conflict();
+    const { data } = resolve(row.sections, row.model);
+    const events = await meetCalendar(tx, scope, c.athleteId, row.effectiveFrom, data.structure.end);
+    const meet = events.find(e => e.id === c.eventId && e.type === "COMPETITION");
+    if (!meet) throw denied();
+    return appendRound(tx, scope, meet, c);
   });
 }
 

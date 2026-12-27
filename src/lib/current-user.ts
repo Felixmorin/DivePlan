@@ -158,10 +158,14 @@ export async function requireCoach() {
   return { user, coach: user.coach, clubId: user.clubId };
 }
 
+export function hasFullCoachAccess(user: { email: string }) {
+  return user.email.trim().toLowerCase() === "felix@diveplan.com";
+}
+
 export async function requireFullAccessCoach() {
   const result = await requireCoach();
 
-  if (result.user.email.trim().toLowerCase() !== "felix@diveplan.com") {
+  if (!hasFullCoachAccess(result.user)) {
     redirect("/coach");
   }
 

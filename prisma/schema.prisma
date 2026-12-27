@@ -242,6 +242,7 @@ model AppEvent {
 }
 
 model Athlete {
+  annualEntries AnnualEntry[]
   annualPlans AnnualPlan[]
   replays AthleteReplay[]
   id               String                     @id @default(cuid())
@@ -316,6 +317,7 @@ model CompetitionDive {
 }
 
 model Coach {
+  annualRounds AnnualRound[]
   annualRevisions AnnualPlanRevision[]
   annualConstraints AnnualPlanConstraint[]
   replayTemplates ReplayTemplate[]
@@ -432,6 +434,7 @@ model PlanningEventPushDelivery {
 }
 
 model TrainingGroup {
+  annualEntries AnnualEntry[]
   annualPlans AnnualPlan[]
   id             String          @id @default(cuid())
   name           String
@@ -479,7 +482,73 @@ model AnnualPlanConstraint {
   @@unique([planId, requestId])
 }
 
+model AnnualEntry {
+  id         String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId    String?
+  calendarId String
+  groupId    String
+  athleteId  String
+  discipline String
+  apparatus  String
+  height     Decimal @db.Decimal
+  group      TrainingGroup @relation(fields: [groupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  event      PlanningEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  athlete    Athlete @relation(fields: [athleteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rounds     AnnualRound[]
+
+  @@unique([eventId, athleteId, discipline, apparatus, height, groupId])
+}
+
+model AnnualRound {
+  entryId       String @db.Uuid
+  stage         String
+  kind          String
+  version       Int
+  planId        String @db.Uuid
+  revision      Int
+  coachId       String
+  createdAt     DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  digest        String
+  source        String
+  reference     String
+  status        String?
+  total         Decimal? @db.Decimal
+  potential     Decimal? @db.Decimal
+  factor        Decimal? @db.Decimal
+  mental        String?
+  tactics       String?
+  goalVersion   Int?
+  resultVersion Int?
+  entry         AnnualEntry @relation(fields: [entryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  plan          AnnualPlanRevision @relation(fields: [planId, revision], references: [planId, revision], onDelete: NoAction, onUpdate: NoAction)
+  coach         Coach @relation(fields: [coachId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  passages      AnnualPassage[]
+
+  @@id([entryId, stage, kind, version])
+  @@unique([entryId, stage, kind, digest])
+  @@index([planId, revision], map: "annual_round_plan")
+}
+
+model AnnualPassage {
+  entryId  String @db.Uuid
+  stage    String
+  kind     String
+  version  Int
+  position Int
+  code     String
+  dd       Decimal? @db.Decimal
+  mark     Decimal? @db.Decimal
+  points   Decimal? @db.Decimal
+  retained Decimal? @db.Decimal
+  focus    String?
+  achieved Boolean?
+  round    AnnualRound @relation(fields: [entryId, stage, kind, version], references: [entryId, stage, kind, version], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([entryId, stage, kind, version, position])
+}
+
 model AnnualPlanRevision {
+  rounds AnnualRound[]
   constraints AnnualPlanConstraint[]
   planId           String   @db.Uuid
   revision         Int
@@ -506,6 +575,7 @@ model AnnualPlanRevision {
 }
 
 model PlanningEvent {
+  annualEntries AnnualEntry[]
   id        String            @id @default(cuid())
   clubId    String
   groupId   String?

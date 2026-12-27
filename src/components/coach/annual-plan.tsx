@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
 import { SeasonView, SeasonActions } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
+import { AnnualCompetitions, type Competitions } from "./annual-competitions";
 import { AnnualWeek, type Calendar } from "./annual-week";
 import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
 
@@ -114,8 +115,8 @@ function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
   );
 }
 
-export function AnnualPlan({ plan, options, structure, from, season, metrics, calendar }: {
-  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season; metrics?: Metrics; calendar?: Calendar;
+export function AnnualPlan({ plan, options, structure, from, season, metrics, calendar, competition }: {
+  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season; metrics?: Metrics; calendar?: Calendar; competition?: Competitions;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -137,7 +138,9 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
             aria-current={id === tab ? "page" : undefined}>{title}</PlanLink>
         ))}
       </nav>
-      {tab === "season" && season ? (
+      {tab === "competitions" && competition ? (
+        <AnnualCompetitions plan={plan} state={state} data={competition} />
+      ) : tab === "season" && season ? (
         <SeasonView plan={plan} state={state} season={season} options={options} />
       ) : tab === "week" && calendar ? (
         <>

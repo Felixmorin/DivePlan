@@ -5,7 +5,7 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualConstraints } from "@/components/coach/annual-constraints";
-import { readAnnualWeek, readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
+import { readAnnualCompetitions, readAnnualWeek, readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -38,13 +38,15 @@ export default async function PlanificationPage({ searchParams }: { searchParams
     </CoachShell>;
   }
   const testing = params.tab === "week" && params.tests === "1";
-  const view = params.tab === "week" ? { ...await readAnnualWeek(plan, params), season: undefined, metrics: undefined }
+  const view = params.tab === "competitions" ? { ...await readAnnualCompetitions(plan, params), season: undefined, metrics: undefined }
+    : params.tab === "week" ? { ...await readAnnualWeek(plan, params), season: undefined, metrics: undefined }
     : params.tab === "block" ? { ...await readAnnualBlock(plan, params), season: undefined }
     : params.tab === "season" ? { ...await readAnnualSeason(plan), metrics: undefined }
     : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);
-  const href = planHref(plan, tab, week.number, block?.id) + (testing && block ? "&tests=1" : "");
+  const meet = "competition" in view && view.competition.selected;
+  const href = planHref(plan, tab, week.number, block?.id) + (meet ? "&meet=" + encodeURIComponent(meet.id) : "") + (testing && block ? "&tests=1" : "");
   const canonical = new URLSearchParams(href.split("?")[1]);
   if (Object.keys(params).length !== canonical.size ||
       Array.from(canonical).some(([key, value]) => params[key] !== value)) {
@@ -52,7 +54,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   }
   return (
     <CoachShell active="Planification">
-      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} metrics={view.metrics} calendar={"calendar" in view ? view.calendar : undefined} />
+      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} metrics={view.metrics} competition={"competition" in view ? view.competition : undefined} calendar={"calendar" in view ? view.calendar : undefined} />
     </CoachShell>
   );
 }
