@@ -12,6 +12,7 @@ export type PlanOption = {
   planId: string;
   groupId: string;
   athleteId: string | null;
+  templateId?: string | null;
   label: string;
   name: string;
   start: string;

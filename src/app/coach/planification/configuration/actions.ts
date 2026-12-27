@@ -1,0 +1,40 @@
+"use server";
+
+import { configurationSource, configureAnnualPlan } from "@/lib/annual-plan/service";
+import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+import { route } from "@/lib/annual-plan/navigation";
+import type { Configuration } from "@/lib/annual-plan/contracts";
+
+async function result<T>(work: () => Promise<T>) {
+  try {
+    return { value: await work() };
+  } catch (error) {
+    unstable_rethrow(error);
+    const message = error instanceof Error ? error.message : "";
+    // Never forward SQL, validation payloads or session metadata to the browser.
+    return { error: /^(Conflit|Plan |Une |Un |Choisissez |Saison |Rattachement |Période |Objectif |Référence |Personnalisez |Sélection |Bornes |Semaine |Créneau |Objectifs |Doublon )/.test(message)
+      ? message : "Vérifiez les champs, vos droits et la version de la saison." };
+  }
+}
+
+export async function selectSource(groupId: string, planId: string) {
+  return result(() => configurationSource({ groupId, planId }));
+}
+
+export async function review(input: Configuration) {
+  return result(() => configureAnnualPlan(input));
+}
+
+export async function publish(input: Configuration, confirmation: string) {
+  return result(async () => {
+    if (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation)) throw new Error("Confirmation requise.");
+    const { planId, athleteId } = await configureAnnualPlan(input, confirmation);
+    revalidatePath(route);
+    const params = new URLSearchParams(athleteId ? { athlete: athleteId } : { group: input.groupId });
+    params.set("season", planId);
+    params.set("tab", "season");
+    params.set("week", "1");
+    return route + "?" + params;
+  });
+}

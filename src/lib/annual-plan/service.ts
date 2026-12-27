@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
 import {
-  applyChanges, command, effectiveSections, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
-  type Command, type Goals, type Publication, type Sections
+  applyChanges, command, configuration, context, duplicateSchedule, effectiveSections, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
+  type Command, type Configuration, type Goals, type Publication, type Sections
 } from "./contracts";
 import { sources, type Scope, type Tx } from "./sources";
 
@@ -15,7 +15,7 @@ type Revision = {
   copiedFromId?: string; copiedFromRevision?: number;
   sections: Partial<Sections>; goals: Goals;
 };
-type Stored = Revision & { model?: Sections; createdAt: Date; initiallyLinked: boolean };
+type Stored = Revision & { model?: Sections; createdAt: Date; hasLinkHistory: boolean };
 const denied = () => new Error("Plan ou ressource inaccessible.");
 const conflict = () => new Error("Conflit de version. Actualisez le plan.");
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -58,9 +58,11 @@ const projection = `p.id AS "planId",p."athleteId",r.revision,r."templateId",r."
 
 async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promise<Stored> {
   const { rows } = await tx.query<Stored>(`
-    SELECT ${projection}, m.sections AS model, initial."templateId" IS NOT NULL AS "initiallyLinked"
+    SELECT ${projection}, m.sections AS model, EXISTS (
+      SELECT 1 FROM "AnnualPlanRevision" history
+      WHERE history."planId"=p.id AND history.revision<=r.revision AND history."templateId" IS NOT NULL
+    ) AS "hasLinkHistory"
     FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=coalesce($4,p.revision)
-    JOIN "AnnualPlanRevision" initial ON initial."planId"=p.id AND initial.revision=1
     LEFT JOIN "AnnualPlan" t ON t.id=r."templateId" AND t."clubId"=p."clubId"
       AND t."groupId"=p."groupId" AND t."athleteId" IS NULL
     LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
@@ -78,7 +80,7 @@ export async function listAnnualPlans() {
   const { clubId, coach, user } = await requireFullAccessCoach();
   return withTransaction(async tx => {
     const result = await tx.query<PlanOption>(`
-      SELECT p.id AS "planId", p."groupId", p."athleteId",
+      SELECT p.id AS "planId", p."groupId", p."athleteId", p."templateId",
         CASE WHEN p."athleteId" IS NULL THEN g.name
              ELSE concat_ws(' ', au."firstName", au."lastName") END AS label,
         s.value->>'name' AS name, s.value->>'start' AS start, s.value->>'end' AS "end"
@@ -228,7 +230,7 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
     row.sections = applyChanges(current.sections, c.changes, !!current.templateId);
     row.goals = c.goals ?? current.goals;
     const start = (row.sections.structure ?? model!.structure).start;
-    if (start > current.effectiveFrom || !current.initiallyLinked) row.effectiveFrom = start;
+    if (start > current.effectiveFrom || !current.hasLinkHistory) row.effectiveFrom = start;
   }
   const { data } = resolve(row.sections, model);
   validate(data, row.goals, row.effectiveFrom);
@@ -292,5 +294,195 @@ export async function mutateAnnualPlan(input: unknown) {
     } else rows = [await individual(tx, scope, c)];
     await persist(tx, scope, rows, c.requestId, digest);
     return { planId: c.planId, revision: rows[0].revision };
+  });
+}
+
+export async function configurationRoster() {
+  const { clubId, coach, user } = await requireFullAccessCoach();
+  return withTransaction(async tx => {
+    const result = await tx.query<{ groupId: string; name: string; athleteId: string | null; label: string }>(`
+      SELECT g.id AS "groupId",g.name,a.id AS "athleteId",concat_ws(' ',au."firstName",au."lastName") AS label
+      FROM "TrainingGroup" g
+      JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
+      JOIN "User" u ON u.id=c."userId" AND u."clubId"=c."clubId"
+      LEFT JOIN ("Athlete" a JOIN "User" au ON au.id=a."userId" AND au."clubId"=a."clubId" AND au.role='ATHLETE')
+        ON a."groupId"=g.id AND a."clubId"=g."clubId" AND a.active
+      WHERE g."clubId"=$1 AND c.id=$2 AND u.id=$3 AND u.email=$4 AND u."accessEnabled" AND u.role='COACH'
+      ORDER BY g.name,g.id,label,a.id`, [clubId, coach.id, user.id, user.email]);
+    return { roster: result.rows, coachId: coach.id };
+  });
+}
+
+export async function configurationSource(input: unknown) {
+  const c = context.parse(input);
+  return run(c.groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, c.planId);
+    const { structure } = resolve(row.sections, row.model).data;
+    return { structure, revision: row.revision, athleteId: row.athleteId };
+  });
+}
+
+function scopeSummary(data: Sections) {
+  return {
+    structure: data.structure.blocks.length, competitions: data.competitions.length,
+    volumes: data.volumes.length, strength: data.strength.length,
+    slots: data.slots.length
+  };
+}
+
+// The group lock protects this check through commit, including concurrent creations.
+async function checkCalendar(tx: Tx, scope: Scope, c: Configuration, templateId?: string) {
+  const ids = c.participants.map(p => p.athleteId);
+  const { start, end } = c.structure;
+  const { rows } = await tx.query<{ athleteId: string | null; planId: string; templateId: string | null }>(`
+    SELECT p."athleteId",p.id AS "planId",p."templateId"
+    FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
+    LEFT JOIN "AnnualPlanRevision" m ON m."planId"=r."templateId" AND m.revision=r."templateRevision"
+    CROSS JOIN LATERAL (SELECT coalesce(r.sections->'structure',m.sections->'structure') AS value) s
+    WHERE p."groupId"=$1 AND p."clubId"=$2
+      AND (p."athleteId"=ANY($3::text[]) OR ($4 AND p."athleteId" IS NULL))
+      AND ((s.value->>'start' <= $5 AND s.value->>'end' >= $6) OR p."templateId"=$7)`,
+    [scope.groupId, scope.clubId, ids, c.group && !templateId, end, start, templateId ?? null]);
+  const conflicts = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.athleteId) throw new Error("Une saison de groupe chevauche ces dates.");
+    if (row.templateId || !templateId || conflicts.has(row.athleteId))
+      throw new Error("Un membre a déjà un plan sur cette période. Vérifiez la sélection.");
+    conflicts.set(row.athleteId, row.planId);
+  }
+  return conflicts;
+}
+
+function customizeOnJoin(row: Revision, member: Configuration["participants"][number], model: Sections,
+  structure: Sections["structure"]) {
+  unique(member.custom);
+  const visible = effectiveSections(model, member.effectiveFrom);
+  for (const key of member.custom) {
+    if (key in row.sections) continue;
+    switch (key) {
+      case "structure":
+        row.sections.structure = structure;
+        break;
+      case "slots":
+        row.sections.slots = visible.slots.map(s => ({ ...s, sessionId: undefined, planningEventId: undefined }));
+        break;
+      case "competitions":
+        row.sections.competitions = [];
+        break;
+      case "strength":
+        row.sections.strength = visible.strength;
+        break;
+      case "volumes":
+        row.sections.volumes = visible.volumes;
+        break;
+    }
+  }
+}
+
+async function configure(tx: Tx, scope: Scope, c: Configuration) {
+  const link = c.source === "link";
+  const ids = c.participants.map(p => p.athleteId);
+  if (c.participants.some(p => p.effectiveFrom < c.structure.start || p.effectiveFrom > c.structure.end))
+    throw new Error("Rattachement hors saison.");
+  if (!link && c.participants.some(p => p.custom.length || (!c.group && p.effectiveFrom !== c.structure.start)))
+    throw denied();
+  unique([c.requestId, c.planId, c.origin?.planId, ...c.participants.map(p => p.planId)]);
+  const origin = c.origin && await load(tx, scope, c.origin.planId);
+  if (origin && origin.revision !== c.origin?.revision) throw conflict();
+  const athleteId = c.group ? null : ids[0];
+  let data: Sections = { structure: c.structure, slots: [], competitions: [], volumes: [], strength: [], commonGoals: [] };
+  if (origin) {
+    const source = resolve(origin.sections, origin.model).data;
+    if (link) {
+      if (origin.athleteId) throw denied();
+      if (hash(source.structure) !== hash(c.structure) && !c.participants.every(p => p.custom.includes("structure")))
+        throw new Error("Personnalisez les blocs ou reprenez les dates du modèle.");
+      data = source;
+    } else {
+      if (c.source === "previous" && (origin.athleteId !== athleteId || source.structure.end >= c.structure.start))
+        throw new Error("Choisissez une saison antérieure du même propriétaire.");
+      if (c.source === "athlete" && (!origin.athleteId || origin.athleteId === athleteId)) throw denied();
+      data = duplicateSchedule(effectiveSections(source, origin.effectiveFrom), c.structure);
+    }
+  }
+  const templateId = link ? origin!.planId : null;
+  const overlaps = await checkCalendar(tx, scope, c, templateId ?? undefined);
+  const root: Revision = {
+    planId: c.planId, revision: 1, athleteId, sections: data, goals: [],
+    effectiveFrom: data.structure.start, templateId: null, templateRevision: null,
+    copiedFromId: origin?.planId, copiedFromRevision: origin?.revision
+  };
+  const rows: Revision[] = link ? [] : [root];
+  if (link || c.group) {
+    for (const member of c.participants) {
+      const existing = overlaps.get(member.athleteId);
+      if (existing && existing !== member.planId) throw conflict();
+      rows.push({ planId: member.planId, athleteId: member.athleteId, effectiveFrom: member.effectiveFrom,
+        revision: 1, sections: {}, goals: [], templateId: templateId ?? root.planId,
+        templateRevision: link ? origin!.revision : 1 });
+    }
+  }
+  // Read all standalone overrides together. Never replace a linked plan or
+  // discard a local section implicitly when joining an existing season.
+  if (overlaps.size) {
+    const previous = await tx.query<Revision>(`
+      SELECT ${projection} FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
+      WHERE p.id=ANY($1::uuid[]) AND p."groupId"=$2 AND p."clubId"=$3 AND p."templateId" IS NULL`,
+      [Array.from(overlaps.values()), scope.groupId, scope.clubId]);
+    const byId = new Map(previous.rows.map(p => [p.planId, p]));
+    for (const row of rows) {
+      const prior = byId.get(row.planId);
+      if (!prior) continue;
+      if (prior.athleteId !== row.athleteId || prior.effectiveFrom > row.effectiveFrom) throw conflict();
+      row.revision = prior.revision + 1;
+      row.goals = prior.goals;
+      if (prior.sections.commonGoals?.length) throw new Error("Objectifs communs incompatibles avec ce lien.");
+      row.sections = prior.sections;
+      delete row.sections.commonGoals;
+    }
+  }
+  if (link) {
+    c.participants.forEach((member, i) => customizeOnJoin(rows[i], member, data, c.structure));
+  }
+  const check = await sources(tx, scope, link ? [origin!, ...rows] : rows);
+  const impacts = rows.map(row => {
+    const resolved = resolve(row.sections, row.templateId ? data : undefined).data;
+    validate(resolved, row.goals, row.effectiveFrom);
+    const visible = effectiveSections(resolved, row.effectiveFrom);
+    check(visible, row, "write");
+    return { planId: row.planId, athleteId: row.athleteId, from: row.effectiveFrom, end: visible.structure.end,
+      revision: row.revision, custom: keys.filter(k => k in row.sections), counts: scopeSummary(visible) };
+  });
+  const planId = c.group ? templateId ?? c.planId : rows[0].planId;
+  const confirmation = hash([scope, c, impacts]);
+  return { rows, preview: { planId, athleteId, impacts, confirmation } };
+}
+
+export async function configureAnnualPlan(input: unknown, confirmation?: string) {
+  checkSize(input);
+  const c = configuration.parse(input);
+  if (!!c.origin !== (c.source !== "blank") || (!c.group && c.participants.length !== 1)
+    || (c.source === "link" && !c.participants.length)) throw new Error("Sélection incomplète.");
+  return run(c.groupId, confirmation !== undefined, async (tx, scope) => {
+    await members(tx, scope, c.participants.map(p => p.athleteId));
+    if (confirmation !== undefined) {
+      const anchor = c.source === "link" ? c.participants[0]?.planId : c.planId;
+      const receipt = await tx.query<{ requestHash: string }>(`
+        SELECT r."requestHash" FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id
+        WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND r."coachId"=$4 AND r."requestId"=$5`,
+        [anchor, scope.clubId, scope.groupId, scope.coachId, c.requestId]);
+      if (receipt.rows.length) {
+        if (receipt.rows[0].requestHash !== hash([c, confirmation])) throw conflict();
+        const destination = c.source === "link" && c.group ? c.origin!.planId : anchor;
+        return { planId: destination,
+          athleteId: c.group ? null : c.participants[0].athleteId, impacts: [], confirmation };
+      }
+    }
+    const { rows, preview } = await configure(tx, scope, c);
+    if (confirmation !== undefined) {
+      if (confirmation !== preview.confirmation) throw conflict();
+      await persist(tx, scope, rows, c.requestId, hash([c, confirmation]));
+    }
+    return preview;
   });
 }

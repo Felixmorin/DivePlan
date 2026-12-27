@@ -2,11 +2,12 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
-import { navigation, planHref, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
+import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
 
 // Civil dates are already local. Keep SSR and browser output identical across ICU versions.
 function range({ start, end }: { start: string; end: string }) {
@@ -119,6 +120,7 @@ export function AnnualPlan({ plan, options, structure, from }: {
     <div className="annual-shell">
       <header className="annual-header">
         <h1>Plan annuel</h1>
+        <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>
         <ContextFilters options={options} plan={plan} tab={tab} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">

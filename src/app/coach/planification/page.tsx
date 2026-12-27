@@ -19,7 +19,8 @@ export default async function PlanificationPage({ searchParams }: { searchParams
           <EmptyState title="Plan introuvable ou inaccessible" description="Vérifiez le contexte et la saison du lien."
             action={<Button asChild><Link href={route}>Revenir aux plans disponibles</Link></Button>} />
         ) : (
-          <EmptyState title="Aucun plan annuel disponible" description="Aucune saison accessible pour vos groupes et athlètes." />
+          <EmptyState title="Aucun plan annuel disponible" description="Aucune saison accessible pour vos groupes et athlètes."
+            action={<Button asChild><Link href={route + "/configuration"}>Créer un plan</Link></Button>} />
         )}
       </CoachShell>
     );

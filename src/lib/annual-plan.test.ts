@@ -361,6 +361,81 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await read(ref)).matches[0].state, "COMPLETED");
   });
 
+  await t.test("configuration, duplication, permissions, atomic enrolment and retries", async () => {
+    const setup = api.configureAnnualPlan;
+    const season = { ...model.structure, start: "2030-01-01", end: "2030-02-01", blocks: [] };
+    const one = { ...fresh(), source: "blank" as const, origin: null, group: false, structure: season,
+      participants: [{ athleteId: "a", planId: randomUUID(), effectiveFrom: season.start, custom: [] }] };
+    const publishConfig = async (input: unknown) => setup(input, (await setup(input)).confirmation);
+    assert.deepEqual(Array.from((await api.configurationRoster()).roster, r => r.athleteId), ["a", "b"]);
+    full = false;
+    await assert.rejects(setup(one), /FORBIDDEN/);
+    full = true;
+    await assert.rejects(setup({ ...one, participants: [{ ...one.participants[0], athleteId: "z" }] }), /inaccessible/);
+    await assert.rejects(setup({ ...one, groupId: "g2" }), /inaccessible/);
+    const personal = { groupId: "g", planId: one.planId };
+    const individual = await publishConfig(one);
+    assert.equal((await read({ groupId: "g", planId: individual.planId })).athleteId, "a");
+    await assert.rejects(setup({ ...one, ...fresh() }), /déjà/);
+    const template = { ...one, ...fresh(), group: true, participants: [] };
+    await publishConfig(template);
+    const origin = { planId: template.planId, revision: 1 };
+    const late = { athleteId: "b", effectiveFrom: "2030-01-14", planId: randomUUID(), custom: ["volumes"] };
+    const link = { ...template, ...fresh(), source: "link", origin,
+      participants: [{ ...one.participants[0], planId: one.planId }, late] };
+    const review = await setup(link);
+    assert.equal(review.impacts[0].revision, 2);
+    assert.equal(review.impacts[1].custom.join(), "volumes");
+    await assert.rejects(setup({ ...link, participants: [late] }, review.confirmation), /Conflit/);
+    assert.equal((await read(personal)).revision, 1);
+    const results = await Promise.all([setup(link, review.confirmation), setup(link, review.confirmation)]);
+    assert.equal(results[0].planId, results[1].planId);
+    assert.equal((await read({ groupId: "g", planId: template.planId })).revision, 1);
+    assert.equal((await read({ ...personal, revision: 1 })).templateId, null);
+    assert.equal((await read(personal)).modes.slots, "CUSTOM");
+    assert.equal((await read({ ...personal, planId: late.planId })).effectiveFrom, late.effectiveFrom);
+    const update = { groupId: "g", planId: template.planId, action: "publish", expected: 1, requestId: randomUUID(), add: [],
+      sections: { ...model, structure: season, slots: [], competitions: [], volumes: [{ week: "2030-01-14", volume: 90 }] } };
+    await save({ ...update, confirmation: await confirmed(update) });
+    assert.equal((await read({ ...personal, planId: late.planId })).data.volumes.length, 0);
+    await assert.rejects(setup({ ...link, ...fresh() }), /Conflit/);
+    const duplicate = { ...one, ...fresh(), participants: [{ ...one.participants[0], effectiveFrom: "2031-01-01" }],
+      source: "previous", origin: { planId: a.planId, revision: 5 },
+      structure: { ...model.structure, start: "2031-01-01", end: "2031-01-14", blocks: [] } };
+    const copied = await publishConfig(duplicate);
+    const plan = await read({ ...personal, planId: copied.planId });
+    assert.equal(plan.data.slots[0].date, "2031-01-02");
+    assert.equal(plan.data.slots[0].planningEventId, undefined);
+    assert.equal(plan.goals.length, 0);
+    assert.equal(plan.data.competitions.length, 0);
+    const another = { ...duplicate, ...fresh(), source: "athlete", participants: [{ ...late, custom: [],
+      planId: randomUUID(), effectiveFrom: duplicate.structure.start }] };
+    assert.equal((await publishConfig(another)).athleteId, "b");
+    await assert.rejects(setup({ ...another, origin: { planId: randomUUID(), revision: 1 } }), /inaccessible/);
+    const batch = { ...template, ...fresh(), structure: { ...season, start: "2033-01-01", end: "2033-03-01" },
+      participants: [{ ...late, custom: [], planId: randomUUID(), effectiveFrom: "2033-02-05" }] };
+    const phase = { id: "p1", name: "Essai", start: batch.structure.start, end: batch.structure.end };
+    await assert.rejects(setup({ ...batch, structure: { ...batch.structure, blocks: [
+      { ...phase, id: "b1", phases: [phase, { ...phase, id: "p2" }] }
+    ] } }), /chevauchement/);
+    const collision = { ...batch, ...fresh(), participants: [{ ...batch.participants[0], planId: one.planId }] };
+    await assert.rejects(publishConfig(collision), /Conflit/);
+    await assert.rejects(read({ groupId: "g", planId: collision.planId }), /inaccessible/);
+    const receipt = await publishConfig(batch);
+    const source = await api.configurationSource({ groupId: "g", planId: batch.planId });
+    const addOne = { ...batch, ...fresh(), source: "link", structure: source.structure,
+      origin: { planId: batch.planId, revision: source.revision },
+      participants: [{ ...one.participants[0], planId: randomUUID(), effectiveFrom: "2033-02-21" }] };
+    const added = await publishConfig(addOne);
+    assert.equal(added.planId, batch.planId);
+    assert.equal(added.impacts.length, 1);
+    assert.equal((await read({ ...personal, planId: added.impacts[0].planId })).weeks[0].start, "2033-02-21");
+    assert.equal((await read({ ...personal, planId: batch.participants[0].planId })).revision, 1);
+    await assert.rejects(setup({ ...addOne, ...fresh(), participants: [{ ...addOne.participants[0], planId: randomUUID() }] }), /déjà/);
+    await assert.rejects(api.configurationSource({ groupId: "g2", planId: batch.planId }), /inaccessible/);
+    assert.equal(receipt.impacts.length, 2);
+    assert.equal((await read({ ...personal, planId: batch.participants[0].planId })).templateId, batch.planId);
+  });
   await t.test("coach guard, membership, club, principal, event, session and evaluation IDs", async () => {
     const create = { ...fresh(), action: "create", athleteId: "a", sections: model, goals: [] };
     full = false;

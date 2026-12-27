@@ -173,3 +173,47 @@ export function validate(data: Sections, personal: Goals, effectiveFrom: string)
   unique(slots.map(s => s.planningEventId));
   if (slots.some(s => s.date < season.start || s.date > season.end)) throw new Error("Créneau hors saison.");
 }
+
+export const overrides = z.enum(["structure", "competitions", "volumes", "strength", "slots"]);
+export type Override = z.infer<typeof overrides>;
+export const configuration = z.strictObject({
+  ...base,
+  group: z.boolean(),
+  source: z.enum(["blank", "previous", "athlete", "link"]),
+  origin: z.strictObject({ planId: uuid, revision: version }).nullable(),
+  structure,
+  participants: z.array(z.strictObject({
+    athleteId: id, planId: uuid, effectiveFrom: day,
+    custom: z.array(overrides).max(5)
+  })).max(250)
+});
+export type Configuration = z.infer<typeof configuration>;
+
+// Rebase planned work on civil dates. Weekly targets follow the ordinal week,
+// including partial weeks. A shorter season must never silently drop work.
+export function duplicateSchedule(data: Sections, target: Sections["structure"]): Sections {
+  const original = data.structure;
+  const offset = (Date.parse(target.start) - Date.parse(original.start)) / 86400000;
+  const weeks = seasonWeeks(target);
+  const byStart = new Map(seasonWeeks(original).map(w => [w.start, weeks[w.number - 1]?.start]));
+  function week(date: string) {
+    const value = byStart.get(date);
+    if (!value) throw new Error("Saison trop courte pour les semaines copiées.");
+    return value;
+  }
+  return {
+    structure: target, commonGoals: [], competitions: [],
+    volumes: data.volumes.map(v => ({ ...v, week: week(v.week) })),
+    strength: data.strength.map(s => ({ ...s, week: week(s.week) })),
+    slots: data.slots.map(({ id, date, time, position, duration, content, volume }) =>
+      ({ id, date: plus(date, offset), time, position, duration, content, volume }))
+  };
+}
+
+export function moveBlocks(blocks: Sections["structure"]["blocks"], start: string, next: string) {
+  const days = (Date.parse(next) - Date.parse(start)) / 86400000;
+  function shift<T extends { start: string; end: string }>(p: T) {
+    return { ...p, start: plus(p.start, days), end: plus(p.end, days) };
+  }
+  return blocks.map(b => ({ ...shift(b), phases: b.phases.map(shift) }));
+}
