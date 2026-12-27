@@ -76,6 +76,7 @@ enum PlanningEventType {
 }
 
 model Club {
+  annualPlans AnnualPlan[]
   replayTemplates ReplayTemplate[]
   replayCampaigns ReplayCampaign[]
   id             String            @id @default(cuid())
@@ -241,6 +242,7 @@ model AppEvent {
 }
 
 model Athlete {
+  annualPlans AnnualPlan[]
   replays AthleteReplay[]
   id               String                     @id @default(cuid())
   userId           String                     @unique
@@ -314,6 +316,7 @@ model CompetitionDive {
 }
 
 model Coach {
+  annualRevisions AnnualPlanRevision[]
   replayTemplates ReplayTemplate[]
   replayCampaigns ReplayCampaign[]
   id                    String            @id @default(cuid())
@@ -428,6 +431,7 @@ model PlanningEventPushDelivery {
 }
 
 model TrainingGroup {
+  annualPlans AnnualPlan[]
   id             String          @id @default(cuid())
   name           String
   clubId         String
@@ -437,6 +441,49 @@ model TrainingGroup {
   athletes       Athlete[]
   weeks          TrainingWeek[]
   planningEvents PlanningEvent[]
+}
+
+// SQL 0036 also enforces the deferred head FK and append-only history.
+model AnnualPlan {
+  id          String  @id @db.Uuid
+  clubId      String
+  groupId     String
+  athleteId   String?
+  templateId  String? @db.Uuid
+  revision    Int
+  club        Club @relation(fields: [clubId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  group       TrainingGroup @relation(fields: [groupId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  athlete     Athlete? @relation(fields: [athleteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  template    AnnualPlan? @relation("AnnualTemplate", fields: [templateId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  followers   AnnualPlan[] @relation("AnnualTemplate")
+  revisions   AnnualPlanRevision[]
+
+  @@unique([templateId, athleteId])
+}
+
+model AnnualPlanRevision {
+  planId           String   @db.Uuid
+  revision         Int
+  coachId          String
+  createdAt        DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  requestId        String   @db.Uuid
+  requestHash      String
+  templateId       String?  @db.Uuid
+  templateRevision Int?
+  copiedFromId     String?  @db.Uuid
+  copiedFromRevision Int?
+  effectiveFrom    DateTime @db.Date
+  sections         Json
+  goals            Json
+  plan             AnnualPlan @relation(fields: [planId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  coach            Coach @relation(fields: [coachId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  template         AnnualPlanRevision? @relation("PinnedTemplate", fields: [templateId, templateRevision], references: [planId, revision], onDelete: NoAction, onUpdate: NoAction)
+  derived          AnnualPlanRevision[] @relation("PinnedTemplate")
+  copiedFrom       AnnualPlanRevision? @relation("CopiedPlan", fields: [copiedFromId, copiedFromRevision], references: [planId, revision], onDelete: NoAction, onUpdate: NoAction)
+  copies           AnnualPlanRevision[] @relation("CopiedPlan")
+
+  @@id([planId, revision])
+  @@unique([planId, requestId])
 }
 
 model PlanningEvent {

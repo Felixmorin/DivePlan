@@ -1,0 +1,163 @@
+import { z } from "zod";
+import { parseMontrealDateTimeInput, toMontrealDateTimeInputValue } from "../timezone";
+
+const id = z.string().trim().min(1).max(128).regex(/^[\w.-]+$/);
+const label = z.string().trim().min(1).max(200).regex(/^[^\0]+$/);
+const day = z.iso.date().refine(value => value >= "0100-01-01");
+const count = z.int().nonnegative();
+const period = { id, name: label, start: day, end: day };
+const block = z.strictObject({ ...period, phases: z.array(z.strictObject(period)).max(200) });
+const structure = z.strictObject({
+  name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+  blocks: z.array(block).max(500)
+});
+const goal = z.strictObject({
+  id, title: label, category: z.enum(["TECHNICAL", "PHYSICAL", "TACTICAL", "MENTAL"]),
+  baseline: z.number().nullable(), target: z.number(), unit: label, due: day,
+  status: z.enum(["PLANNED", "IN_PROGRESS", "ACHIEVED", "CANCELLED"]),
+  evidence: z.string().trim().min(1).max(2000).regex(/^[^\0]+$/).optional(),
+  blockId: id.optional(), week: day.optional(), evaluationId: id.optional()
+}).refine(g => g.status !== "ACHIEVED" || g.evidence || g.evaluationId, "Preuve requise.");
+const goals = z.array(goal).max(250);
+const slot = z.strictObject({
+  id, date: day, position: z.enum(["P1", "P2"]), time: z.iso.time({ precision: -1 }),
+  duration: z.int().positive().max(1440), content: label, volume: count.nullable(),
+  sessionId: id.optional(), planningEventId: id.optional()
+}).refine(s => !(s.sessionId && s.planningEventId), "Une seule source par créneau.")
+  .refine(s => {
+    const local = s.date + "T" + s.time;
+    return toMontrealDateTimeInputValue(parseMontrealDateTimeInput(local)) === local;
+  }, "Heure locale inexistante.");
+
+export const sections = z.strictObject({
+  structure,
+  competitions: z.array(id).max(500),
+  volumes: z.array(z.strictObject({ week: day, volume: count.nullable() })).max(1000),
+  strength: z.array(z.strictObject({ week: day, focus: label })).max(1000),
+  slots: z.array(slot).max(2000),
+  commonGoals: goals
+});
+export type Sections = z.infer<typeof sections>;
+export type Goals = z.infer<typeof goals>;
+export type Section = keyof Sections;
+export const keys = Object.keys(sections.shape) as Section[];
+
+function change<T extends z.ZodType>(schema: T) {
+  return z.discriminatedUnion("mode", [
+    z.strictObject({ mode: z.literal("INHERITED") }),
+    z.strictObject({ mode: z.literal("CUSTOM"), value: schema })
+  ]).optional();
+}
+const changes = z.strictObject({
+  structure: change(structure), competitions: change(sections.shape.competitions),
+  volumes: change(sections.shape.volumes), strength: change(sections.shape.strength),
+  slots: change(sections.shape.slots)
+});
+
+const uuid = z.uuid().toLowerCase();
+const version = z.int().positive().max(2147483646);
+export const context = z.strictObject({ planId: uuid, groupId: id });
+export const readInput = context.extend({ revision: version.optional() });
+const base = { ...context.shape, requestId: uuid };
+export const publication = z.strictObject({
+  ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,
+  add: z.array(z.strictObject({ athleteId: id, planId: uuid, effectiveFrom: day })).max(250)
+});
+export const command = z.discriminatedUnion("action", [
+  publication.extend({ confirmation: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.strictObject({ ...base, action: z.literal("create"), athleteId: id, sections, goals }),
+  z.strictObject({ ...base, action: z.literal("copy"), athleteId: id, source: readInput.extend({ revision: version }) }),
+  z.strictObject({ ...base, action: z.literal("edit"), expected: version, changes, goals: goals.optional() })
+    .refine(c => c.goals !== undefined || Object.values(c.changes).some(Boolean), "Modification vide."),
+  z.strictObject({ ...base, action: z.literal("detach"), expected: version })
+]);
+export type Command = z.infer<typeof command>;
+export type Publication = z.infer<typeof publication>;
+
+const localSections = sections.partial();
+export function resolve(local: Partial<Sections>, model?: Sections) {
+  // The template was parsed once on input. Only validate the sparse delta
+  // for each participant of a collective publication.
+  const data = model ? { ...model, ...localSections.parse(local) } : sections.parse(local);
+  const modes = Object.fromEntries(keys.map(key => [key, key in local ? "CUSTOM" : "INHERITED"]));
+  return { data, modes };
+}
+
+export function applyChanges(local: Partial<Sections>, patch: z.infer<typeof changes>, linked: boolean) {
+  const result = { ...local };
+  for (const key of Object.keys(patch) as (keyof typeof patch)[]) {
+    const op = patch[key];
+    if (!op) continue;
+    if (op.mode === "INHERITED") {
+      if (!linked) throw new Error("Aucun modèle lié.");
+      delete result[key];
+    } else {
+      Object.assign(result, { [key]: op.value });
+    }
+  }
+  return result;
+}
+
+// Calendar arithmetic on civil dates, independent of DST and process timezone.
+function plus(date: string, days: number) {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+export function seasonWeeks({ start, end, weekStartsOn }: Sections["structure"]) {
+  const days = (Date.parse(end) - Date.parse(start)) / 86400000;
+  if (days < 0 || days > 6998) throw new Error("Bornes de saison invalides.");
+  const weeks = [];
+  let cursor = start;
+  while (cursor <= end) {
+    const remaining = 6 - (new Date(cursor).getUTCDay() + 7 - weekStartsOn) % 7;
+    const last = (Date.parse(end) - Date.parse(cursor)) / 86400000 <= remaining ? end : plus(cursor, remaining);
+    weeks.push({ number: weeks.length + 1, start: cursor, end: last });
+    if (last === end) break;
+    cursor = plus(last, 1);
+  }
+  return weeks;
+}
+
+export function unique(values: (string | undefined)[]) {
+  const defined = values.filter(v => v !== undefined);
+  if (new Set(defined).size !== defined.length) throw new Error("Doublon dans le plan.");
+}
+
+type Range = { start: string; end: string };
+function checkPeriods(parent: Range, items: Range[]) {
+  let previous = "";
+  for (const item of [...items].sort((a, b) => a.start.localeCompare(b.start))) {
+    if (item.start < parent.start || item.end > parent.end || item.start > item.end || item.start <= previous)
+      throw new Error("Période hors limites ou chevauchement.");
+    previous = item.end;
+  }
+}
+
+export function validate(data: Sections, personal: Goals, effectiveFrom: string) {
+  const { structure: season, commonGoals, slots, volumes, strength } = data;
+  const weeks = new Map(seasonWeeks(season).map(w => [w.start, w]));
+  if (effectiveFrom < season.start || effectiveFrom > season.end) throw new Error("Rattachement hors saison.");
+  checkPeriods(season, season.blocks);
+  unique(season.blocks.flatMap(b => [b.id, ...b.phases.map(p => p.id)]));
+  for (const b of season.blocks) checkPeriods(b, b.phases);
+  unique(data.competitions);
+  unique(volumes.map(v => v.week));
+  unique(strength.map(v => v.week));
+  if ([...volumes, ...strength].some(item => !weeks.has(item.week))) throw new Error("Semaine inconnue.");
+  if (commonGoals.some(g => g.evaluationId)) throw new Error("Évaluation réservée à un athlète.");
+  if (personal.some(g => g.due < effectiveFrom)) throw new Error("Objectif antérieur au rattachement.");
+  const all = [...personal, ...commonGoals];
+  unique(all.map(g => g.id));
+  for (const g of all) {
+    const b = season.blocks.find(b => b.id === g.blockId);
+    const w = weeks.get(g.week ?? "");
+    if (g.due < season.start || g.due > season.end || (g.blockId && !b) || (g.week && !w)
+      || (b && w && (w.end < b.start || w.start > b.end))) throw new Error("Objectif hors contexte.");
+  }
+  unique(slots.map(s => s.id));
+  unique(slots.map(s => s.date + s.position));
+  unique(slots.map(s => s.sessionId));
+  unique(slots.map(s => s.planningEventId));
+  if (slots.some(s => s.date < season.start || s.date > season.end)) throw new Error("Créneau hors saison.");
+}
