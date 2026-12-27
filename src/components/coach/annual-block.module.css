@@ -1,0 +1,78 @@
+.block {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.block p { color: var(--color-ink-muted); line-height: 1.55; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .65rem;
+}
+.stats > div {
+  padding: .8rem;
+  background: var(--color-coach-bg);
+  font-size: .8rem;
+  font-weight: 700;
+  border-radius: .75rem;
+}
+.stats strong { display: block; font-size: 1.55rem; }
+.scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border-radius: .8rem;
+  border: 1px solid var(--color-border);
+  scroll-padding-inline-start: 10rem;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: .8rem;
+  text-align: center;
+}
+.scroll :is(th, td) {
+  min-width: 8.5rem;
+  max-width: 16rem;
+  padding: .66rem .55rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.scroll tr > th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 10rem;
+  min-width: 10rem;
+  text-align: left;
+  background: white;
+  border-right: 2px solid var(--color-border);
+}
+.scroll thead th, .scroll thead tr > th:first-child {
+  background: var(--color-navy);
+  color: white;
+}
+.scroll thead a { display: block; font-weight: 900; }
+.scroll a:hover { text-decoration: underline; }
+.scroll thead a:focus-visible { outline-color: white; }
+.scroll small { display: block; font-size: .75rem; font-weight: 500; }
+.scroll [aria-current] { box-shadow: 0 3px var(--color-action); }
+.scroll .band > :is(td, th:first-child) {
+  background: var(--color-coach-bg);
+  font-weight: 800;
+}
+.scroll tbody tr:hover > td { background: #e2f3f7; }
+.block a { font-weight: 750; text-decoration: underline; text-underline-offset: .2em; }
+.block details { border-top: 1px solid var(--color-border); }
+.block summary { cursor: pointer; font-weight: 800; padding: .85rem 0; }
+.block details p { margin-bottom: .55rem; }
+@media (max-width: 640px) {
+  .scroll tr > th:first-child { width: 7rem; min-width: 7rem; }
+  .scroll { scroll-padding-inline-start: 7rem; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

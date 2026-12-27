@@ -5,7 +5,7 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualConstraints } from "@/components/coach/annual-constraints";
-import { readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
+import { readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -37,10 +37,13 @@ export default async function PlanificationPage({ searchParams }: { searchParams
         today={toMontrealDateInputValue()} back={planHref(plan, "season", Number(params.week) || 1, block?.id)} />
     </CoachShell>;
   }
-  const view = params.tab === "season" ? await readAnnualSeason(plan) : { ...await readAnnualStructure(plan), season: undefined };
+  const testing = params.tab === "week" && params.tests === "1";
+  const view = params.tab === "block" || testing ? { ...await readAnnualBlock(plan, params), season: undefined }
+    : params.tab === "season" ? { ...await readAnnualSeason(plan), metrics: undefined }
+    : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);
-  const href = planHref(plan, tab, week.number, block?.id);
+  const href = planHref(plan, tab, week.number, block?.id) + (testing && block ? "&tests=1" : "");
   const canonical = new URLSearchParams(href.split("?")[1]);
   if (Object.keys(params).length !== canonical.size ||
       Array.from(canonical).some(([key, value]) => params[key] !== value)) {
@@ -48,7 +51,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   }
   return (
     <CoachShell active="Planification">
-      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} />
+      <AnnualPlan options={options} plan={plan} structure={structure} from={from} season={view.season} metrics={view.metrics} />
     </CoachShell>
   );
 }

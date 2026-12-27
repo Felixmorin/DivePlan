@@ -63,6 +63,7 @@ export function SeasonActions(props: Props) {
 function Jump({ href, children, ...rest }: React.ComponentPropsWithoutRef<"a"> & { href: string }) {
   return <a {...rest} href={href} onClick={event => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (new URL(event.currentTarget.href).searchParams.get("tab") === "block") return;
     event.preventDefault();
     window.history.pushState(null, "", href);
     document.querySelector<HTMLElement>(".annual-switch a[aria-current=page]")?.focus();

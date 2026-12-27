@@ -6,6 +6,7 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
 import { SeasonView, SeasonActions } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
 import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
@@ -78,11 +79,12 @@ function PlanLink({ href, children, ...props }: React.ComponentPropsWithoutRef<"
 function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
   const { weeks, week, tab, block } = state;
   const weekHref = (number: number) => planHref(plan, tab, number, state.blockFor(number)?.id);
+  const router = useRouter();
   const adjacent = (offset: number, label: string, icon: React.ReactNode) => {
     const target = weeks.find(w => w.number === week.number + offset);
     return target ? (
       <Button asChild variant="outline" size="icon">
-        <PlanLink aria-label={label} href={weekHref(target.number)}>{icon}</PlanLink>
+        <Link aria-label={label} href={weekHref(target.number)}>{icon}</Link>
       </Button>
     ) : <Button variant="outline" size="icon" disabled aria-label={label}>{icon}</Button>;
   };
@@ -97,7 +99,7 @@ function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
         {adjacent(1, "Semaine suivante", <ChevronRight />)}
       </div>
       <Selector label="Aller à la semaine" value={String(week.number)}
-        onChange={value => window.history.pushState(null, "", weekHref(Number(value)))}>
+        onChange={value => router.push(weekHref(Number(value)), { scroll: false })}>
         {weeks.map(w => <option key={w.start} value={w.number}>{w.number} · {range(w)}</option>)}
       </Selector>
       {tab !== "week" && (
@@ -111,10 +113,11 @@ function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
   );
 }
 
-export function AnnualPlan({ plan, options, structure, from, season }: {
-  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season;
+export function AnnualPlan({ plan, options, structure, from, season, metrics }: {
+  plan: PlanOption; options: PlanOption[]; structure: ShellStructure; from: string; season?: Season; metrics?: Metrics;
 }) {
   const params = useSearchParams();
+  const router = useRouter();
   const state = navigation(structure, from, Object.fromEntries(params));
   const { tab, week, block, weeks, blocks } = state;
   return (
@@ -126,8 +129,8 @@ export function AnnualPlan({ plan, options, structure, from, season }: {
         <ContextFilters options={options} plan={plan} tab={tab} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
-        {Object.entries(tabs).map(([id, title]) => id === "season" && !season ? (
-          <Link key={id} href={planHref(plan, "season", week.number, block?.id)}>{title}</Link>
+        {Object.entries(tabs).map(([id, title]) => id === "season" && !season || id === "block" ? (
+          <Link key={id} href={planHref(plan, id, week.number, block?.id)} aria-current={id === tab ? "page" : undefined}>{title}</Link>
         ) : (
           <PlanLink key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
             aria-current={id === tab ? "page" : undefined}>{title}</PlanLink>
@@ -136,7 +139,7 @@ export function AnnualPlan({ plan, options, structure, from, season }: {
       {tab === "season" && season ? (
         <SeasonView plan={plan} state={state} season={season} options={options} />
       ) : (
-      <div className="annual-main">
+      <div className={tab === "block" && block ? "min-w-0" : "annual-main"}>
         <Card className="annual-chart-card space-y-5 p-4 sm:p-6">
           <div aria-live="polite" className="flex items-start gap-3">
             <CalendarDays aria-hidden className="mt-1 size-6 shrink-0" />
@@ -152,17 +155,19 @@ export function AnnualPlan({ plan, options, structure, from, season }: {
               <Selector label="Bloc" value={block?.id ?? ""} onChange={id => {
                 const target = blocks.find(b => b.id === id);
                 const first = weeks.find(w => target && w.end >= target.start);
-                if (first) window.history.pushState(null, "", planHref(plan, tab, first.number, id));
+                if (first) router.push(planHref(plan, tab, first.number, id), { scroll: false });
               }}>
                 {!block && <option value="" disabled>Hors bloc</option>}
                 {blocks.map(b => <option key={b.id} value={b.id}>{b.name} · {range(b)}</option>)}
               </Selector>
             ) : <EmptyState title="Aucun bloc défini" />
           )}
-          {tab === "block" && block && <p className="font-bold">{block.name}</p>}
+          {tab === "block" && block && metrics?.id === block.id && <AnnualBlock plan={plan} data={metrics} week={week.number} />}
+          {tab === "week" && params.get("tests") === "1" && metrics?.id === block?.id && metrics &&
+            <TestWeek plan={plan} data={metrics} week={week.number} />}
           {tab === "week" && <p className="font-bold">Semaine {week.number} · {range(week)}</p>}
         </Card>
-        <WeekPanel plan={plan} state={state} />
+        {(tab !== "block" || !block) && <WeekPanel plan={plan} state={state} />}
       </div>
       )}
     </div>

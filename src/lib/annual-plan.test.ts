@@ -3,6 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
 import { breakdown } from "./annual-plan/season";
@@ -94,7 +95,9 @@ test("annual plans on a populated disposable database", async t => {
   const db = new PGlite();
   t.after(() => db.close());
   // Only the relevant historical DDL, on a brand new in-memory database.
-  for (const dir of ["20260825120000_init", "20260902210000_planning_events",
+  for (const dir of ["20260825120000_init", "20260826190000_session_log_scope", "20260902120000_session_completion_feedback",
+    "20260923130000_athlete_dive_family_override", "20261002120000_actual_dive_corrections",
+    "20261005130000_actual_dive_name_corrections", "20260902210000_planning_events",
     "20260911170000_link_sessions_to_planning_events", "20260923150000_athlete_session_absences",
     "20260928120000_competition_dive_confidence", "20261013160000_cancel_training_sessions",
     "20261021130000_remove_training_session_focus"]) {
@@ -102,6 +105,8 @@ test("annual plans on a populated disposable database", async t => {
   }
   await db.exec(sql("db/migrations/0006_admin_coach_access.sql"));
   await db.exec(sql("db/migrations/0030_competition_simulations.sql"));
+  await db.exec(sql("db/migrations/0031_competition_simulation_repetitions.sql"));
+  await db.exec(sql("db/migrations/0032_manual_dive_repetitions.sql"));
   await db.exec(fixture);
   const existing = async () => (await db.query(`SELECT s.*,c.status AS completion,e.title AS event
     FROM "TrainingSession" s JOIN "AthleteSessionCompletion" c ON c."sessionId"=s.id
@@ -114,9 +119,15 @@ test("annual plans on a populated disposable database", async t => {
 
   let principal = { clubId: "club", coach: { id: "c" }, user: { id: "uc", email: "uc@example.test" } };
   let full = true;
+  let queries = 0;
   const modules: Record<string, unknown> = {
     "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./sources": sources,
-    "@/lib/db": { withTransaction: db.transaction.bind(db) },
+    "@/lib/db": { withTransaction: (work: (tx: unknown) => Promise<unknown>) => db.transaction(tx => work({
+      query: (statement: string, args: unknown[]) => {
+        queries++;
+        return tx.query(statement, args);
+      }
+    })) },
     "@/lib/current-user": { requireAthlete: async () => ({
       clubId: "club", user: { id: "ua" }, athlete: { id: "a" }
     }), requireFullAccessCoach: async () => {
@@ -130,6 +141,8 @@ test("annual plans on a populated disposable database", async t => {
   }).outputText, { exports: results, require: (name: string) => modules[name] });
   modules["../competition-results"] = results;
   modules["./constraints"] = await import("./annual-plan/constraints");
+  modules["./block"] = await import("./annual-plan/block");
+  modules["./navigation"] = await import("./annual-plan/navigation");
   modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
@@ -157,6 +170,17 @@ test("annual plans on a populated disposable database", async t => {
     const athlete = options.find(p => p.athleteId === "a")!;
     const team = options.find(p => !p.athleteId)!;
     const late = (await api.readAnnualSeason(linked)).season;
+    const block = async (owner: typeof athlete) => (await api.readAnnualBlock(owner, { block: "block" })).metrics!;
+    await assert.rejects(block({ ...athlete, athleteId: "b" }));
+    await assert.rejects(block({ ...athlete, groupId: "g2" }));
+    const empty = await block(athlete);
+    assert.equal(empty.total.dives, null);
+    assert.equal(empty.total.variance, null);
+    assert.equal(empty.total.sessions, 1);
+    assert.equal(empty.total.pool, 1);
+    assert.equal(empty.total.wellness, null);
+    assert.equal(empty.columns[1].reference, 50);
+    assert.equal((await block(linked)).total.sessions, null);
     assert.equal(late.planned.start, "2027-01-04");
     assert.equal(late.planned.days, 0);
     assert.equal(late.planned.competitions, 1);
@@ -178,14 +202,173 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(individual.results[0].score, 14);
     assert.equal(individual.results[0].difficulty, 2);
     assert.equal((await api.readAnnualSeason(team)).season.results.length, 0);
+    await db.exec(`
+      INSERT INTO "SessionBlock"(id,"sessionId",type,title,duration,position)
+        VALUES ('dry','s','DRYLAND','Test de force',12,3);
+      INSERT INTO "SessionBlockAssignment"(id,"sessionBlockId","athleteId") VALUES
+        ('3','dry','a'),('4','one','b'),('5','one','z');
+      INSERT INTO "PoolTraining"("blockId") VALUES ('one');
+      INSERT INTO "PoolSection"(id,"poolTrainingId",height) VALUES ('water','one','ONE_METER');
+      INSERT INTO "PoolDive"(id,"poolSectionId","diveCode","diveName",position,repetitions,"order")
+        VALUES ('d1','water','101A','D1','A',5,1),('d2','water','201A','D2','A',5,2);
+      INSERT INTO "AthleteDiveLog"(id,"athleteId","sessionId","poolDiveId","repetitionsCompleted",rating)
+        VALUES ('l1','a','s','d1',0,'Bien'),('l2','b','s','d1',7,'Bien'),('l3','z','s','d1',900,'Bien');
+      UPDATE "AthleteSessionCompletion" SET rating=' Très bien ' WHERE "sessionId"='s';
+      INSERT INTO "AthleteSessionCompletion" ("athleteId","sessionId",status,rating)
+        VALUES ('b','s','COMPLETED','Difficile'), ('z','s','COMPLETED','Moyen');
+    `);
+    const partial = await block(athlete);
+    assert.equal(partial.total.dives, 0);
+    assert.equal(partial.total.partial, true);
+    assert.equal(partial.total.variance, null);
+    assert.equal((await block(team)).total.average, null);
+    assert.equal(partial.total.average, null);
+    assert.equal(partial.total.wellness, 5);
+    assert.equal(partial.total.dryland, 1);
+    assert.equal(partial.columns[0].tests[0].sessionId, "s");
+    assert.equal(partial.results[0].difficulty, 2);
+    const view = {} as typeof import("../components/coach/annual-block");
+    const renderModules: Record<string, unknown> = {
+      "react/jsx-runtime": await import("react/jsx-runtime"),
+      "@/components/ui/app-link": { __esModule: true, default: "a" },
+      "@/lib/annual-plan/navigation": modules["./navigation"],
+      "./annual-block.module.css": { __esModule: true, default: { scroll: "scroll" } }
+    };
+    runInNewContext(ts.transpileModule(sql("src/components/coach/annual-block.tsx"), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText, { exports: view, require: (name: string) => renderModules[name] });
+    const props = { plan: athlete, week: 1, data: partial };
+    const matrix = renderToStaticMarkup(view.AnnualBlock(props));
+    assert.match(matrix, /scope="row"/);
+    assert.match(matrix, /tab=week&amp;block=block&amp;week=1&amp;tests=1/);
+    assert.match(matrix, /tab=week&amp;block=block&amp;week=2/);
+    assert.match(matrix, /Volume incomplet/);
+    assert.match(matrix, /S&amp;C/);
+    const testPage = renderToStaticMarkup(view.TestWeek(props));
+    assert.ok(testPage.includes("/coach/sessions/s"));
+    assert.ok(testPage.includes("athlete=a&amp;season=" + athlete.planId + "&amp;tab=block&amp;block=block&amp;week=1"));
+    await db.exec(`
+      INSERT INTO "AthleteDiveLog"(id,"athleteId","sessionId","poolDiveId","repetitionsCompleted",rating)
+        VALUES ('l4','a','s','d2',9,'Bien'),('l5','b','s','d2',0,'Bien');
+      INSERT INTO "CompetitionSimulationRepetition"("simulationId","turnIndex","athleteId","diveCode","diveName",height)
+        VALUES ('sim',0,'a','101A','D1','ONE_METER');
+    `);
+    const actual = await block(athlete);
+    assert.equal(actual.total.dives, 10);
+    assert.equal(actual.total.variance, 10);
+    assert.equal(actual.total.average, 10);
+    assert.equal(actual.total.days, 1);
+    assert.equal(actual.total.sessions, 1);
+    assert.equal(actual.total.responses, 1);
+    await db.query(`INSERT INTO "AthleteSessionAbsence" ("athleteId","sessionId") VALUES ('a','s')`);
+    try {
+      const absent = await block(athlete);
+      assert.equal(absent.total.absences, 1);
+      assert.equal(absent.total.sessions, 0);
+      assert.equal(absent.total.dives, null);
+      assert.equal(absent.total.wellness, null);
+      assert.equal(absent.results.length, 0);
+      assert.equal((await block(team)).total.dives, 7);
+    } finally {
+      await db.query(`DELETE FROM "AthleteSessionAbsence" WHERE "athleteId"='a' AND "sessionId"='s'`);
+    }
+    const collective = await block(team);
+    assert.equal(collective.total.dives, 17);
+    assert.equal(collective.total.average, 8.5);
+    assert.equal(collective.total.wellness, 3.5);
+    assert.equal(collective.total.pool, 1);
+    assert.ok(renderToStaticMarkup(view.AnnualBlock({ ...props, data: collective, plan: team }))
+      .includes("group=g&amp;season=" + team.planId + "&amp;tab=week&amp;block=block&amp;week=1"));
+    assert.equal(collective.total.participants, 2);
+    assert.equal(collective.results.length, 0);
+    assert.equal(collective.total.dives, collective.columns.reduce((n, c) => n + (c.dives ?? 0), 0));
+    assert.doesNotMatch(JSON.stringify(collective), /athleteId|instruction|judgeCoachId|approved/);
+    queries = 0;
+    assert.deepEqual((await block(athlete)).total, actual.total);
+    assert.ok(queries > 0 && queries <= 13, String(queries));
+    assert.ok(Buffer.byteLength(JSON.stringify(actual)) < 6000);
     await db.query(`UPDATE "Athlete" SET active=false WHERE id='b'`);
     try {
       assert.equal((await api.listAnnualPlans()).length, 2);
       await assert.rejects(api.readAnnualStructure(linked));
       await assert.rejects(api.readAnnualSeason(linked));
+      await assert.rejects(block(linked));
+      assert.equal((await block(team)).total.dives, 10);
     } finally {
-      await db.query(`UPDATE "Athlete" SET active=true WHERE id='b'`);
+      await db.exec(`
+        UPDATE "Athlete" SET active=true WHERE id='b';
+        DELETE FROM "SessionBlockAssignment" WHERE id IN ('3','4','5');
+        DELETE FROM "AthleteSessionCompletion" WHERE "athleteId" IN ('b','z') AND "sessionId"='s';
+        UPDATE "AthleteSessionCompletion" SET rating=NULL WHERE "sessionId"='s';
+        DELETE FROM "AthleteDiveLog" WHERE "sessionId"='s';
+        DELETE FROM "CompetitionSimulationRepetition" WHERE "simulationId"='sim';
+        DELETE FROM "PoolDive" WHERE "poolSectionId"='water';
+        DELETE FROM "PoolSection" WHERE id='water';
+        DELETE FROM "PoolTraining" WHERE "blockId"='one';
+        DELETE FROM "SessionBlock" WHERE id='dry';
+      `);
     }
+  });
+
+  await t.test("block aggregates stay bounded across a shared week and 60 linked sessions", async () => {
+    const start = "2037-01-01";
+    const end = "2037-08-05";
+    const structure = { ...model.structure, start, end, blocks: [
+      { id: "long", name: "Charge", start, end: "2037-08-04", phases: [] },
+      { id: "last", name: "Repos", start: end, end, phases: [] }
+    ] };
+    const slots = Array.from({ length: 60 }, (_, i) => ({
+      ...model.slots[0], date: new Date(Date.parse(start) + i * 3 * 86400000).toISOString().slice(0, 10),
+      id: "slot" + i, sessionId: "practice" + i, planningEventId: undefined, volume: 10
+    }));
+    await db.exec(`
+      INSERT INTO "TrainingSession"(id,date,title,duration,"weekId","coachId",status)
+        SELECT 'practice'||n, timestamp '2037-01-01 16:00' + interval '3 days'*n,'Force',60,'w','c','COMPLETED'
+        FROM generate_series(0,59) n;
+      INSERT INTO "SessionBlock"(id,"sessionId",type,title,duration,position)
+        SELECT 'strength'||n,'practice'||n,'DRYLAND','Force',30,1 FROM generate_series(0,59) n;
+      INSERT INTO "SessionBlockAssignment"(id,"sessionBlockId","athleteId")
+        SELECT 'assigned'||n,'strength'||n,'a' FROM generate_series(0,59) n;
+      INSERT INTO "AthleteSessionCompletion"("athleteId","sessionId",status,rating)
+        SELECT 'a','practice'||n,'COMPLETED',CASE WHEN n<59 THEN 'Bien' ELSE 'inconnu' END FROM generate_series(0,59) n;
+    `);
+    const owner = { ...fresh(), athleteId: "a" };
+    const sections = { ...model, structure, slots, competitions: [], volumes: [], strength: [{ week: start, focus: "GC" }] };
+    await save({ ...owner, action: "create", sections, goals: [] });
+    const option = { ...owner, label: "A", ...structure };
+    queries = 0;
+    const page = (await api.readAnnualBlock(option, { block: "long" })).metrics!;
+    const count = queries;
+    assert.ok(count > 0 && count <= 13);
+    assert.equal(page.total.sessions, 60);
+    assert.equal(page.total.dryland, 60);
+    assert.equal(page.total.dives, null);
+    assert.equal(page.total.wellness, 4);
+    assert.equal(page.total.responses, 59);
+    assert.equal(page.columns.length, 26);
+    assert.equal(page.columns[0].focus, "GC");
+    assert.equal(page.columns[0].end, "2037-01-04");
+    assert.equal(page.total.average, null);
+    assert.equal(page.total.variance, null);
+    assert.ok(page.next);
+    queries = 0;
+    const next = (await api.readAnnualBlock(option, { week: String(page.next), block: "long" })).metrics!;
+    assert.equal(queries, count);
+    assert.deepEqual(next.total, page.total);
+    const all = [...page.columns, ...next.columns];
+    assert.equal(all.length, page.weeks);
+    assert.equal(all.reduce((n, c) => n + (c.sessions ?? 0), 0), page.total.sessions);
+    assert.equal(all.reduce((n, c) => n + c.responses, 0), page.total.responses);
+    assert.equal(all.reduce((n, c) => n + (c.adjusted.volume ?? 0), 0), page.total.adjusted.volume);
+    const shared = all.at(-1)!;
+    const last = (await api.readAnnualBlock(option, { week: String(shared.number), block: "last" })).metrics!;
+    assert.equal(last.columns.length, 1);
+    assert.equal(shared.end, "2037-08-04");
+    assert.equal(last.start, end);
+    assert.equal(last.total.sessions, null);
+    const bytes = Buffer.byteLength(JSON.stringify(page));
+    assert.ok(bytes < 32000, String(bytes));
+    t.diagnostic(`60 sessions · ${count} queries · ${bytes} bytes for ${page.columns.length} columns`);
   });
 
   await t.test("unprivileged SQL reads are isolated and a head needs its revision at commit", async () => {
@@ -244,8 +427,19 @@ test("annual plans on a populated disposable database", async t => {
     const stronger = await apply({ ...rest, sequence: 1, rule: { ...rule, reduction: 50 } });
     assert.equal(stronger.weeks[0].overlaps, 1);
     assert.equal(stronger.weeks[0].after.volume, 20);
+    const metrics = async () => (await api.readAnnualBlock({ ...owner, label: "A", ...model.structure }, {})).metrics!;
+    const reduced = await metrics();
+    assert.equal(reduced.total.initial.volume, 40);
+    assert.equal(reduced.total.adjusted.volume, 20);
+    assert.equal(reduced.total.changes, 1);
+    assert.equal(reduced.total.sessions, null);
+    assert.equal(reduced.sequence, 2);
+    assert.doesNotMatch(JSON.stringify(reduced), /Épaule|Adapter|approved|instruction/);
     const pause = await apply({ ...rest, requestId: randomUUID(), sequence: 2 });
     assert.equal(pause.weeks.at(-1)?.before.volume, null);
+    const resting = await metrics();
+    assert.equal(resting.total.adjusted.volume, 0);
+    assert.equal(resting.total.status, "Repos");
     assert.equal(pause.weeks.at(-1)?.after.sessions, 0);
     assert.equal((await api.readAnnualSeason({ ...owner, label: "A", templateId: null, ...model.structure })).season.planned.days, 0);
     assert.equal((await read({ planId, groupId })).data.slots[0].volume, 40);
@@ -257,6 +451,7 @@ test("annual plans on a populated disposable database", async t => {
     await apply(remove);
     const result = await api.readConstraintWeeks(owner);
     assert.equal(result.weeks[0].adjusted.volume, 30);
+    assert.equal((await metrics()).columns[0].adjusted.volume, result.weeks[0].adjusted.volume);
     assert.equal(result.weeks[0].initial.volume, 40);
     assert.equal(result.weeks.at(-1)?.adjusted.volume, null);
     assert.equal((await inspect()).history.length, 4);
@@ -517,6 +712,10 @@ test("annual plans on a populated disposable database", async t => {
       UPDATE "TrainingSession" SET "weekId"='wx' WHERE id='s'`);
     await denied();
     assert.equal((await read(a)).matches[0].state, "UNAVAILABLE");
+    const unavailable = (await api.readAnnualBlock({ ...model.structure, ...a, athleteId: "a", label: "A" }, {})).metrics!;
+    assert.equal(unavailable.total.missing, 1);
+    assert.equal(unavailable.total.dives, null);
+    assert.equal(unavailable.total.variance, null);
     const partial = await api.readAnnualSeason({ ...a, athleteId: "a", label: "A", name: model.structure.name,
       start: model.structure.start, end: model.structure.end });
     assert.equal(partial.season.missing, 1);
@@ -608,6 +807,7 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(save(create), /FORBIDDEN/);
     await assert.rejects(read(a), /FORBIDDEN/);
     await assert.rejects(api.listAnnualPlans(), /FORBIDDEN/);
+    await assert.rejects(api.readAnnualBlock({ ...model.structure, ...a, athleteId: "a", label: "A" }, {}), /FORBIDDEN/);
     full = true;
     const coach = principal;
     principal = { ...coach, user: { id: "ua", email: "ua@example.test" } };

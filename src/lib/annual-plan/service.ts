@@ -2,10 +2,11 @@ import "server-only";
 import { overlap, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
 import type { CompetitionTurn } from "../competition-simulation";
-import type { PlanOption } from "./navigation";
+import { blockFacts, blockMetrics } from "./block";
+import { navigation, type Params, type PlanOption } from "./navigation";
 import { createHash } from "node:crypto";
 import {
-  activeRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
+  activeRules, staleRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
   type Event, type Impact
 } from "./constraints";
 import { requireAthlete, requireFullAccessCoach } from "@/lib/current-user";
@@ -232,6 +233,31 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
   });
 }
 
+// Keep the same authenticated snapshot and approved slot keys as readConstraintWeeks.
+export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption, params: Params) {
+  return run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    if (row.athleteId !== athleteId) throw denied();
+    const { check, plan } = await snapshot(tx, scope, row);
+    const { data, effectiveFrom: from, revision, checkedAt } = plan;
+    const { blocks, block, week } = navigation(data.structure, from, params);
+    const structure = { ...data.structure, blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
+    const selected = data.structure.blocks.find(b => b.id === block?.id);
+    if (!selected) return { structure, from, metrics: undefined };
+
+    const original = revision === 1 ? plan : (await snapshot(tx, scope, await load(tx, scope, planId, 1))).plan;
+    const events = athleteId ? await history(tx, planId) : [];
+    const ids = new Set(plan.matches.flatMap(m =>
+      m.sessionId && m.date && m.date >= from && inside(m.date, selected) && m.state !== "CANCELLED" ? [m.sessionId] : []));
+    const facts = await blockFacts(tx, scope, athleteId, [...ids]);
+    const stale = staleRules(plan, events).length;
+    const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
+    const results = await simulationResults(tx, completed, athleteId);
+    const summary = blockMetrics(selected, plan, original, events, facts,
+      check.competitions(data.competitions), [...plan.goals, ...data.commonGoals], !!athleteId, week.number);
+    return { structure, from, metrics: { ...summary, stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
+  });
+}
 
 type Individual = { planId: string; groupId: string; athleteId: string };
 
@@ -266,21 +292,14 @@ async function constraintData(input: unknown, recent: boolean) {
     const { plan, events } = await personal(tx, scope, c, recent);
     const first = plan.revision === 1 ? plan : (await snapshot(tx, scope, await load(tx, scope, c.planId, 1))).plan;
     const weeks = aggregateWeeks(plan, first, events);
-    const slots = applicable(plan);
-    const keys = new Set(slots.map(slotKey));
     const rules = activeRules(events);
-    const latest = new Map(events.map(e => [e.decision.id, e.decision]));
     return {
       revision: plan.revision, sequence: events.at(-1)?.sequence ?? 0,
       start: plan.effectiveFrom, end: plan.data.structure.end, checkedAt: plan.checkedAt,
       blocks: plan.data.structure.blocks.filter(b => b.end >= plan.effectiveFrom)
         .map(({ id, start, end, name }) => ({ id, start: start < plan.effectiveFrom ? plan.effectiveFrom : start, end, name })),
       weeks, rules,
-      stale: rules.filter(r => {
-        const approved = latest.get(r.id)!.approved;
-        return approved.some(key => !keys.has(key)) ||
-          slots.filter(s => inside(s.date, r)).length !== approved.length;
-      }).map(r => r.id),
+      stale: staleRules(plan, events),
       absences: plan.matches.flatMap((m, i) => m.state === "ABSENT" ? [m.date ?? plan.data.slots[i].date] : []),
       history: events.slice(-50).reverse().map(({ decision, createdAt, ...event }) => ({
         ...event, id: decision.id, rule: decision.rule, date: createdAt.toISOString()

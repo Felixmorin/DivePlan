@@ -76,12 +76,26 @@ export function adjusted(slots: Slot[], reductions: Map<string, number>) {
   });
 }
 
-function load(slots: Slot[], week: Week) {
-  const rows = slots.filter(s => inside(s.date, week));
+export function staleRules(plan: Schedule, events: Event[]) {
+  const slots = applicable(plan);
+  const keys = new Set(slots.map(slotKey));
+  const latest = new Map(events.map(e => [e.decision.id, e.decision]));
+  return activeRules(events).filter(r => {
+    const approved = latest.get(r.id)!.approved;
+    return approved.some(key => !keys.has(key)) ||
+      slots.filter(s => inside(s.date, r)).length !== approved.length;
+  }).map(r => r.id);
+}
+
+export function scheduledLoad(rows: Slot[]) {
   return {
     sessions: rows.length,
     volume: rows.every(s => s.volume !== null) ? rows.reduce((sum, s) => sum + (s.volume ?? 0), 0) : null
   };
+}
+
+function load(slots: Slot[], week: Week) {
+  return scheduledLoad(slots.filter(s => inside(s.date, week)));
 }
 
 export function aggregateWeeks(plan: Schedule, original: Schedule, events: Event[]) {
