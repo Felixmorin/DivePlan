@@ -1149,7 +1149,16 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(api.changeAnnualSeason({ ...change, groupId:"g2" }), /inaccessible/);
     await assert.rejects(api.changeAnnualSeason({ ...change, goals:[{ ...goal, competitionId:"foreign-meet" }] }));
     assert.equal((await read(child)).revision,1);
-    const custom = { ...model.structure, name:"Adaptation" };
+    const custom = { ...model.structure, name:"Adaptation", blocks:model.structure.blocks.map(b => ({
+      ...b, end:"2027-01-09", type:"Préparation spécifique", objective:"Conserver la précision"
+    })) };
+    try {
+      full = false;
+      await assert.rejects(api.changeAnnualSeason({ ...change,structure:custom }));
+    } finally { full = true; }
+    const collision = { ...custom,blocks:[...custom.blocks,{ ...custom.blocks[0],id:"overlap" }] };
+    await assert.rejects(api.changeAnnualSeason({ ...change,requestId:randomUUID(),structure:collision }));
+    assert.equal((await read(child)).revision,1);
     const own = await api.changeAnnualSeason({ ...change, structure:custom });
     assert.equal(own.saved?.revision,2);
     const collective = { ...owner, requestId:randomUUID(), expected:1,
@@ -1160,6 +1169,9 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(api.changeAnnualSeason({ ...collective, goals:[] },preview.confirmation), /Conflit/);
     assert.equal((await api.changeAnnualSeason(collective,preview.confirmation)).saved?.revision,2);
     const linked = await read(child);
+    assert.deepEqual(linked.data.structure.blocks,custom.blocks);
+    assert.deepEqual((await read(owner)).data.structure.blocks,model.structure.blocks);
+    assert.deepEqual(linked.data.competitions,model.competitions);
     assert.equal(linked.data.structure.name,"Adaptation");
     assert.equal(linked.goals[0].kind,"PROCESS");
     assert.equal(linked.data.commonGoals[0].kind,"OUTCOME");

@@ -112,7 +112,7 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   const state = navigation(structure, from, Object.fromEntries(params));
   const { tab, week, block, weeks, blocks } = state;
   if (tab === "season" && season) {
-    return <SeasonView key={plan.planId + "-" + season.revision} plan={plan} state={state} season={season} options={options}/>;
+    return <SeasonView key={plan.planId} plan={plan} state={state} season={season} options={options}/>;
   }
   return (
     <div className="annual-shell">

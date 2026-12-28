@@ -434,3 +434,177 @@
 @media(max-width:640px) {
   .sheetBody fieldset > [data-season-editor] :global(.datePair) { grid-template-columns:1fr }
 }
+
+/* Éditeur de la saison */
+.titleLine,.titleLine button,.badge,.actions,.targets,.targets button,.more,.more button,.blockName {
+  display:flex; align-items:center; gap:9px;
+}
+.titleLine { flex-wrap:wrap; gap:12px; margin-block:24px }
+.titleLine h1 { font-size:clamp(26px,2.1vw,36px); font-weight:800; letter-spacing:-.045em; margin-right:12px }
+.badge,.titleLine .lock { padding:6px 10px; border-radius:7px; font-size:14px; font-weight:550 }
+.badge { background:var(--soft) }
+.titleLine .lock { border:1px solid var(--border) }
+.lock[aria-pressed=false] { color:#006f69; border-color:#45bdb4 }
+.count { border-left:1px solid var(--border); padding-left:clamp(12px,2vw,34px); margin-left:12px }
+.count b { font-size:30px; letter-spacing:-.04em }
+.actions { margin-left:auto; gap:12px; flex-wrap:wrap }
+.actions button:is([aria-label]) { padding:9px; border-radius:5px; border:1px solid var(--border) }
+.season button:disabled { opacity:.52; cursor:default }
+.workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(330px,23%,398px); gap:16px; align-items:stretch }
+.timeline,.inspector,.targets,.blockTable { min-width:0; border:1px solid var(--border); border-radius:10px; padding:16px; background:white }
+.timeline { display:grid; align-content:center; position:relative; padding-inline:10px }
+.feedback:not(:empty) {
+  position:absolute; top:4px; z-index:5; left:50%; transform:translateX(-50%);
+  background:var(--ink); color:white; padding:5px 12px; border-radius:6px; font-size:13px; pointer-events:none;
+}
+.timeline .axis { --stub:118px; border-bottom:0 }
+.months { position:relative; height:42px }
+.months span {
+  position:absolute; inset-block:0; display:grid; place-items:center; text-transform:uppercase; white-space:nowrap;
+  font-weight:700; font-size:14px; border-left:1px solid var(--border); overflow:hidden;
+}
+.timeline .axis nav { height:58px; background:linear-gradient(to right,#ebf0f6 1px,transparent 1px) 0 0 / calc(100% / var(--weeks)) 100% }
+.timeline .axis nav a { font-size:10px; height:100%; align-items:center; font-weight:550 }
+.timeline .axis > :is(strong,div:first-child) { padding-inline:5px; font-size:14px }
+.timeline .axis .lane,.timeline .markers {
+  background:repeating-linear-gradient(to right,#eaf0f6 0 1px,transparent 1px calc(100% / var(--weeks)));
+}
+.timeline .axis .lane { height:53px }
+.timeline .axis [data-blocks] { height:90px }
+.timeline .markers { height:77px }
+.timeline .cell { position:absolute; top:0; bottom:0; width:24px; transform:translateX(-50%); border:0 }
+.timeline .marker { flex-direction:column; gap:6px; overflow:visible }
+.marker small { font-size:12px; white-space:nowrap; width:max-content; max-width:96px; overflow:hidden; text-overflow:ellipsis; font-weight:650 }
+.timeline .marker i { border:2px solid var(--accent); background:white }
+.season [data-color] { --fill:#c3dfff; --chip:#e3efff; --dot:#7bb3fa }
+.season [data-color=specific] { --fill:#b9f1e3; --chip:#d4f7ee; --dot:#47d4b1 }
+.season [data-color=race],.season [data-color=peak],.season [data-color=intense] { --fill:#ffdada; --chip:#ffe6e6; --dot:#ff938f }
+.season [data-color=rest],.season [data-color=recover] { --fill:#e2dbff; --chip:#ebe7ff; --dot:#bcabfe }
+.timeline .span[data-block=true] { top:12px; height:calc(100% - 24px) }
+.timeline .span[data-block=true] .hover button {
+  background:linear-gradient(110deg,var(--fill),color-mix(in srgb,var(--fill) 82%,white));
+  padding-inline:8px; gap:5px; font-weight:700;
+}
+.timeline .span[data-block=true] small { font-weight:500 }
+.timeline .span[data-block=false] button,.timeline .unset { background:var(--soft); font-size:13px; font-weight:500 }
+.timeline .span[data-block=false] small { display:none }
+.timeline .span[data-active=true] { z-index:2 }
+.timeline .span[data-active=true] .hover button {
+  outline:3px solid #009a93; outline-offset:0; border:2px solid white; border-radius:6px;
+}
+.timeline .span button[aria-pressed]:not(:disabled) { user-select:none }
+.timeline .span button[data-movable=true] { touch-action:pan-y; cursor:grab }
+.timeline .span button[data-movable=true]:active { cursor:grabbing }
+.timeline .span button.handle {
+  position:absolute; top:50%; width:20px; height:32px; transform:translate(-50%,-50%); left:0;
+  background:white; border:1px solid #b2c7d3; box-shadow:0 1px 4px #0b223933; font-size:12px;
+  cursor:ew-resize; touch-action:none; user-select:none; color:#12324b; z-index:4;
+}
+.timeline .span button.handle[data-edge=end] { left:100% }
+.timeline .span:first-child button.handle[data-edge=start] { left:6px }
+.timeline .span:last-child button.handle[data-edge=end] { left:calc(100% - 6px) }
+.inspector fieldset { min-width:0; display:grid; gap:11px; margin:0; padding:0; border:0 }
+.inspector label { display:grid; gap:4px; font-size:14px; font-weight:650; min-width:0 }
+.inspector :is(input,textarea,select) {
+  font:inherit; font-weight:400; font-size:14px; width:100%; min-width:0; border-radius:6px;
+  padding:7px 9px; border:1px solid var(--border); background:white; color:var(--ink); opacity:1;
+}
+.inspector textarea { resize:vertical }
+.inspector .blockName { display:flex; gap:10px; border-bottom:1px solid var(--border); padding-bottom:12px }
+.inspector .blockName input { padding:2px; font-size:19px; font-weight:750; border-color:transparent }
+.inspector .blockName input:enabled:hover { border-color:var(--border) }
+.blockName i,.blockTable i {
+  display:inline-block; width:21px; height:21px; background:var(--fill); border:1px solid var(--dot); border-radius:4px; flex:none;
+}
+.dateFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.inspector input[type=date] { padding-inline:5px; font-size:13px }
+.inspector p,.more { display:flex; justify-content:space-between; font-size:14px; gap:5px }
+.inspector .actions { margin:0; gap:8px }
+.inspector .actions button,.targets > button + button {
+  flex:auto; display:flex; align-items:center; justify-content:center; gap:6px; padding:7px;
+  font-size:14px; border:1px solid var(--border); border-radius:7px; font-weight:550;
+}
+.inspector .actions .danger,.targets > button + button { border-color:var(--accent); color:#cf321e }
+.more { margin-top:12px; color:var(--muted); font-size:13px }
+.more :is(button,a):hover { text-decoration:underline }
+.targets { margin:16px 0; padding-block:10px; gap:16px }
+.targets button:first-child { flex:1; text-align:left; min-width:0; gap:14px }
+.targets strong { white-space:nowrap; font-size:19px; letter-spacing:-.025em }
+.targets span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-left:1px solid var(--border); padding-left:24px; margin-left:12px }
+.targets > button + button { flex:none; padding-inline:18px }
+.blockTable h2 { font-size:21px }
+.blockTable table { min-width:900px }
+.blockTable tbody tr { cursor:pointer }
+.blockTable tbody tr[data-active=true] { background:#dff7f4; outline:1.5px solid #00a69e; outline-offset:-2px }
+.blockTable th button { display:flex; align-items:center; gap:12px; font-weight:650; white-space:normal; text-align:left }
+.blockTable i { width:17px; height:17px }
+.blockTable td span { background:var(--chip); padding:2px 9px; border-radius:5px; font-size:13px }
+.blockTable tbody th,.blockTable tbody td { height:34px }
+@media (prefers-reduced-motion:no-preference) {
+  .span .hover button,.inspector input,.actions button,.lock { transition:background-color 170ms,outline-color 170ms,border-color 170ms,opacity 170ms }
+}
+@container season (max-width:1100px) {
+  .workspace { grid-template-columns:minmax(0,1fr) }
+  .inspector fieldset { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .inspector .blockName,.inspector .actions { grid-column:1/-1 }
+  .titleLine .actions { margin-left:0 }
+}
+@container season (max-width:700px) {
+  .titleLine { gap:8px; margin-block:14px }
+  .titleLine h1 { width:100%; font-size:26px }
+  .titleLine .actions { width:100%; gap:8px }
+  .titleLine .actions button { font-size:14px; padding-inline:10px }
+  .count { margin:0; border:0; padding:0; font-size:14px }
+  .count b { font-size:22px }
+  .targets,.targets button:first-child { flex-wrap:wrap }
+  .targets span { width:100%; border:0; margin:0; padding:0 }
+  .inspector fieldset { grid-template-columns:minmax(0,1fr) }
+  .timeline .axis { --stub:88px }
+  .timeline .axis > strong { font-size:12px }
+  .timeline,.blockTable { padding:10px }
+}
+
+.timeline .axis nav a[data-week] { font-size:clamp(9px,.65vw,11px); letter-spacing:-.035em }
+.timeline .axis .lane .span button.handle { display:flex; padding:0; font-size:12px }
+.timeline .axis .lane .span[data-block=true] button[aria-pressed] { flex-direction:column }
+.timeline .axis .lane .span[data-block=true] button[aria-pressed] small { white-space:nowrap; font-size:13px }
+.timeline .axis .lane .span[data-block=true] button[aria-pressed] span { white-space:nowrap }
+.timeline .axis .lane .span[data-block=true] button[aria-pressed] { font-size:clamp(13px,1vw,16px) }
+@container (min-width:115px) {
+  .timeline .span[data-block=true] button[aria-pressed] span { display:block }
+  .timeline .span[data-block=true] button[aria-pressed] b { display:none }
+}
+@container (max-width:58px) {
+  .timeline .span[data-block=true] button[aria-pressed] b { font-size:10px }
+}
+@container season (max-width:700px) {
+  .timeline .axis nav a[data-week] { font-size:12px }
+  .timeline .axis .span button.handle { width:24px; height:38px }
+  .targets button:first-child { flex-basis:100% }
+}
+
+.timeline .axis [data-week] { min-inline-size:0; padding-inline:0 }
+.timeline .lane .span button[data-movable=true],.timeline .lane .span button[data-edge] { -webkit-user-select:none }
+
+.blockTable td[colspan] { white-space:normal; background:var(--hover); padding:12px }
+.blockTable td[colspan] table { min-width:760px }
+.blockTable td[colspan] table button:disabled { color:var(--ink); opacity:1 }
+.blockTable td[colspan] table tbody tr { cursor:auto }
+.timeline .axis nav a[data-week] { min-height:36px }
+.timeline .axis .lane [data-block] .hover button { min-width:0 }
+.inspector,.targets,.blockTable { overflow-wrap:anywhere }
+@container season (max-width:700px) {
+  .season .timeline .axis { --stub:104px }
+  .season .timeline .axis > strong { font-size:12px; white-space:nowrap }
+  .season .timeline .axis .lane button[data-edge] { min-width:22px; min-height:40px }
+  .workspace > aside { scroll-margin-top:72px }
+}
+
+.timeline .scroller { min-inline-size:0; max-inline-size:100% }
+.timeline .lane .span button.handle:focus-visible { outline:2px solid #005e5b; outline-offset:2px }
+.timeline .feedback:not(:empty) { pointer-events:none; width:max-content; max-width:95% }
+.timeline:has(.feedback:not(:empty)) .span { transition:none }
+.season > p[role=status] { margin-bottom:12px; font-size:14px; color:var(--muted) }
+@media (prefers-reduced-motion:reduce) {
+  .season .timeline *,.season .inspector *,.season .blockTable * { transition:none; animation:none }
+}

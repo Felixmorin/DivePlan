@@ -1,0 +1,83 @@
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { saveSeason } from "@/app/coach/planification/season-actions";
+import type { Structure } from "@/app/coach/planification/configuration/periods";
+import { useToast } from "@/components/ui/toast-provider";
+import { checkStructure } from "@/lib/annual-plan/structure";
+import type { View } from "./season-timeline";
+import type { Panel } from "./season-editor";
+
+type History = { revision: number; past: Structure[]; future: Structure[] };
+export function useSeasonEditor({ plan,season,state }: View) {
+  const [panel, show] = useState<Panel>();
+  const [active, select] = useState(state.block?.id);
+  const [open, unlock] = useState(false);
+  const [pending, transition] = useTransition();
+  const [preview, setPreview] = useState<Structure>();
+  const { notify } = useToast();
+  const router = useRouter();
+  const { structure, revision } = season;
+  const [history, setHistory] = useState<History>({ revision, past:[], future:[] });
+  const { past, future } = history.revision === revision ? history : { past:[], future:[] };
+  const selected = season.blocks.find(b => b.id === active) ?? season.blocks[0];
+  const locked = !open || pending || !!panel;
+
+  function warn(message: string) {
+    notify(message,"error");
+  }
+
+  function toggle() {
+    if (pending || panel || preview) return;
+    unlock(!open);
+    setPreview(undefined);
+    notify(open ? "Plan verrouillé. Vos modifications sont protégées." : "Plan déverrouillé. Vous pouvez maintenant le modifier.");
+  }
+
+  function remember(data: { structure?: Structure }) {
+    if (data.structure) {
+      setHistory({ revision:revision+1, past:[...past.slice(-39),structure], future:[] });
+    }
+  }
+
+  function commit(next: Structure, id?: string, action: "edit" | "undo" | "redo" = "edit") {
+    setPreview(undefined);
+    if (locked || next === structure) return;
+    try {
+      const weeks = checkStructure(season,next,state.weeks);
+      if (weeks.length && !window.confirm("Semaines déjà planifiées · " + weeks.map(n => "S" + n).join(", ") +
+        ". Les activités et les compétitions conserveront leurs dates. Continuer ?")) return;
+    } catch (e) {
+      warn((e as Error).message);
+      return;
+    }
+    const data = { planId:plan.planId, groupId:plan.groupId, expected:revision, requestId:crypto.randomUUID(), structure:next };
+    function saved(version: number) {
+      setHistory({
+        revision:version,
+        past:action === "undo" ? past.slice(0,-1) : [...past.slice(-39),structure],
+        future:action === "undo" ? [...future,structure] : action === "redo" ? future.slice(0,-1) : []
+      });
+      if (id) select(id);
+    }
+    transition(async () => {
+      const result = await saveSeason(data).catch(() => ({ error:"" }));
+      if ("error" in result) {
+        warn(result.error?.startsWith("Conflit ") ? result.error : "Impossible d’enregistrer les modifications. Réessayez.");
+        return;
+      }
+      if (result.preview) {
+        show({ kind:"edit", publication:{ data, preview:result.preview, saved } });
+        return;
+      }
+      saved(result.saved.revision);
+      notify("Plan annuel mis à jour");
+      router.refresh();
+    });
+  }
+  return {
+    panel, show, remember, pending, open, toggle, selected, preview,
+    undo:past.length ? () => commit(past.at(-1)!,undefined,"undo") : undefined,
+    redo:future.length ? () => commit(future.at(-1)!,undefined,"redo") : undefined,
+    editor:{ draft:preview, selected:selected?.id ?? "", select, locked, commit, preview:setPreview, warn }
+  };
+}

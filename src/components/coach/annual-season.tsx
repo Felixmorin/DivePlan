@@ -1,11 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useSeasonEditor } from "./use-season-editor";
+import { available, Inspector } from "./season-inspector";
+import { Lock, LockOpen, Undo2, Redo2, Target, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Check, Download, Plus, Users } from "lucide-react";
+import { ChevronDown, Check, Download, Plus, Users } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { useToast } from "@/components/ui/toast-provider";
-import { toMontrealDateInputValue } from "@/lib/timezone";
+
 import { seasonWeeks } from "@/lib/annual-plan/contracts";
 import { planHref, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
@@ -53,7 +56,6 @@ function Toolbar({ view, show }: { view: Props; show: (panel: Panel) => void }) 
   const source = options.find(p => p.planId === plan.templateId);
   const { week, block } = state;
   const router = useRouter();
-  const { notify } = useToast();
   const same = options.filter(p => p.start === plan.start && p.end === plan.end);
   const owners = new Map<string, PlanOption>();
   for (const option of [plan,...same.filter(p => p.groupId === plan.groupId), ...same, ...options]) {
@@ -71,7 +73,6 @@ function Toolbar({ view, show }: { view: Props; show: (panel: Panel) => void }) 
   }
   return <>
     <header className={styles.header}>
-      <h1 className="sr-only">Plan annuel · {plan.label} · {plan.name}</h1>
       <Picker active={plan.planId} value={plan.label} label="Athlète ou groupe" avatar={plan.label.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase()}
         entries={Array.from(owners.values(),p => ({ id:p.planId, text:p.label, type:p.athleteId ? "Athlète" : "Groupe" }))} pick={select}/>
       <Picker active={plan.planId} value={describe(plan)} label="Saison" entries={seasons.map(p => ({ id:p.planId,text:describe(p) }))} pick={select}/>
@@ -79,53 +80,65 @@ function Toolbar({ view, show }: { view: Props; show: (panel: Panel) => void }) 
         <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</button>}
       {source && <button type="button" className={styles.roster} onClick={() => show({kind:"tracking"})}>
         {source.label} · {view.season.inherited.includes("structure") ? "Hérité" : "Personnalisé"}</button>}
-      <div className={styles.commands}>
-        <button className={styles.primary} type="button" onClick={() => show({kind:"edit"})}><Plus size={18}/>Modifier le plan</button>
+
+    </header>
+    <nav aria-label="Vues du plan annuel" className={styles.tabs}>
+      {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
+        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : title}</Link>)}
+    </nav>
+  </>;
+}
+
+export function SeasonView(props: Props) {
+  const { plan, options, season, state } = props;
+  const { panel, show, selected, open, toggle, pending, editor, undo, redo, preview, remember } = useSeasonEditor(props);
+  const { notify } = useToast();
+  const view = props;
+  const { locked } = editor;
+  const targets = season.goals.filter(g => g.status !== "CANCELLED").map(g => g.title);
+  function add() {
+    const gaps = available(props);
+    if (!gaps.length || gaps.length > 1) {
+      show({ kind:"edit", blockId:selected?.id });
+      notify(gaps.length ? "Choisissez les dates du nouveau bloc." : "La saison est complète. Scindez un bloc ou ajustez ses dates.");
+      return;
+    }
+    const free = gaps[0];
+    const id = crypto.randomUUID();
+    const structure = season.structure;
+    editor.commit({ ...structure,blocks:[...structure.blocks,{ ...free,id,name:"Nouveau bloc",phases:[] }] },id);
+  }
+  const model = options.find(o => o.planId === plan.templateId);
+  const { planned } = season;
+  function edit(b: SeasonBlock, phase?: Phase) {
+    editor.select(b.id);
+    if (!locked) show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
+  }
+  return <div className={styles.season}>
+    <Toolbar view={props} show={show}/>
+    <div className={styles.titleLine} aria-busy={pending}>
+      <h1>Plan de saison</h1>
+      <span className={styles.badge}><Pencil size={16}/>{season.structure.draft ? "Brouillon" : "Publié"}</span>
+      <button type="button" className={styles.lock} disabled={pending || !!panel || !!preview} aria-pressed={!open} onClick={toggle}>
+        {open ? <LockOpen size={20}/> : <Lock size={20}/>}{open ? "Déverrouillé" : "Verrouillé"}
+      </button>
+      <button className={styles.count} onClick={() => show({kind:"tracking"})} title="Suivi de la saison">
+        <b>{values(planned)[0]}</b> jours d’entraînement
+      </button>
+      <div className={styles.actions}>
+        {open && <>
+          <button type="button" disabled={locked || !undo} onClick={undo} aria-label="Annuler" title="Annuler"><Undo2 size={17}/></button>
+          <button type="button" disabled={locked || !redo} onClick={redo} aria-label="Rétablir" title="Rétablir"><Redo2 size={17}/></button>
+        </>}
+        <button className={styles.primary} type="button" disabled={locked} onClick={add}><Plus size={18}/>Ajouter un bloc</button>
         <button type="button" className={styles.export} title="Exporter le plan au format CSV"
           onClick={() => { try { download(view); notify("Votre plan est prêt"); }
             catch { notify("Export CSV impossible. Réessayez.","error"); } }}>
           <Download size={18}/>Exporter
         </button>
       </div>
-    </header>
-    <nav aria-label="Vues du plan annuel" className={styles.tabs}>
-      {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
-        aria-current={id === "season" ? "page" : undefined}>{title}</Link>)}
-    </nav>
-  </>;
-}
-
-function Highlights({ view, show }: { view: Props; show: (panel: Panel) => void }) {
-  const { season, plan } = view;
-  const summary = values(season.planned);
-  const targets = season.goals.filter(g => g.status !== "CANCELLED").map(g => g.title);
-  return <div className={styles.highlights}>
-    <button type="button" className={styles.metrics} onClick={() => show({kind:"tracking"})}
-      title="Comparer le plan initial, le plan ajusté et les réalisations">
-      {["jours d’entraînement","séances eau","séances S&C","compétitions"].map((name,i) =>
-        <span key={name}><b>{summary[i]}</b>{name}</span>)}
-    </button>
-    <button type="button" className={styles.goals} onClick={() => show({kind:"goals"})}>
-      <strong>Objectifs de saison <ChevronRight size={19}/></strong>
-      <span>{targets.length ? targets.join("　·　") : season.goals.length ? "Consulter les objectifs annulés" :
-        plan.athleteId ? "Ajouter un objectif individuel" : "Ajouter un objectif commun"}</span>
-    </button>
-  </div>;
-}
-
-export function SeasonView(props: Props) {
-  const { plan, options, season, state } = props;
-  const [panel, show] = useState<Panel>();
-  const model = options.find(o => o.planId === plan.templateId);
-  const members = options.filter(o => o.templateId === plan.planId);
-  const today = toMontrealDateInputValue(new Date(season.checkedAt));
-  const { planned } = season;
-  function edit(b: SeasonBlock, phase?: Phase) {
-    show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
-  }
-  return <div className={styles.season}>
-    <Toolbar view={props} show={show}/>
-    {season.structure.draft && <p role="status">Brouillon · Plan en préparation</p>}
+    </div>
+    {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
     {season.structure.preparation && <details>
       <summary>Préparation de la saison</summary>
       <p>{season.structure.preparation.facilities.join(" · ")}</p>
@@ -136,13 +149,21 @@ export function SeasonView(props: Props) {
         return <p key={i}>{entry?.priority ?? m.priority} · {m.name} · {m.start} – {m.end}</p>;
       })}
     </details>}
-    <Highlights view={props} show={show}/>
-    <Timeline view={props} edit={edit}/>
-    <Overview view={props} today={today} edit={edit}/>
+    <div className={styles.workspace}>
+      <Timeline view={props} edit={edit} editor={editor} preview={preview}/>
+      <Inspector key={(selected?.id ?? "") + "-" + season.revision + "-" + open}
+        view={props} editor={editor} block={selected} edit={() => selected && edit(selected)}/>
+    </div>
+    <div className={styles.targets}>
+      <button type="button" onClick={() => show({kind:"goals"})}>
+        <Target size={24}/><strong>Objectifs de saison</strong>
+        <span>{targets.join(" · ") || "Aucun objectif actif"}</span>
+      </button>
+      <button type="button" disabled={locked} onClick={() => show({kind:"goals",add:true})}><Plus size={17}/>Ajouter un objectif</button>
+    </div>
+    <Overview view={{ ...props,locked }} edit={edit} editor={editor}/>
     <footer className={styles.foot}>
       <div>
-        {!plan.athleteId && <button type="button" onClick={() => show({kind:"people"})}>
-          <Users size={17}/>{members.length} athlète{members.length !== 1 && "s"} lié{members.length !== 1 && "s"} · Séances communes</button>}
         {model && <Link href={planHref(model,"season",state.week.number,state.block?.id)}>
           Modèle · {model.label} · {season.inherited.includes("structure") ? "Blocs hérités" : "Blocs personnalisés"}</Link>}
         {plan.athleteId && <Link href={planHref(plan,"season",state.week.number,state.block?.id) + "&constraints=1"}>Contraintes et absences</Link>}
@@ -154,8 +175,9 @@ export function SeasonView(props: Props) {
       {!!planned.unknown && <p>Disciplines incomplètes pour {planned.unknown} créneau(x). Totaux partiels.</p>}
       {!!season.missing && <p>{season.missing} séance(s) inaccessible(s).</p>}
       {!planned.days && <p>Aucune séance prévue pour la période sélectionnée.</p>}
-      <DeleteAnnualPlan plan={plan} options={options}/>
+      <button type="button" disabled={locked} onClick={() => show({kind:"edit"})}>Modifier le plan</button>
+      {!locked && <DeleteAnnualPlan plan={plan} options={options}/>}
     </footer>
-    {panel && <SeasonSheet view={props} options={options} panel={panel} dismiss={() => show(undefined)}/>}
+    {panel && <SeasonSheet key={season.revision} locked={!open} committed={remember} view={props} options={options} panel={panel} dismiss={() => show(undefined)}/>}
   </div>;
 }

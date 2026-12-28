@@ -7,6 +7,7 @@ import { toMontrealDateTimeInputValue } from "@/lib/timezone";
 import { saveSeason } from "@/app/coach/planification/season-actions";
 import { PlanDatePicker } from "@/app/coach/planification/configuration/dates";
 import { Blocks, type Removal } from "@/app/coach/planification/configuration/blocks";
+import { checkStructure } from "@/lib/annual-plan/structure";
 import { structureError } from "@/app/coach/planification/configuration/periods";
 import wizard from "@/app/coach/planification/configuration/wizard.module.css";
 import type { Goals, SeasonUpdate } from "@/lib/annual-plan/contracts";
@@ -15,7 +16,7 @@ import { meetHref, weekLink, type View } from "./season-timeline";
 import { planHref, type PlanOption } from "@/lib/annual-plan/navigation";
 import styles from "./annual-season.module.css";
 
-export type Panel = { kind: "goals" | "edit" | "people" | "tracking"; blockId?: string; phaseId?: string };
+export type Panel = { add?: boolean; publication?: { data: SeasonUpdate; preview: Preview; saved: (revision: number) => void }; kind: "goals" | "edit" | "people" | "tracking"; blockId?: string; phaseId?: string };
 type Goal = Goals[number];
 type Preview = NonNullable<Extract<Awaited<ReturnType<typeof saveSeason>>, { preview: unknown }>["preview"]>;
 type Edit = { blockId: string; phase: NonNullable<SeasonUpdate["structure"]>["blocks"][number]["phases"][number] };
@@ -92,8 +93,8 @@ function FormGoal({ value, change, view, id }: {
   </form>;
 }
 
-export function SeasonSheet({ view, options, panel, dismiss }: { view: View; options: PlanOption[];
-  panel: Panel; dismiss: () => void }) {
+export function SeasonSheet({ view, options, panel, dismiss, locked, committed }: { view: View; options: PlanOption[];
+  panel: Panel; locked: boolean; committed: (next: SeasonUpdate) => void; dismiss: () => void }) {
   const { plan, season, state } = view;
   const isGroup = !plan.athleteId;
   const common = season.goals.slice(season.personalGoals.length);
@@ -106,9 +107,14 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
     const phase = season.structure.blocks.find(b => b.id === panel.blockId)?.phases.find(p => p.id === panel.phaseId);
     return phase && panel.blockId ? { blockId: panel.blockId, phase } : undefined;
   });
-  const [goal, setGoal] = useState<Goal>();
-  const [request, setRequest] = useState<SeasonUpdate>();
-  const [preview, setPreview] = useState<Preview>();
+  function newGoal(): Goal {
+    return {
+            id: crypto.randomUUID(), title: "", status:"PLANNED", due:season.planned.end, baseline:null, target:1, unit:"", category:"TECHNICAL"
+          };
+  }
+  const [goal, setGoal] = useState<Goal | undefined>(() => panel.add && !locked ? newGoal() : undefined);
+  const [request, setRequest] = useState<SeasonUpdate | undefined>(panel.publication?.data);
+  const [preview, setPreview] = useState<Preview | undefined>(panel.publication?.preview);
   const [error, setError] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [undo, setUndo] = useState<Removal>();
@@ -136,12 +142,13 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
     else setTimeout(dismiss,200);
   }
   function save(data: SeasonUpdate, token?: string) {
-    if (status) return;
+    if (status || locked) return;
     setError("");
     setRequest(data);
     transition(async () => {
       const result = await saveSeason(data,token).catch(() => ({ error:"Connexion interrompue. Réessayez." }));
       if ("error" in result) {
+        notify("Impossible d'enregistrer les modifications. Réessayez.","error");
         setError(result.error);
         requestAnimationFrame(() => dialog.current?.querySelector<HTMLElement>("[role=alert]")?.scrollIntoView({ block:"nearest" }));
         return;
@@ -152,12 +159,24 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
         dialog.current?.scrollTo(0,0);
         return;
       }
+      if (panel.publication) panel.publication.saved(result.saved.revision);
+      else committed(data);
       notify("Plan annuel mis à jour");
       dismiss();
       router.refresh();
     });
   }
   function submit(update: Pick<SeasonUpdate,"structure"|"goals">) {
+    if (update.structure && update.structure.blocks !== season.structure.blocks) {
+      try {
+        const impacted = checkStructure(season,update.structure,state.weeks);
+        if (impacted.length && !window.confirm("Semaines déjà planifiées · " + impacted.map(n => "S" + n).join(", ") +
+          ". Les activités et les compétitions conserveront leurs dates. Continuer ?")) return;
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      }
+    }
     save({ groupId:plan.groupId, planId:plan.planId, expected:season.revision, requestId:crypto.randomUUID(), ...update });
   }
   function changeGoal(next?: Goal) {
@@ -178,6 +197,7 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
     setStructure({ ...structure, blocks });
   }
   function remove(item: Removal) {
+    if (!window.confirm("Confirmer la suppression de cet élément ?")) return;
     const { block, phase } = item;
     setUndo(item);
     if (editing?.blockId === block.id && (!phase || editing.phase.id === phase.id)) setEditing(undefined);
@@ -203,7 +223,7 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
     const block = season.blocks.find(b => b.id === g.blockId);
     const meet = season.meets.find(e => e.id === g.competitionId);
     const week = state.weeks.find(w => w.start === g.week);
-    const editable = personal || isGroup;
+    const editable = !locked && (personal || isGroup);
     return <article key={g.id} className={styles.goal}>
       <h3>{g.title}</h3>
       <p>{g.kind ? goalKinds[g.kind] + " · " : ""}{disciplines[g.category]} · {labels[g.status]}</p>
@@ -241,7 +261,7 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
           <label className={styles.consent}><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}/>
             Je confirme la publication pour le groupe et les athlètes indiqués.</label>
           <div className={styles.controls}>
-            <button type="button" onClick={() => { setPreview(undefined); setRequest(undefined); setError(""); }}>Précédent</button>
+            <button type="button" onClick={() => { if (panel.publication) return dismiss(); setPreview(undefined); setRequest(undefined); setError(""); }}>Précédent</button>
             <button type="button" className={styles.primary} disabled={!agreed || preview.impacts.some(p => p.problem)}
               onClick={() => save(request!, preview.confirmation)}>Publier</button>
           </div>
@@ -255,9 +275,7 @@ export function SeasonSheet({ view, options, panel, dismiss }: { view: View; opt
           </div>
         </> : <>
           <p>{season.goals.filter(g => g.status === "ACHIEVED").length} atteint(s) sur {season.goals.filter(g => g.status !== "CANCELLED").length} actifs</p>
-          <button type="button" className={styles.primary} onClick={() => setGoal({
-            id: crypto.randomUUID(), title: "", status:"PLANNED", due:season.planned.end, baseline:null, target:1, unit:"", category:"TECHNICAL"
-          })}><Plus size={18}/>Ajouter un objectif</button>
+          <button type="button" disabled={locked} className={styles.primary} onClick={() => setGoal(newGoal())}><Plus size={18}/>Ajouter un objectif</button>
           {season.personalGoals.map(g => entry(g,true))}
           {common.map(g => entry(g,false))}
           {!isGroup && !!common.length && <p>Les objectifs communs se modifient dans le modèle du groupe.</p>}

@@ -7,7 +7,7 @@ const label = z.string().trim().min(1).max(200).regex(/^[^\0]+$/);
 const day = z.iso.date().refine(value => value >= "0100-01-01");
 const count = z.int().nonnegative();
 const period = { id, name: label, start: day, end: day };
-const block = z.strictObject({ ...period, objective: z.string().max(200).optional(), phases: z.array(z.strictObject(period)).max(200) });
+const block = z.strictObject({ ...period, type: label.optional(), objective: z.string().max(200).optional(), phases: z.array(z.strictObject(period)).max(200) });
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
   draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)

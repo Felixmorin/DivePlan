@@ -8,6 +8,7 @@ export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;
 export type Season = {
   structure: Sections["structure"];
+  plannedWeeks: string[];
   personalGoals: Goals;
   revision: number;
   checkedAt: string;

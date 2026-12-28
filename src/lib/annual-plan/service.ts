@@ -260,6 +260,8 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const sessions = Array.from(completed, ([id, date]) => ({ date, pool: false, dryland: false, ...types.get(id) }));
     const { annual, blocks } = breakdown(data, current, weeks, from);
     const season: Season = {
+      plannedWeeks: weeks.filter(w => data.volumes.some(v => v.week === w.start) || data.strength.some(s => s.week === w.start)
+        || current.sessions.some(s => inside(s.date,w))).map(w => w.start),
       structure: data.structure, personalGoals: plan.goals, revision, checkedAt, planned: annual, blocks, meets: annual.meets, absences,
       initial: totals(initial, { start: first.effectiveFrom, end: original.structure.end }),
       completed: totals({ sessions, meets: [] }, period),

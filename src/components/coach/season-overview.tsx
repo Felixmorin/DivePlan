@@ -1,23 +1,18 @@
 import Link from "@/components/ui/app-link";
 import { ChevronRight, Pencil } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { inside, overlap } from "@/lib/annual-plan/season";
 import { date, range, values, weekSpan } from "./season-format";
 import { meetHref, weekLink, type Phase, type View } from "./season-timeline";
 import { planHref } from "@/lib/annual-plan/navigation";
-import type { SeasonBlock, Summary, Meet } from "@/lib/annual-plan/season";
+import type { Summary, SeasonBlock, Meet } from "@/lib/annual-plan/season";
+import { tone, type Editor } from "./season-inspector";
 import styles from "./annual-season.module.css";
 
 function Events({ view, items, location = false }: { view: View; items: Meet[]; location?: boolean }) {
   if (!items.length) return <>—</>;
   return items.map((e,i) => <div key={e.id ?? i}>{location ? e.location || "À préciser" :
     <Link href={meetHref(view,e)} title={date(e.date) + " · " + e.title}>{e.title}</Link>}</div>);
-}
-
-function blockStats(period: Summary) {
-  const [days, pool, dryland, meets] = values(period);
-  return [period.weeks.length + " sem.", days + " j", pool + " s. eau", dryland + " s. S&C",
-    meets + (meets === 1 ? " compétition" : " compétitions")].join("  ·  ");
 }
 
 function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: (b: SeasonBlock, p?: Phase) => void }) {
@@ -36,9 +31,9 @@ function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: 
         <tbody>{block.phases.map(phase => {
           const [days,pool,strength] = values(phase);
           return <tr key={phase.id} onClick={e => {
-            if (!(e.target as Element).closest("button,a")) edit(block,phase);
+            if (!view.locked && !(e.target as Element).closest("button,a")) edit(block,phase);
           }}>
-            <th scope="row"><button type="button" onClick={() => edit(block,phase)}>{phase.name}</button></th>
+            <th scope="row"><button type="button" disabled={view.locked} onClick={() => edit(block,phase)}>{phase.name}</button></th>
             <td>{range(phase,false)}</td>
             <td><Events items={phase.meets} view={view}/></td>
             <td><Events items={phase.meets} view={view} location/></td>
@@ -55,7 +50,7 @@ function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: 
     {!!absences.length && <p>Absences · {absences.map(d => date(d)).join(", ")}</p>}
     <div className={styles.detailLinks}>
       <Link href={planHref(plan,"block",block.weeks[0],block.id)}>Métriques du bloc</Link>
-      <button type="button" onClick={() => edit(block)}><Pencil size={14}/> Modifier</button>
+      <button type="button" disabled={view.locked} onClick={() => edit(block)}><Pencil size={14}/> Modifier</button>
       <details open={!!selected} key={selected?.start ?? block.id}>
         <summary>{selected ? weekSpan(selected) : "Semaines du bloc"}</summary>
         <div>{period.weeks.map(n => <Link key={n} href={weekLink(view,n,block.id)}>S{n}</Link>)}</div>
@@ -64,58 +59,33 @@ function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: 
   </div>;
 }
 
-function Accordion({ view, block, initiallyOpen, edit }: { view: View; block: SeasonBlock; initiallyOpen: boolean;
-  edit: (b: SeasonBlock, p?: Phase) => void }) {
-  const [opened, setOpened] = useState(initiallyOpen);
-  const [mounted, setMounted] = useState(initiallyOpen);
-  const id = "season-block-" + block.id;
-  function toggle(open: boolean) {
-    if (open) setMounted(true);
-    setOpened(open);
-  }
-  return <article className={styles.accordion}>
-    <h3><button type="button" aria-expanded={opened} id={id} aria-controls={id + "-body"}
-      onClick={() => toggle(!opened)}>
-      <ChevronRight size={20}/><span>{block.name} · {range(block,false)} ({block.weeks.length} sem.)</span>
-      <small>{blockStats(block)}</small>
-    </button></h3>
-    <div id={id + "-body"} className={styles.fold} inert={!opened}>
-      <div>{mounted && <Details block={block} view={view} edit={edit}/>}</div>
-    </div>
-  </article>;
-}
-
-export function Overview({ view, edit, today }: { view: View; edit: (b: SeasonBlock, p?: Phase) => void; today: string }) {
-  const { planned, blocks } = view.season;
-  const current = blocks.find(b => inside(today,b)) ?? blocks[0];
-  function reveal(block: SeasonBlock) {
-    const el = document.getElementById("season-block-" + block.id);
-    if (!el) return;
-    if (el.getAttribute("aria-expanded") !== "true") el.click();
-    requestAnimationFrame(() => {
-      el.focus({ preventScroll: true });
-      el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-    });
-  }
-  function row(p: Summary, b?: SeasonBlock) {
-    const [days,pool,strength,meets] = values(p);
-    return <tr key={b?.id ?? "season"} onClick={b ? () => reveal(b) : undefined}>
-      <th scope="row">{b ? <button type="button" aria-controls={"season-block-" + b.id}>
-        {b.name} ({p.weeks.length} sem.)</button> : "Saison " + view.plan.name}</th>
-      <td>{range(p,!b)}</td><td>{p.weeks.length} sem.</td><td>{days} j</td><td>{pool} s.</td><td>{strength} s.</td><td>{meets}</td>
-    </tr>;
-  }
-  return <section aria-labelledby="annual-overview">
-    <h2 id="annual-overview">Aperçu de la saison</h2>
+export function Overview({ view, edit, editor }: { view: View; edit: (b: SeasonBlock, p?: Phase) => void; editor: Editor }) {
+  const { blocks } = view.season;
+  const [expanded, expand] = useState<string>();
+  return <section className={styles.blockTable} aria-labelledby="annual-overview">
+    <h2 id="annual-overview">Blocs de la saison</h2>
     <div className={styles.overview}>
       <div className={styles.scroller}><table aria-labelledby="annual-overview">
-        <thead><tr>{["Période","Dates","Semaines","Jours","Eau","S&C","Compétitions"].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
-        <tbody>{row(planned)}{blocks.map(b => row(b,b))}</tbody>
+        <thead><tr>{["Bloc","Type","Dates","Durée","Jours","Eau","S&C","Compétitions","Détails"].map(h =>
+          <th scope="col" key={h}>{h}</th>)}</tr></thead>
+        <tbody>{blocks.map(b => {
+          const [days,pool,strength,meets] = values(b);
+          const visible = expanded === b.id;
+          return <Fragment key={b.id}><tr data-active={editor.selected === b.id} data-color={tone(b)} onClick={() => editor.select(b.id)}>
+            <th scope="row"><button aria-pressed={editor.selected === b.id} type="button">
+              <i/>{b.name} ({weekSpan(b)})</button></th>
+            <td><span>{b.type || "—"}</span></td><td>{range(b)}</td><td>{b.weeks.length} sem.</td>
+            <td>{days}</td><td>{pool}</td><td>{strength}</td><td>{meets}</td>
+            <td><button type="button" aria-expanded={visible} aria-label={"Détails de " + b.name}
+              onClick={() => expand(visible ? undefined : b.id)}>
+              <ChevronRight size={18} style={{ transform:visible ? "rotate(90deg)" : undefined }}/>
+            </button></td>
+          </tr>
+          {visible && <tr><td colSpan={9}><Details key={view.season.revision} block={b} view={view} edit={edit}/></td></tr>}
+          </Fragment>;
+        })}</tbody>
       </table></div>
     </div>
-    <div className={styles.accordions}>
-      {blocks.map(b => <Accordion key={b.id} view={view} block={b} initiallyOpen={b.id === current.id} edit={edit}/>)}
-      {!blocks.length && <p>Aucun bloc pour cette période. Utilisez « Modifier le plan » pour en ajouter.</p>}
-    </div>
+    {!blocks.length && <p>Aucun bloc pour cette période.</p>}
   </section>;
 }
