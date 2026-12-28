@@ -170,3 +170,8 @@ La branche `codex/annual-plan-foundation` contenait déjà le socle dans `0af5bf
 
 - `src/components/coach/delete-annual-plan.module.css` : le sélecteur du dialogue ouvert prévaut sur le reset de la navigation coach (`.shell dialog`) pour restaurer le padding de 24 px sur ordinateur et de 16 px sur mobile, le défilement vertical et le fond flouté. Le bouton de fermeture respecte la marge intérieure. Le pied de page conserve son espacement. Contrats, autorisations et logique de suppression inchangés.
 - Vérifications statiques Node réussies : priorité des sélecteurs, marges desktop/mobile, pied de page et conservation des autres règles. Vérification visuelle Chromium tentée mais bloquée (binaire absent dans cet environnement). Pas de build ni de test de parcours authentifié ici. Aucune migration ni déploiement. Prochaine étape proposée 12.
+
+## Complément B — Proposition de blocs sans compétition A
+
+- Dans `src/app/coach/planification/configuration/planning.tsx`, la proposition utilise les compétitions B quand aucune compétition ni inscription individuelle ne porte la priorité A. Le coach confirme le remplacement des blocs existants.
+- `src/lib/annual-plan/configuration.test.ts` reproduit le bloc unique avant correction et vérifie ensuite cinq blocs continus de septembre 2026 à août 2027 avec une B en décembre, puis la priorité d’une inscription A. Les 10 tests de configuration et ESLint ciblé passent. Parcours authentifié à vérifier. Prochaine étape proposée 12.

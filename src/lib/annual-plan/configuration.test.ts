@@ -131,6 +131,27 @@ test("proposed blocks use available days and competition dates, tolerate unfinis
   assert.ok(warnings({ ...draft, structure:{ ...structure,blocks } }, prep).some(m => m.includes("Fermeture")));
 });
 
+test("a B meet structures the season only when no meet or entry has priority A", async () => {
+  const { propose } = await import("../../app/coach/planification/configuration/planning");
+  const draft = initial("team").draft;
+  draft.structure = { ...structure, start: "2026-09-01", end: "2027-08-31", blocks: [] };
+  const prep = emptyPreparation();
+  prep.meets.push({ name: "Invitation", priority: "B", entries: [], start: "2026-12-04", end: "2026-12-06" });
+  const blocks = propose(draft, prep);
+  assert.deepEqual(blocks.map(b => b.name), [
+    "Préparation générale", "Préparation spécifique", "Précompétition", "Compétition", "Transition"
+  ]);
+  assert.equal(blocks[3].start, "2026-12-04");
+  assert.equal(blocks[3].end, "2026-12-06");
+  assert.deepEqual(gaps(draft.structure, blocks), []);
+  assert.equal(structureError({ ...draft.structure, blocks }), undefined);
+
+  prep.meets.push({ name: "Finale", priority: "B", entries: [{ athleteId: "a", priority: "A" }],
+    start: "2027-06-01", end: "2027-06-02" });
+  const competitions = propose(draft, prep).filter(b => b.name === "Compétition");
+  assert.deepEqual(competitions.map(b => b.start), ["2027-06-01"]);
+});
+
 test("invalid times and double entries are rejected", () => {
   const p = emptyPreparation();
   p.week[0] = { dry: 90, water: 60 };

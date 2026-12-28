@@ -22,7 +22,10 @@ export function propose({ structure, objectives, participants }: Configuration, 
       objective: objective.slice(0,200), phases: [] });
     cursor = iso(end, 1);
   }
-  const targets = prep.meets.filter(m => m.priority === "A" || m.entries.some(e => e.priority === "A"));
+  const targetsFor = (priority: "A" | "B") =>
+    prep.meets.filter(m => m.priority === priority || m.entries.some(e => e.priority === priority));
+  const primary = targetsFor("A");
+  const targets = primary.length ? primary : targetsFor("B");
   for (const m of targets.sort((a,b) => a.start.localeCompare(b.start))) {
     const before = dates.filter(d => d >= cursor && d < m.start);
     if (before.length >= 3) {
