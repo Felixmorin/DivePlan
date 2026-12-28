@@ -3,7 +3,8 @@ import { configuration, sections, type Configuration } from "@/lib/annual-plan/c
 import type { PlanOption } from "@/lib/annual-plan/navigation";
 import type { configurationRoster } from "@/lib/annual-plan/service";
 
-export type Props = Awaited<ReturnType<typeof configurationRoster>> & { options: PlanOption[]; today: string; season?: string };
+export type Props = Awaited<ReturnType<typeof configurationRoster>> & { options: PlanOption[]; today: string; season?: string;
+  replacement?: { id: string; groupId: string; athleteId?: string; start: string; end: string; weekStartsOn: 0 | 1 } };
 export type Member = Configuration["participants"][number];
 const date = z.union([z.iso.date().refine(d => d >= "0100-01-01"), z.literal("")]);
 const phase = sections.shape.structure.shape.blocks.element.shape.phases.element.extend({
@@ -33,6 +34,16 @@ export function initial(groupId: string, athleteId?: string | null): Session {
     structure: { name: "", start: "", end: "", weekStartsOn: 1, blocks: [] },
     requestId: crypto.randomUUID(), planId: crypto.randomUUID()
   } };
+}
+
+export function newSession(context: Props, active?: PlanOption) {
+  const replacement = context.replacement;
+  if (!replacement) return initial(active?.groupId ?? context.roster[0].groupId, active?.athleteId);
+  const value = initial(replacement.groupId, replacement.athleteId);
+  const { start, end, weekStartsOn } = replacement;
+  value.draft.structure = { ...value.draft.structure, start, end, weekStartsOn };
+  for (const member of value.draft.participants) member.effectiveFrom = start;
+  return value;
 }
 
 export function restore(raw: string, { roster, options }: Props) {

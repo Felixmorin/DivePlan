@@ -1,6 +1,6 @@
 "use server";
 
-import { configurationSource, configureAnnualPlan } from "@/lib/annual-plan/service";
+import { configurationSource, configureAnnualPlan, deleteAnnualPlan } from "@/lib/annual-plan/service";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
@@ -36,5 +36,23 @@ export async function publish(input: Configuration, confirmation: string) {
     params.set("tab", "season");
     params.set("week", "1");
     return route + "?" + params;
+  });
+}
+
+type Target = { groupId: string; planId: string };
+
+export async function previewDeletion(target: Target) {
+  return result(() => deleteAnnualPlan(target));
+}
+
+export async function confirmDeletion(target: Target, confirmation: string) {
+  return result(async () => {
+    if (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation)) throw new Error("Conflit de confirmation.");
+    const deleted = await deleteAnnualPlan(target, confirmation);
+    revalidatePath(route);
+    const params = new URLSearchParams({ group: target.groupId, replace: target.planId,
+      start: deleted.start, end: deleted.end, weekStartsOn: String(deleted.weekStartsOn) });
+    if (deleted.athleteId) params.set("athlete", deleted.athleteId);
+    return route + "/configuration?" + params;
   });
 }

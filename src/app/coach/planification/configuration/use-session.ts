@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { initial, restore, type Props, type Session } from "./draft";
+import { newSession, restore, type Props, type Session } from "./draft";
 
 export function useWizardSession(props: Props, published: boolean) {
   const [context] = useState(props);
   const active = context.options.find(o => o.planId === context.season);
-  const key = "annual-configuration-v1-" + context.coachId + (active ? ":" + active.planId : "");
+  const planKey = context.replacement ? "new:" + context.replacement.id : active?.planId;
+  const key = "annual-configuration-v1-" + context.coachId + (planKey ? ":" + planKey : "");
   const [session, setSession] = useState<Session>();
   const [saved, setSaved] = useState<boolean>();
   const [dirty, setDirty] = useState(false);
@@ -30,7 +31,7 @@ export function useWizardSession(props: Props, published: boolean) {
       } catch { setSaved(false); }
       setRecovered(!!entry);
       setDirty(!!entry);
-      setSession(entry ?? initial(active?.groupId ?? context.roster[0].groupId, active?.athleteId));
+      setSession(entry ?? newSession(context, active));
     }, 0);
     return () => clearTimeout(timer);
   }, [active, context, key]);

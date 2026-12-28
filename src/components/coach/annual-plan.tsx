@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
+import { DeleteAnnualPlan } from "./delete-annual-plan";
 import { SeasonView, SeasonActions } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
 import { AnnualCompetitions, type Competitions } from "./annual-competitions";
@@ -129,6 +130,7 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
         {tab === "season" && season ? <SeasonActions plan={plan} season={season} /> :
           <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>}
         <ContextFilters options={options} plan={plan} tab={tab} current={week.number} />
+        <DeleteAnnualPlan key={plan.planId} plan={plan} options={options} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
         {Object.entries(tabs).map(([id, title]) => id === "season" && !season || id === "block" || id === "week" ? (

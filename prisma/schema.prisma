@@ -317,6 +317,7 @@ model CompetitionDive {
 }
 
 model Coach {
+  deletedAnnualPlans AnnualPlan[]
   annualRounds AnnualRound[]
   annualRevisions AnnualPlanRevision[]
   annualConstraints AnnualPlanConstraint[]
@@ -449,6 +450,9 @@ model TrainingGroup {
 
 // SQL 0036 also enforces the deferred head FK and append-only history.
 model AnnualPlan {
+  deletedAt   DateTime? @db.Timestamptz(6)
+  deletedById String?
+  deletedBy   Coach? @relation(fields: [deletedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   id          String  @id @db.Uuid
   clubId      String
   groupId     String

@@ -13,7 +13,7 @@ import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached,
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql");
 
 test("points, cibles, listes différentes et scores inconnus", () => {
   const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
@@ -1104,6 +1104,55 @@ test("annual plans on a populated disposable database", async t => {
       full = true;
     }
   });
+  await t.test("confirmed deletion frees the same group, members and dates without touching unrelated plans", async () => {
+    const structure = { ...model.structure, start: "2042-09-01", end: "2043-08-31", blocks: [] };
+    const create = async (group: boolean, ids: string[]) => {
+      const input = { ...fresh(), structure, group, source: "blank", origin: null,
+        participants: ids.map(athleteId => ({ athleteId, planId: randomUUID(), effectiveFrom: structure.start, custom: [] })) };
+      const preview = await api.configureAnnualPlan(input);
+      return api.configureAnnualPlan(input, preview.confirmation);
+    };
+    const team = await create(true, ["a"]);
+    const target = { groupId: "g", planId: team.planId };
+    const individual = await create(false, ["b"]);
+    const personal = { ...target, planId: individual.planId };
+    const previous = await api.deleteAnnualPlan(target);
+    assert.deepEqual(Array.from(previous.attached), ["a"]);
+    assert.equal((await read(target)).revision, 1);
+    await assert.rejects(create(true, ["a"]), /chevauche/);
+    await assert.rejects(api.deleteAnnualPlan(target, ""), /Conflit/);
+    await assert.rejects(api.deleteAnnualPlan({ ...target, groupId: "g2" }, previous.confirmation), /inaccessible/);
+    await assert.rejects(api.deleteAnnualPlan(personal, previous.confirmation), /Conflit/);
+    full = false;
+    await assert.rejects(api.deleteAnnualPlan(target, previous.confirmation), /FORBIDDEN/);
+    full = true;
+    const linked = { ...target, planId: team.impacts.find(p => p.athleteId === "a")!.planId };
+    await save({ ...fresh(), planId: linked.planId, action: "edit", expected: 1,
+      changes: { volumes: { mode: "CUSTOM", value: [] } } });
+    await assert.rejects(api.deleteAnnualPlan(target, previous.confirmation), /Conflit/);
+    assert.equal((await read(linked)).revision, 2);
+    const confirmation = (await api.deleteAnnualPlan(target)).confirmation;
+    await api.deleteAnnualPlan(target, confirmation);
+    await assert.rejects(read(target), /inaccessible/);
+    await assert.rejects(read({ ...linked, revision: 1 }), /inaccessible/);
+    await assert.rejects(api.configurationSource(target), /inaccessible/);
+    await assert.rejects(api.readOwnRestrictions(linked), /inaccessible/);
+    assert.equal((await read(personal)).revision, 1);
+    const listed = await api.listAnnualPlans();
+    assert.ok(!listed.some(p => p.planId === target.planId || p.planId === linked.planId));
+    const replacement = await create(true, ["a"]);
+    assert.notEqual(replacement.planId, target.planId);
+    await assert.rejects(api.deleteAnnualPlan(target, confirmation), /inaccessible/);
+    assert.equal((await read({ ...target, planId: replacement.planId })).revision, 1);
+    const history = await db.query(`SELECT revision FROM "AnnualPlanRevision" WHERE "planId"=$1`, [linked.planId]);
+    assert.equal(history.rows.length, 2);
+    const receipt = await api.deleteAnnualPlan(personal);
+    assert.equal(receipt.attached.length, 0);
+    await api.deleteAnnualPlan(personal, receipt.confirmation);
+    assert.equal((await create(false, ["b"])).athleteId, "b");
+    assert.deepEqual(await existing(), before);
+  });
+
   await t.test("coach guard, membership, club, principal, event, session and evaluation IDs", async () => {
     const create = { ...fresh(), action: "create", athleteId: "a", sections: model, goals: [] };
     full = false;

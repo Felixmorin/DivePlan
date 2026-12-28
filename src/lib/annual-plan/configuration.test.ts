@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initial, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
+import { initial, newSession, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
 import { copyBlocks, days, gaps, months, structureError } from "../../app/coach/planification/configuration/periods";
 
 const props: Props = { coachId: "coach", options: [], today: "2024-02-29",
@@ -61,3 +61,19 @@ test("standalone overlaps require explicit linkage and a linked plan cannot be r
   assert.equal(conflict([plan], draft, "a"), "");
   assert.ok(conflict([{ ...plan, templateId: draft.origin.planId }], draft, "a"));
 })
+
+test("recreation seeds only the owner and civil dates, with new IDs and a fresh schedule", () => {
+  const replacement = { id: crypto.randomUUID(), start, end, groupId: "team", weekStartsOn: 0 as const };
+  const group = newSession({ ...props, replacement });
+  assert.equal(group.step, 0);
+  assert.equal(group.draft.group, true);
+  assert.equal(group.draft.groupId, "team");
+  assert.notEqual(group.draft.planId, replacement.id);
+  assert.deepEqual(group.draft.structure, { start, end, name: "", blocks: [], weekStartsOn: 0 });
+  assert.equal(group.draft.origin, null);
+  const individual = newSession({ ...props, replacement: { ...replacement, athleteId: "a" } });
+  assert.equal(individual.draft.group, false);
+  assert.equal(individual.draft.participants[0].athleteId, "a");
+  assert.equal(individual.draft.participants[0].effectiveFrom, start);
+  assert.notEqual(individual.draft.requestId, group.draft.requestId);
+});

@@ -78,13 +78,48 @@ async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promis
     LEFT JOIN "AnnualPlan" t ON t.id=r."templateId" AND t."clubId"=p."clubId"
       AND t."groupId"=p."groupId" AND t."athleteId" IS NULL
     LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
-    WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND (r."templateId" IS NULL OR m."planId" IS NOT NULL)`,
+    WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND p."deletedAt" IS NULL AND (r."templateId" IS NULL OR m."planId" IS NOT NULL)`,
     [id, scope.clubId, scope.groupId, revision ?? null]);
   const row = rows[0];
   if (!row) throw denied();
   if (row.athleteId) await members(tx, scope, [row.athleteId]);
   if (row.model) row.model = sections.parse(row.model);
   return row;
+}
+
+// The group lock also serializes edits, enrolment and replacement. Recompute the
+// exact set at confirmation, since a member can join without changing the model.
+export async function deleteAnnualPlan(input: unknown, confirmation?: string) {
+  const { groupId, planId } = context.parse(input);
+  const write = confirmation !== undefined;
+  if (write && (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation))) throw conflict();
+  return run(groupId, write, async (tx, scope) => {
+    const head = await load(tx, scope, planId);
+    const { structure } = resolve(head.sections, head.model).data;
+    const rows = head.athleteId ? [] : (await tx.query<{
+      id: string; revision: number; athleteId: string;
+    }>(`
+      SELECT id,revision,"athleteId" FROM "AnnualPlan"
+      WHERE "templateId"=$1 AND "clubId"=$2 AND "groupId"=$3 AND "deletedAt" IS NULL
+      ORDER BY id`, [planId, scope.clubId, groupId])).rows;
+    await members(tx, scope, rows.map(p => p.athleteId));
+    const token = hash(["delete", scope, planId, head.revision, head.athleteId,
+      rows.map(p => [p.id, p.revision, p.athleteId])]);
+    if (write) {
+      if (confirmation !== token) throw conflict();
+      // Retire only the current links. Pinned revisions, copies, sessions and
+      // competition history keep their original IDs and immutable provenance.
+      const ids = [planId, ...rows.map(p => p.id)];
+      const updated = await tx.query(`
+        UPDATE "AnnualPlan" SET "deletedAt"=statement_timestamp(), "deletedById"=$4, "templateId"=NULL
+        WHERE id=ANY($1::uuid[]) AND "clubId"=$2 AND "groupId"=$3 AND "deletedAt" IS NULL
+        RETURNING id`, [ids, scope.clubId, groupId, scope.coachId]);
+      if (updated.rows.length !== ids.length) throw conflict();
+    }
+    return { confirmation: token, athleteId: head.athleteId, name: structure.name,
+      start: structure.start, end: structure.end, weekStartsOn: structure.weekStartsOn,
+      attached: rows.map(p => p.athleteId) };
+  });
 }
 
 // Only return selector metadata. Inherited dates come from the pinned revision.
@@ -107,7 +142,7 @@ export async function listAnnualPlans() {
       LEFT JOIN "AnnualPlanRevision" m ON m."planId"=t.id AND m.revision=r."templateRevision"
       CROSS JOIN LATERAL (SELECT coalesce(r.sections->'structure',m.sections->'structure') AS value) s
       WHERE g."clubId"=$1 AND c.id=$2 AND u.id=$3 AND u.email=$4 AND u."accessEnabled" AND u.role='COACH'
-        AND (p."athleteId" IS NULL OR au.id IS NOT NULL)
+        AND p."deletedAt" IS NULL AND (p."athleteId" IS NULL OR au.id IS NOT NULL)
         AND (r."templateId" IS NULL OR m."planId" IS NOT NULL)
       ORDER BY start DESC, p."athleteId" NULLS FIRST, label, p.id`,
       [clubId, coach.id, user.id, user.email]);
@@ -331,7 +366,7 @@ export async function readOwnRestrictions(input: unknown) {
       JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId"
       JOIN "User" u ON u.id=a."userId" AND u."clubId"=p."clubId"
       JOIN "TrainingGroup" g ON g.id=p."groupId" AND g."clubId"=p."clubId"
-      WHERE p.id=$1 AND p."groupId"=$2 AND p."clubId"=$3 AND a.id=$4 AND a.active
+      WHERE p.id=$1 AND p."groupId"=$2 AND p."clubId"=$3 AND a.id=$4 AND a.active AND p."deletedAt" IS NULL
         AND u.id=$5 AND u.role='ATHLETE' AND u."accessEnabled" AND u."passwordSetAt" IS NOT NULL
       FOR SHARE OF p,a,u,g`, [planId, groupId, clubId, athlete.id, user.id]);
     if (!result.rows.length) throw denied();
@@ -398,7 +433,7 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
     SELECT ${projection} FROM "AnnualPlan" p
     JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
     JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId" AND a.active
-    WHERE p."templateId"=$1 AND p."clubId"=$2 AND p."groupId"=$3 ORDER BY p.id`,
+    WHERE p."templateId"=$1 AND p."deletedAt" IS NULL AND p."clubId"=$2 AND p."groupId"=$3 ORDER BY p.id`,
     [planId, scope.clubId, scope.groupId])).rows : [];
   const template: Revision = { planId, revision: expected + 1, sections: model, goals: [],
     effectiveFrom: model.structure.start, athleteId: null, templateId: null, templateRevision: null };
@@ -510,7 +545,7 @@ async function persist(tx: Tx, scope: Scope, rows: Revision[], requestId: string
     ), updated AS (
       UPDATE "AnnualPlan" p SET revision=x.revision,"templateId"=x."templateId" FROM changes x
       WHERE x.revision>1 AND p.id=x."planId" AND p."clubId"=$2 AND p."groupId"=$3
-        AND p.revision=x.revision-1 RETURNING p.id
+        AND p."deletedAt" IS NULL AND p.revision=x.revision-1 RETURNING p.id
     ) SELECT id FROM inserted UNION ALL SELECT id FROM updated`, [batch, scope.clubId, scope.groupId]);
   if (result.rows.length !== rows.length) throw conflict();
   await tx.query(`
@@ -529,7 +564,7 @@ export async function mutateAnnualPlan(input: unknown) {
   return run(c.groupId, true, async (tx, scope) => {
     const { rows: [previous] } = await tx.query<{ revision: number; requestHash: string; athleteId: string | null }>(`
       SELECT r.revision,r."requestHash",p."athleteId" FROM "AnnualPlanRevision" r
-      JOIN "AnnualPlan" p ON p.id=r."planId"
+      JOIN "AnnualPlan" p ON p.id=r."planId" AND p."deletedAt" IS NULL
       WHERE p.id=$1 AND r."requestId"=$2 AND p."clubId"=$3 AND p."groupId"=$4 AND r."coachId"=$5`,
       [c.planId, c.requestId, scope.clubId, c.groupId, scope.coachId]);
     if (previous) {
@@ -591,7 +626,7 @@ async function checkCalendar(tx: Tx, scope: Scope, c: Configuration, templateId?
     FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
     LEFT JOIN "AnnualPlanRevision" m ON m."planId"=r."templateId" AND m.revision=r."templateRevision"
     CROSS JOIN LATERAL (SELECT coalesce(r.sections->'structure',m.sections->'structure') AS value) s
-    WHERE p."groupId"=$1 AND p."clubId"=$2
+    WHERE p."groupId"=$1 AND p."clubId"=$2 AND p."deletedAt" IS NULL
       AND (p."athleteId"=ANY($3::text[]) OR ($4 AND p."athleteId" IS NULL))
       AND ((s.value->>'start' <= $5 AND s.value->>'end' >= $6) OR p."templateId"=$7)`,
     [scope.groupId, scope.clubId, ids, c.group && !templateId, end, start, templateId ?? null]);
@@ -679,7 +714,7 @@ async function configure(tx: Tx, scope: Scope, c: Configuration) {
   if (overlaps.size) {
     const previous = await tx.query<Revision>(`
       SELECT ${projection} FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
-      WHERE p.id=ANY($1::uuid[]) AND p."groupId"=$2 AND p."clubId"=$3 AND p."templateId" IS NULL`,
+      WHERE p.id=ANY($1::uuid[]) AND p."groupId"=$2 AND p."clubId"=$3 AND p."templateId" IS NULL AND p."deletedAt" IS NULL`,
       [Array.from(overlaps.values()), scope.groupId, scope.clubId]);
     const byId = new Map(previous.rows.map(p => [p.planId, p]));
     for (const row of rows) {
@@ -721,7 +756,7 @@ export async function configureAnnualPlan(input: unknown, confirmation?: string)
       const anchor = c.source === "link" ? c.participants[0]?.planId : c.planId;
       const receipt = await tx.query<{ requestHash: string }>(`
         SELECT r."requestHash" FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id
-        WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND r."coachId"=$4 AND r."requestId"=$5`,
+        WHERE p.id=$1 AND p."clubId"=$2 AND p."groupId"=$3 AND p."deletedAt" IS NULL AND r."coachId"=$4 AND r."requestId"=$5`,
         [anchor, scope.clubId, scope.groupId, scope.coachId, c.requestId]);
       if (receipt.rows.length) {
         if (receipt.rows[0].requestHash !== hash([c, confirmation])) throw conflict();
