@@ -552,8 +552,8 @@ export async function mutateAnnualPlan(input: unknown) {
 export async function configurationRoster() {
   const { clubId, coach, user } = await requireFullAccessCoach();
   return withTransaction(async tx => {
-    const result = await tx.query<{ groupId: string; name: string; athleteId: string | null; label: string }>(`
-      SELECT g.id AS "groupId",g.name,a.id AS "athleteId",concat_ws(' ',au."firstName",au."lastName") AS label
+    const result = await tx.query<{ groupId: string; name: string; athleteId: string | null; label: string; level: string | null }>(`
+      SELECT g.id AS "groupId",g.name,a.id AS "athleteId",a.level,concat_ws(' ',au."firstName",au."lastName") AS label
       FROM "TrainingGroup" g
       JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
       JOIN "User" u ON u.id=c."userId" AND u."clubId"=c."clubId"

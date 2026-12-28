@@ -1,0 +1,385 @@
+.wizard {
+  --ink: #071d36;
+  --text: #14243b;
+  --muted: #526078;
+  --line: #d9dfe8;
+  --edge: #aab5c5;
+  --accent: #ff6045;
+  --hover: #ed4e34;
+  --link: #bd3d25;
+  --surface: #f8fafc;
+  --success: #07855f;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --gap: clamp(24px, 3.2vw, 44px);
+  color: var(--text);
+  background: white;
+  font-size: clamp(16px, 1.16vw, 18px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  margin: -16px -24px;
+  container-type: inline-size;
+}
+:global(.annual-page):has(.wizard) { background:white }
+.wizard :where(button, summary, select, [type=radio], [type=checkbox]) { cursor:pointer }
+.wizard :disabled { cursor:default }
+.wizard :where(button, :global(.identity), :global(.actions), :global(.consent), :global(.heading), :global(.bar), :global(.phase), :global(.heading) strong, :global(.heading) h2, :global(.date), :global(.reviewPeople) li, :global(.heading) + ul li) {
+  display:flex; align-items:center; gap:10px;
+}
+.wizard :where(button) { justify-content:center; font-weight:600; min-height:40px; transition:background 150ms,color 150ms,transform 100ms }
+.wizard button:enabled:active { transform:scale(.98) }
+.wizard :focus-visible { outline:3px solid #175a95; outline-offset:2px }
+.wizard svg { flex:none; stroke-width:1.85; width:21px; height:21px }
+.wizard h1,.wizard h2 { color:var(--ink); font-weight:730; line-height:1.2; letter-spacing:-.035em }
+.wizard h1 { font-size:clamp(30px,2.42vw,38px); letter-spacing:-.04em }
+.wizard h2 { font-size:clamp(23px,1.8vw,28px) }
+.wizard p { color:var(--muted); margin-top:9px; line-height:1.48 }
+.wizard strong { font-weight:650 }
+.wizard :global(.inner) { width:min(1464px,92%); margin:auto; padding:32px 0 0; min-height:calc(100dvh - var(--dock, 0px)); display:flex; flex-direction:column }
+.wizard header,.wizard :global(.heading) { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.wizard header p { font-size:clamp(18px,1.3vw,20px); margin-top:6px }
+.wizard header button { color:var(--muted); align-self:flex-start }
+.wizard header button:hover { color:var(--link) }
+.wizard :global(.body) { display:flex; flex-direction:column; flex:1; min-width:0 }
+.wizard nav { margin:clamp(30px,4.2vh,46px) auto clamp(28px,4vh,44px); width:min(100%,1180px) }
+.wizard :global(.mobileStep) { display:none }
+.wizard ol { display:flex; position:relative; padding-bottom:16px; gap:clamp(8px,1.2vw,20px); font-size:clamp(16px,1.14vw,18px) }
+.wizard ol::after { content:""; position:absolute; height:3px; border-radius:4px; background:var(--accent); bottom:0; left:0; transform:translateX(var(--offset)); width:var(--length); transition:transform 250ms var(--ease),width 250ms var(--ease) }
+.wizard ol li { display:flex; align-items:center; gap:inherit; flex:auto }
+.wizard ol li:last-child { flex:initial }
+.wizard ol li:not(:last-child)::after { content:""; height:2px; flex:1; background:linear-gradient(var(--accent),var(--accent)) left/0% 100% no-repeat var(--line); transition:background-size 220ms }
+.wizard li[data-complete=true]::after { background-size:100% 100% !important }
+.wizard ol button { font-weight:500; color:#636f82; white-space:nowrap; gap:11px }
+.wizard ol b { height:32px; width:32px; border-radius:50%; border:1.5px solid #aab5c5; display:grid; place-items:center; font-weight:600; transition:border-color 150ms,background 150ms }
+.wizard ol li[data-complete=true] button { color:var(--ink) }
+.wizard ol li[data-complete=true] b { border-color:var(--accent); color:var(--success) }
+.wizard ol svg { stroke-width:2.5; stroke-dasharray:26; animation:draw 200ms ease-out }
+@keyframes draw { from { stroke-dashoffset:26 } }
+.wizard ol [aria-current] { color:var(--link); font-weight:650 }
+.wizard ol [aria-current] b { background:var(--accent); border-color:var(--accent); color:white }
+.wizard :global(.columns) { flex:1; display:grid; grid-template-columns:minmax(300px,30.3%) minmax(0,1fr); margin-bottom:32px; min-height:clamp(360px,46vh,530px) }
+.wizard section { min-width:0; animation:slideIn 150ms var(--ease); padding-block:4px 14px }
+.wizard section:first-child { padding-right:clamp(20px,2vw,32px); border-right:1px solid var(--line) }
+.wizard section + section { padding-left:var(--gap) }
+.wizard [data-reverse=true] { --sign:-1 }
+@keyframes slideIn { from { opacity:0; transform:translateX(calc(20px * var(--sign,1))) } }
+.wizard :global(.heading) { min-height:44px; flex-wrap:wrap }
+.wizard :global(.heading) > strong { color:var(--muted); font-size:.94em }
+.wizard h2 + p { margin:10px 0 16px }
+.wizard :global(.choice) { border-bottom:1px solid var(--line); display:flex; align-items:center; gap:clamp(10px,1.1vw,18px); padding:20px 4px; min-height:94px; cursor:pointer; transition:background 150ms }
+.wizard :global(.choice):hover,.wizard tbody tr:hover,.wizard :global(.bar):hover,.wizard :global(.blockMenu) button:hover { background:#f8fafc }
+.wizard :global(.choice) svg { width:26px; height:26px }
+.wizard :global(.choice) strong { font-size:clamp(18px,1.3vw,20px); display:block; letter-spacing:-.015em }
+.wizard small { display:block; color:var(--muted); font-size:.95em; margin-top:4px }
+.wizard input:is([type=checkbox],[type=radio]) { appearance:none; display:inline-grid; place-items:center; flex:none; width:21px; height:21px; border-radius:5px; border:1.5px solid var(--edge); transition:150ms; vertical-align:middle }
+.wizard input[type=radio] { border-radius:50%; width:23px; height:23px }
+.wizard input:checked,.wizard input:indeterminate { border-color:var(--accent) }
+.wizard input[type=checkbox]:is(:checked,:indeterminate) { background:var(--accent) }
+.wizard input:is([type=radio],[type=checkbox])::before { content:""; opacity:0; transform:scale(.7); transition:150ms }
+.wizard input[type=radio]::before { width:13px; height:13px; background:var(--accent); border-radius:50% }
+.wizard input[type=checkbox]::before { width:12px; height:7px; border:solid white; border-width:0 0 2px 2px; rotate:-45deg; margin-bottom:3px }
+.wizard input[type=checkbox]:indeterminate::before { rotate:0deg; height:2px; margin:0 }
+.wizard input:is(:checked,:indeterminate)::before { opacity:1; transform:scale(1) }
+.wizard :global(.field) { display:grid; min-width:0; gap:9px; font-size:16px; font-weight:600; margin-top:24px }
+.wizard :where(select,input:not([type=checkbox],[type=radio]),:global(.date),:global(.search)) {
+  background:white; width:100%; min-width:0; height:50px; padding:0 16px; border:1px solid var(--edge);
+  border-radius:9px; font-size:clamp(16px,1.14vw,18px); font-weight:450; text-align:left; color:var(--text);
+}
+.wizard :where(select,:global(.date)) { text-overflow:ellipsis }
+.wizard :global(.date) { justify-content:space-between; line-height:1.12; gap:5px }
+.wizard [aria-invalid=true],.wizard [data-invalid=true] { border-color:#c83721 }
+.wizard :global(.datePair) { display:grid; grid-template-columns:1fr 1fr; gap:24px }
+.wizard :global(.period) { padding:22px 24px 26px; border-radius:12px; border:1px solid var(--line); margin-top:32px }
+.wizard :global(.period) :global(.heading) { min-height:26px; margin-bottom:24px }
+.wizard :global(.scroll) { overflow:auto }
+.wizard :global(.months) { display:grid; text-align:center; font-size:16px; gap:14px 0 }
+.wizard :global(.months) span { background:#ccf4ec; color:#103c40; line-height:46px; font-weight:600; border-right:2px solid white; animation:fade 300ms }
+.wizard :global(.months) span:first-child { border-radius:8px 0 0 8px }
+.wizard :global(.months) span:last-of-type { border-radius:0 8px 8px 0; border:0 }
+.wizard :global(.months) b { display:flex; align-items:center; gap:10px; margin:0 5px; font-weight:550; color:var(--muted) }
+.wizard :global(.months) b::before,.wizard :global(.months) b::after { content:""; flex:1; height:1px; background:var(--edge) }
+.wizard :global(.calendar),.wizard :global(.blockMenu) {
+  margin:0; position:fixed; inset:auto; padding:0; color:var(--ink); border:1px solid var(--line); background:white;
+  border-radius:12px; box-shadow:0 8px 30px #071d361a; animation:pop 150ms var(--ease); max-height:calc(100dvh - 20px); overflow:auto;
+}
+.wizard :global(.calendar) { width:min(360px,calc(100vw - 20px)); max-width:none }
+.wizard :global(.calendar)::backdrop { background:transparent }
+.wizard :global(.calendar) > div { padding:14px }
+.wizard :global(.calendar) strong:first-letter { text-transform:uppercase }
+.wizard :global(.calendar) button { width:40px; border-radius:100%; font-size:16px }
+.wizard :global(.calendar) button:hover { background:#fff1ee }
+.wizard :global(.days) { display:grid; grid-template-columns:repeat(7,1fr); justify-items:center; align-items:center; row-gap:4px }
+.wizard :global(.days) span { color:var(--muted); font-size:14px; padding-block:12px }
+.wizard :global(.days) [data-other=true] { color:#788599; font-weight:400 }
+.wizard :global(.days) [aria-pressed=true] { background:var(--accent); color:white }
+@keyframes pop { from { opacity:0; transform:translateY(-4px) scale(.98) } }
+@keyframes fade { from { opacity:0 } }
+.wizard :global(.outline),.wizard :global(.primary) { min-height:44px; border:1px solid var(--edge); border-radius:10px; padding:0 20px; white-space:nowrap }
+.wizard :global(.outline):hover { background:var(--surface); border-color:var(--muted) }
+.wizard :global(.primary) { color:white; background:var(--accent); border-color:transparent; min-width:174px }
+.wizard :global(.primary):hover { background:var(--hover) }
+.wizard :global(.link) { color:var(--link); min-height:40px }
+.wizard :global(.link):hover { text-decoration:underline }
+.wizard :global(.hint),.wizard details,.wizard :global(.warning) { color:var(--muted); font-size:16px; margin:14px 0 }
+.wizard summary { font-weight:600; padding-block:8px }
+.wizard :global(.track) { position:relative; overflow:hidden; background:#f1f5f9; height:46px; border-radius:8px; margin:24px 0 }
+.wizard :global(.track) button {
+  position:absolute; height:100%; display:block; white-space:pre; text-overflow:ellipsis; overflow:hidden;
+  text-align:left; text-indent:16px; border-radius:8px; border-inline:2px solid white; background:#ccf4ec;
+  transition:left 300ms var(--ease),width 300ms var(--ease),filter 150ms;
+}
+.wizard :global(.track) button:focus-visible { outline-offset:-3px }
+.wizard :global(.track) button:hover { filter:brightness(.96) }
+.wizard :global(.track) button:nth-child(5n+2) { background:#d5ebff }
+.wizard :global(.track) button:nth-child(5n+3) { background:#ede2ff }
+.wizard :global(.track) button:nth-child(5n+4) { background:#fef3c7 }
+.wizard :global(.track) button:nth-child(5n+5) { background:#fce7f3 }
+.wizard :global(.blockRow) { border:1px solid var(--line); border-radius:10px; margin-top:12px; animation:add 220ms var(--ease) }
+.wizard :global(.bar) { min-height:52px; padding:0 12px; border-radius:10px }
+.wizard :global(.toggle) { flex:1; min-width:0; justify-content:flex-start; text-align:left; gap:13px }
+.wizard :global(.toggle) span,.wizard :global(.phase) span { margin-left:auto; color:var(--muted); font-weight:450; font-size:16px }
+.wizard :global(.toggle) i { background:#14b8a6; width:12px; height:12px; flex:none; border-radius:100% }
+.wizard :global(.blockRow):nth-child(5n+2 of :global(.blockRow)) i,.wizard :global(.compact):nth-child(5n+2 of :global(.compact)) i { background:#60a5fa }
+.wizard :global(.blockRow):nth-child(5n+3 of :global(.blockRow)) i,.wizard :global(.compact):nth-child(5n+3 of :global(.compact)) i { background:#a78bfa }
+.wizard :global(.blockRow):nth-child(5n+4 of :global(.blockRow)) i,.wizard :global(.compact):nth-child(5n+4 of :global(.compact)) i { background:#f59e0b }
+.wizard :global(.blockRow):nth-child(5n+5 of :global(.blockRow)) i,.wizard :global(.compact):nth-child(5n+5 of :global(.compact)) i { background:#f472b6 }
+.wizard :global(.bar) > button:last-of-type:not(:first-child),.wizard :global(.phase) button { width:40px }
+.wizard :global(.blockMenu) { padding:6px }
+.wizard :global(.blockMenu) button { padding:4px 16px; font-size:16px; justify-content:flex-start; width:100% }
+.wizard :global(.turn) { transition:transform 220ms }
+.wizard [aria-expanded=true] :global(.turn) { transform:rotate(90deg) }
+.wizard :global(.fold) { display:grid; grid-template-rows:1fr; transition:grid-template-rows 240ms var(--ease),opacity 220ms }
+.wizard :global(.fold)[inert] { grid-template-rows:0fr; opacity:0 }
+.wizard :global(.fold) > div { min-height:0; overflow:hidden }
+.wizard :global(.inside) { padding:8px 24px 16px }
+.wizard :global(.periodFields) { display:grid; grid-template-columns:2.1fr 1fr 1fr; gap:14px; margin-bottom:12px }
+.wizard :global(.periodFields) :global(.field) { margin:0 }
+.wizard :global(.periodFields) :global(.date) { font-size:16px; padding:0 9px }
+.wizard :global(.phase) { margin-left:26px; padding-left:20px; position:relative; min-height:44px }
+.wizard :global(.phase)::before { content:""; position:absolute; left:0; top:-5px; bottom:0; width:18px; border-left:1px solid var(--line) }
+.wizard :global(.phase)::after { content:""; position:absolute; left:0; top:50%; width:18px; border-top:1px solid var(--line) }
+.wizard :global(.phase) svg { width:17px }
+.wizard :global(.actions) { justify-content:flex-end }
+.wizard :global(.phaseForm) { background:var(--surface); border-radius:10px; padding:16px; animation:add 220ms var(--ease) }
+@keyframes add { from { opacity:0; transform:translateY(-8px) } }
+.wizard :global(.search) { display:flex; align-items:center; gap:12px; margin:20px 0; color:var(--muted) }
+.wizard :global(.search) input { border:none; padding:0; height:100%; outline:none }
+.wizard :global(.search):focus-within { outline:2px solid var(--ink) }
+.wizard :global(.tableWrap) { border:1px solid var(--line); border-radius:10px; overflow:clip }
+.wizard table { border-collapse:collapse; width:100%; text-align:left }
+.wizard th { height:48px; background:var(--surface); font-size:16px; color:var(--muted); font-weight:600 }
+.wizard td { height:56px; border-top:1px solid var(--line); padding-block:6px }
+.wizard td:first-child,.wizard th:first-child { width:64px; text-align:center }
+.wizard td:last-child,.wizard th:last-child { width:30%; text-align:left; padding-right:16px }
+.wizard tbody tr { cursor:pointer }
+.wizard tr[aria-disabled=true] { cursor:default; color:var(--muted) }
+.wizard :global(.settings) td { text-align:left; padding:0 16px 0 64px; height:auto; border-top:0; cursor:auto }
+
+.wizard :global(.settings) :global(.field) { margin:8px 0; max-width:390px }
+.wizard :global(.avatar) { display:grid; place-items:center; width:36px; height:36px; flex:none; border-radius:50%; font-size:14px; font-weight:650 }
+.wizard :global(.tone0) { color:#12574d; background:#ccf4ec }
+.wizard :global(.tone1) { color:#1d4879; background:#d5ebff }
+.wizard :global(.tone2) { color:#583086; background:#ede2ff }
+.wizard :global(.tone3) { color:#804614; background:#fef3c7 }
+.wizard :global(.tone4) { color:#882759; background:#fce7f3 }
+.wizard dl > div { padding:16px 0; border-bottom:1px solid var(--line) }
+.wizard dt { font-size:16px; color:var(--muted); margin-bottom:4px }
+.wizard dd { font-weight:650 }
+.wizard :global(.compact) { border-bottom:1px solid var(--line) }
+.wizard :global(.compact) :global(.bar) { padding:0 }
+.wizard :global(.reviewPeople) { margin:24px 0 16px }
+.wizard ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 32px; margin-top:14px; font-weight:600 }
+.wizard :global(.impact) { padding:12px 0; border-bottom:1px solid var(--line) }
+.wizard :global(.consent) { margin:14px 0 }
+.wizard [role=alert],.wizard :global(.warning) { color:#a02b18; font-size:16px }
+.wizard footer { border-top:1px solid var(--line); padding:22px 0 28px; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; background:white; gap:12px }
+.wizard footer > button { min-height:50px; padding:0 28px; justify-self:start }
+.wizard footer > button:last-child { justify-self:end }
+.wizard footer > [role=alert] { grid-column:1/-1; margin:0 }
+.wizard footer [role=status] { display:flex; justify-content:center; align-items:center; gap:7px; font-size:16px; color:var(--muted) }
+.wizard footer [role=status] svg { color:var(--success) }
+.wizard :global(.primary):disabled { opacity:.68 }
+.wizard :global(.next) { transition:transform 150ms var(--ease) }
+.wizard :global(.primary):hover :global(.next) { transform:translateX(3px) }
+.wizard :global(.spin) { animation:spin 750ms linear infinite }
+@keyframes spin { to { transform:rotate(360deg) } }
+@container (max-width:1120px) {
+  .wizard :global(.periodFields) { grid-template-columns:1fr 1fr }
+  .wizard :global(.periodFields) label { grid-column:1/-1 }
+  .wizard :global(.columns) { grid-template-columns:minmax(265px,30.3%) minmax(0,1fr) }
+  .wizard :global(.choice) { gap:10px }
+  .wizard :global(.choice) svg { width:21px }
+  .wizard ol button { gap:6px; font-size:15px }
+  .wizard :global(.inner) { width:94% }
+}
+@container (max-width:900px) {
+  .wizard ol b { width:28px; height:28px }
+  .wizard ol button { font-size:14px }
+  .wizard :global(.columns) { grid-template-columns:minmax(230px,31%) minmax(0,1fr) }
+  .wizard section + section { padding-left:20px }
+  .wizard :global(.datePair),.wizard :global(.periodFields) { grid-template-columns:1fr; gap:10px }
+  .wizard :global(.toggle),.wizard :global(.phase) { flex-wrap:wrap; gap:4px 9px; padding-block:7px }
+  .wizard :global(.toggle) span,.wizard :global(.phase) span { width:100%; font-size:14px; text-align:left }
+  .wizard footer > button { padding:0 16px; min-width:0 }
+  .wizard footer [role=status] { font-size:14px }
+}
+@media (max-width:1279px) { .wizard { margin-inline:-20px } }
+@media (max-width:1023px) { .wizard { margin-inline:-16px } }
+@media (max-width:767px) { .wizard { margin-inline:-12px } }
+@container (max-width:740px) {
+  .wizard :global(.inner) { width:calc(100% - 36px); padding-top:18px }
+  .wizard header { flex-direction:column-reverse; align-items:start; gap:6px }
+  .wizard header button { font-size:14px; min-height:32px }
+  .wizard h1 { font-size:28px }
+  .wizard header p { font-size:16px }
+  .wizard h2 { font-size:22px }
+  .wizard nav { margin:22px 0 }
+  .wizard :global(.mobileStep) { display:block; font-weight:600; font-size:16px }
+  .wizard ol { margin-top:10px; padding:0 }
+  .wizard ol span,.wizard ol::after { display:none }
+  .wizard ol button { min-width:36px }
+  .wizard :global(.columns) { grid-template-columns:minmax(0,1fr); margin-bottom:0; align-content:start }
+  .wizard section:first-child { border:0; padding-right:0 }
+  .wizard section + section { padding-left:0; padding-top:12px }
+  .wizard :global(.choice) { min-height:76px; padding:12px 0 }
+  .wizard :global(.choice) strong { font-size:17px }
+  .wizard :global(.field) { margin-top:16px }
+  .wizard :global(.datePair) { gap:0 }
+  .wizard :global(.period),.wizard :global(.inside) { padding:12px }
+  .wizard :global(.phase) { margin-left:4px }
+  .wizard :global(.heading) { gap:6px }
+  .wizard th,.wizard td { font-size:14px }
+  .wizard td:first-child,.wizard th:first-child { width:42px }
+  .wizard td:last-child,.wizard th:last-child { padding-right:5px; width:26% }
+  .wizard :global(.settings) td { padding:0 8px 0 42px }
+  .wizard :global(.avatar) { width:31px; height:31px; font-size:12px }
+  .wizard ul { grid-template-columns:1fr }
+  .wizard footer { position:sticky; bottom:var(--dock,0px); z-index:3; grid-template-columns:1fr 1fr; gap:6px; padding:8px 0 max(10px,env(safe-area-inset-bottom)) }
+  .wizard footer > button { padding:0 10px; width:100%; gap:6px; font-size:15px }
+  .wizard footer [role=status] { grid-column:1/-1; grid-row:1; font-size:13px }
+  .wizard footer > [role=alert] { grid-row:2 }
+  .wizard :where(input,button,summary,select) { scroll-margin-bottom:190px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .wizard *, .wizard *::before,.wizard *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important }
+}
+
+.wizard :global(.date) { font-weight:450 }
+
+.wizard :global(.phaseForm) [role=alert] { margin-block:10px }
+.wizard :global(.toggle) strong { flex:1 }
+.wizard :global(.heading) button { flex-shrink:0 }
+.wizard :global(.bar) { gap:6px }
+.wizard :global(.date) svg { color:var(--muted) }
+.wizard :global(.field) select { padding-right:8px }
+.wizard :global(.track) button { text-overflow:ellipsis }
+.wizard :global(.search) input { border-radius:0 }
+.wizard :global(.calendar) { max-height:calc(100dvh - 22px) }
+
+@container (max-width:740px) {
+  .wizard :global(.calendar) > div { padding:9px }
+  .wizard :global(.days) button { width:min(40px, 11vw); min-height:min(40px,11vw) }
+  .wizard :global(.bar) { padding-inline:8px }
+  .wizard :global(.identity) { gap:6px }
+  .wizard :global(.phase) > strong { flex:1 }
+  .wizard :global(.phase) span { order:3 }
+}
+
+.wizard :global(.category) { display:flex; justify-content:space-between; align-items:center; gap:2px }
+.wizard :global(.category) button { width:40px; color:var(--muted) }
+.wizard :global(.category) button:hover { background:white; border-radius:8px }
+.wizard :global(.category) [aria-expanded=true] svg { transform:rotate(180deg) }
+.wizard :global(.settings) td > div { padding-bottom:18px; animation:add 220ms var(--ease) }
+.wizard td small { font-size:14px }
+.wizard :global(.columns) section > h2:first-child { min-height:44px; display:flex; align-items:center }
+.wizard :global(.periodFields) :global(.date) { white-space:nowrap; font-size:15px }
+.wizard :global(.periodFields) :global(.date) svg { width:18px }
+.wizard :global(.toggle):focus-visible { outline-offset:-2px; border-radius:7px }
+.wizard :global(.calendar) button[aria-pressed=true] { outline-offset:1px }
+.wizard :global(.calendar) button:focus:not(:focus-visible) { outline:0 }
+
+.wizard :global(.outline) { border-color:var(--edge) }
+
+@media(min-width:768px) and (max-height:910px) {
+  .wizard :global(.inner) { padding-top:26px }
+  .wizard nav { margin:22px auto 24px }
+  .wizard :global(.columns) { margin-bottom:20px }
+  .wizard footer { padding:16px 0 }
+  .wizard :global(.period) { padding:16px; margin-top:22px }
+  .wizard :global(.choice) { min-height:82px; padding:14px 2px }
+  .wizard :global(.field) { margin-top:16px }
+  .wizard section { padding-bottom:8px }
+}
+@container (min-width:741px) and (max-width:1120px) {
+  .wizard :global(.periodFields) { grid-template-columns:minmax(130px,1.3fr) repeat(2,minmax(145px,1fr)); gap:9px }
+  .wizard :global(.periodFields) label { grid-column:auto }
+  .wizard :global(.inside) { padding-inline:14px }
+  .wizard :global(.periodFields) :global(.date) { font-size:14px; padding-inline:6px }
+  .wizard :global(.periodFields) :global(.date) svg { width:16px }
+  .wizard :global(.phase) { margin-left:10px }
+}
+@container (max-width:950px) {
+  .wizard :global(.periodFields) { grid-template-columns:1fr 1fr }
+  .wizard :global(.periodFields) label { grid-column:1/-1 }
+}
+@container (max-width:740px) {
+  .wizard :global(.periodFields) { grid-template-columns:1fr }
+  .wizard :global(.category) { flex-wrap:wrap }
+  .wizard :global(.category) button { width:28px; min-height:32px }
+  .wizard :global(.tableWrap) td:last-child { width:31% }
+  .wizard :global(.tableWrap) :global(.settings) td { width:100% }
+  .wizard :global(.date) { white-space:normal }
+}
+
+.wizard :global(.field) input:focus-visible { outline-offset:-3px }
+.wizard :global(.phase) button:focus-visible, .wizard :global(.toggle):focus-visible { outline-offset:-3px }
+.wizard :global(.bar) :global(.toggle) { text-align:left }
+.wizard :global(.settings) :global(.field) :global(.date) { max-width:100% }
+
+.wizard input[type=checkbox]:disabled { background:#eef2f7 }
+.wizard :global(.identity) + small { display:block }
+.wizard :global(.choice) > span { flex:1 }
+
+.wizard :global(.days) button { width:min(40px,11vw) }
+.wizard :global(.days) button:focus-visible { outline-offset:0 }
+
+.wizard :global(.track) button:focus-visible { z-index:1 }
+.wizard footer { position:sticky; bottom:var(--dock,0px); z-index:4 }
+.wizard :where(input,button,summary,select) { scroll-margin-bottom:180px }
+
+@container (min-width:741px) and (max-width:1080px) {
+  .wizard :global(.bar) { padding-inline:8px }
+  .wizard :global(.bar) :global(.toggle) { gap:7px }
+  .wizard :global(.phase) span { font-size:14px }
+  .wizard :global(.phase) { gap:4px }
+  .wizard :global(.choice) { padding:14px 2px }
+}
+@media(min-width:768px) and (max-height:910px) {
+  .wizard nav { margin:20px auto 22px }
+  .wizard footer { padding:14px 0 }
+}
+@media(min-width:768px) and (max-height:815px) {
+  .wizard nav { margin:16px auto }
+  .wizard :global(.columns) { margin-bottom:10px }
+  .wizard :global(.inner) { padding-top:20px }
+  .wizard footer { padding:10px 0 }
+}
+
+@container (min-width:741px) and (max-width:1100px) {
+  .wizard :global(.inner) { width:calc(100% - 56px) }
+  .wizard :global(.periodFields) :global(.date) { font-size:14px }
+}
+.wizard summary:focus-visible { outline-offset:-1px }
+.wizard :global(.choice) input:disabled { opacity:.6 }
+.wizard button:disabled { cursor:default }
+
+@media(prefers-reduced-motion:no-preference) {
+  :global(html):has(.wizard)::view-transition-old(annual-removed) {
+    animation:removePeriod 200ms ease-out forwards;
+  }
+  :global(html):has(.wizard)::view-transition-group(root) { animation-duration:0s }
+  :global(html):has(.wizard)::view-transition-old(root),:global(html):has(.wizard)::view-transition-new(root) {
+    animation:none;
+    mix-blend-mode:normal;
+  }
+  @keyframes removePeriod { to { opacity:0; transform:translateY(-6px) scaleY(.85) } }
+}
