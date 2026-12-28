@@ -7,18 +7,25 @@ export type Props = Awaited<ReturnType<typeof configurationRoster>> & { options:
   replacement?: { id: string; groupId: string; athleteId?: string; start: string; end: string; weekStartsOn: 0 | 1 } };
 export type Member = Configuration["participants"][number];
 const date = z.union([z.iso.date().refine(d => d >= "0100-01-01"), z.literal("")]);
-const phase = sections.shape.structure.shape.blocks.element.shape.phases.element.extend({
+const periodFields = {
   name: z.string().max(200), start: date, end: date
-});
+};
+const block = sections.shape.structure.shape.blocks.element;
+const phase = block.shape.phases.element.extend(periodFields);
+const unfinishedGoals = z.array(sections.shape.commonGoals.element.safeExtend({
+  title: z.string().max(200), unit: z.string().max(200)
+})).max(250);
 const draftSchema = configuration.extend({
+  objectives: unfinishedGoals.optional(),
   structure: sections.shape.structure.extend({
     name: z.string().max(200), start: date, end: date,
-    blocks: z.array(phase.extend({ phases: z.array(phase).max(200) })).max(500)
+    blocks: z.array(block.extend({ ...periodFields, phases: z.array(phase).max(200) })).max(500)
   }),
-  participants: z.array(configuration.shape.participants.element.extend({ effectiveFrom: date })).max(250)
+  participants: z.array(configuration.shape.participants.element.extend({ effectiveFrom: date, objectives: unfinishedGoals.optional() })).max(250)
 });
 const session = z.object({
-  version: z.literal(2).default(2), draft: draftSchema, step: z.int().min(0).max(3),
+  version: z.union([z.literal(2), z.literal(3)]).default(2), draft: draftSchema, step: z.int().min(0).max(5),
+  imports: z.object({ blocks: z.boolean(), goals: z.boolean(), facilities: z.boolean(), schedule: z.boolean() }).optional(),
   manual: z.boolean().default(true), expanded: z.string().default(""),
   edit: z.object({ blockId: z.string(), phase }).optional()
 });
@@ -29,7 +36,7 @@ export function participant(athleteId: string, effectiveFrom: string): Member {
 }
 
 export function initial(groupId: string, athleteId?: string | null): Session {
-  return { version: 2, step: 0, expanded: "", manual: !!athleteId, draft: {
+  return { version: 3, step: 0, expanded: "", manual: !!athleteId, draft: {
     groupId, group: !athleteId, source: "blank", origin: null, participants: athleteId ? [participant(athleteId, "")] : [],
     structure: { name: "", start: "", end: "", weekStartsOn: 1, blocks: [] },
     requestId: crypto.randomUUID(), planId: crypto.randomUUID()
@@ -52,6 +59,11 @@ export function restore(raw: string, { roster, options }: Props) {
   const result = session.safeParse(decoded);
   if (!result.success) return;
   const data = result.data;
+  if (data.version === 2) {
+    if (data.step > 3) return;
+    data.step = [0, 4, 1, 5][data.step];
+    data.version = 3;
+  }
   const { groupId, participants, origin, structure } = data.draft;
   const group = roster.filter(r => r.groupId === groupId);
   if (!group.length || participants.some(p => !group.some(r => r.athleteId === p.athleteId)) ||

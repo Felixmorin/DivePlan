@@ -2,12 +2,18 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle, Trash2 } from "lucide-react";
+import { CalendarDays, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast-provider";
 import { previewDeletion, confirmDeletion } from "@/app/coach/planification/configuration/actions";
 import { dateLabel } from "@/app/coach/planification/configuration/dates";
 import type { PlanOption } from "@/lib/annual-plan/navigation";
+
+import styles from "./delete-annual-plan.module.css";
+
+function initials(label: string) {
+  return label.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toLocaleUpperCase("fr-CA");
+}
 
 type Preview = NonNullable<Awaited<ReturnType<typeof previewDeletion>>["value"]>;
 
@@ -21,6 +27,7 @@ export function DeleteAnnualPlan({ plan, options }: { plan: PlanOption; options:
   const [busy, setBusy] = useState(false);
   const target = { groupId: plan.groupId, planId: plan.planId };
 
+  const count = preview?.attached.length ?? 0;
   const linked = options.filter(p => p.templateId === plan.planId);
   const athletes = new Map(linked.map(p => [p.athleteId, p]));
 
@@ -74,31 +81,50 @@ export function DeleteAnnualPlan({ plan, options }: { plan: PlanOption; options:
     </Button>
     <dialog ref={dialog} aria-labelledby="delete-plan-title" aria-describedby="delete-plan-summary"
       onCancel={e => { if (submitting.current) e.preventDefault(); }}
-      className="m-auto max-h-[90dvh] w-[min(32rem,92vw)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-[var(--color-ink)] shadow-xl backdrop:bg-slate-950/40">
-      <h2 id="delete-plan-title" className="text-xl font-bold">Supprimer ce plan annuel ?</h2>
-      <p id="delete-plan-summary" className="mt-4 font-semibold">{plan.label} · {plan.name}<br/>
-        {dateLabel(plan.start)} – {dateLabel(plan.end)}</p>
-      {preview && <div className="mt-4 space-y-3 text-sm leading-6">
-        {preview.attached.length ? <>
-          <p>Le plan du groupe et <strong>{preview.attached.length === 1 ? "le plan individuel rattaché" :
-            "les " + preview.attached.length + " plans individuels rattachés"}</strong> seront supprimés,
-            y compris leurs personnalisations.</p>
-          <ul className="max-h-36 list-disc overflow-y-auto pl-5">
-            {linked.map(p =>
-              <li key={p.planId}>{p.label} · {p.name} ({p.start} – {p.end})</li>)}
+      className={styles.dialog}>
+      <header className={styles.heading}>
+        <span><Trash2 aria-hidden/></span>
+        <h2 id="delete-plan-title">Supprimer ce plan annuel ?</h2>
+        <button type="button" aria-label="Fermer" disabled={busy} onClick={() => dialog.current?.close()}>
+          <X aria-hidden/>
+        </button>
+      </header>
+      <div id="delete-plan-summary" className={styles.summary}>
+        <CalendarDays aria-hidden/>
+        <div>
+          <strong>{plan.label} · {plan.name}</strong>
+          <p>{dateLabel(plan.start)} – {dateLabel(plan.end)}</p>
+        </div>
+      </div>
+      {preview && <>
+        {count > 0 ? <>
+          <p>Le plan du groupe et <strong>{count === 1 ? "le plan individuel" : "les " + count + " plans individuels"}</strong>{" "}
+            seront supprimés, y compris leurs personnalisations.</p>
+          <ul className={styles.people} aria-label="Athlètes concernés" tabIndex={0}>
+            {linked.map(p => <li key={p.planId}>
+              <span aria-hidden>{initials(p.label)}</span>
+              <div>{p.label}
+                {(p.start !== plan.start || p.end !== plan.end || p.name !== plan.name) &&
+                  <small>{p.name} · {dateLabel(p.start)} – {dateLabel(p.end)}</small>}
+              </div>
+            </li>)}
           </ul>
         </> : <p>{plan.athleteId ? "Seul le plan de cet athlète sera supprimé." :
           "Seul ce plan de groupe sera supprimé."}</p>}
-        <p>Les séances réalisées, les résultats et l’historique seront conservés. La suppression libérera ces dates pour un nouveau plan.</p>
-      </div>}
-      {!preview && !error && <p className="mt-4" role="status">Vérification des rattachements…</p>}
-      {error && <p className="mt-4 text-sm font-medium text-red-800" role="alert">{error}</p>}
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <div className={styles.history}>
+          <ShieldCheck aria-hidden/>
+          <div>Les séances réalisées, les résultats et l’historique seront conservés.
+            <small>Ces dates seront disponibles pour un nouveau plan.</small>
+          </div>
+        </div>
+      </>}
+      {!preview && !error && <p role="status">Vérification des rattachements…</p>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      <div className={styles.actions}>
         <Button variant="outline" type="button" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>Annuler</Button>
-        <Button type="button" disabled={!preview || busy || !!error} onClick={confirm}
-          className="bg-red-700 text-white hover:bg-red-800">
-          {busy ? <LoaderCircle className="animate-spin" size={17}/> : <Trash2 size={17}/>}
-          {busy ? "Suppression…" : "Confirmer la suppression"}
+        <Button type="button" disabled={!preview || busy || !!error} onClick={confirm}>
+          {busy ? <LoaderCircle className="animate-spin" aria-hidden/> : <Trash2 aria-hidden/>}
+          {busy ? "Suppression…" : count ? "Supprimer les " + (count + 1) + " plans" : "Supprimer le plan"}
         </Button>
       </div>
     </dialog>

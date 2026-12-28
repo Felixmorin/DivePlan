@@ -1,3 +1,4 @@
+import { preparation, portrait } from "./preparation";
 import { z } from "zod";
 import { parseMontrealDateTimeInput, toMontrealDateTimeInputValue } from "../timezone";
 
@@ -6,13 +7,14 @@ const label = z.string().trim().min(1).max(200).regex(/^[^\0]+$/);
 const day = z.iso.date().refine(value => value >= "0100-01-01");
 const count = z.int().nonnegative();
 const period = { id, name: label, start: day, end: day };
-const block = z.strictObject({ ...period, phases: z.array(z.strictObject(period)).max(200) });
+const block = z.strictObject({ ...period, objective: z.string().max(200).optional(), phases: z.array(z.strictObject(period)).max(200) });
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
-  blocks: z.array(block).max(500)
+  draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)
 });
 const goal = z.strictObject({
-  id, title: label, category: z.enum(["TECHNICAL", "PHYSICAL", "TACTICAL", "MENTAL"]),
+  id, title: label, description: z.string().max(2000).optional(), indicator: z.string().max(200).optional(),
+  priority: z.enum(["A", "B", "C"]).optional(), domain: label.optional(), category: z.enum(["TECHNICAL", "PHYSICAL", "TACTICAL", "MENTAL"]),
   baseline: z.number().nullable(), target: z.number(), unit: label, due: day,
   status: z.enum(["PLANNED", "IN_PROGRESS", "ACHIEVED", "CANCELLED"]),
   evidence: z.string().trim().min(1).max(2000).regex(/^[^\0]+$/).optional(),
@@ -36,12 +38,12 @@ export const sections = z.strictObject({
   volumes: z.array(z.strictObject({ week: day, volume: count.nullable() })).max(1000),
   strength: z.array(z.strictObject({ week: day, focus: label })).max(1000),
   slots: z.array(slot).max(2000),
-  commonGoals: goals
+  commonGoals: goals, portrait: portrait.optional()
 });
 export type Sections = z.infer<typeof sections>;
 export type Goals = z.infer<typeof goals>;
-export type Section = keyof Sections;
-export const keys = Object.keys(sections.shape) as Section[];
+export type Section = Exclude<keyof Sections, "portrait">;
+export const keys = Object.keys(sections.shape).filter(k => k !== "portrait") as Section[];
 
 function change<T extends z.ZodType>(schema: T) {
   return z.discriminatedUnion("mode", [
@@ -184,12 +186,13 @@ export type Override = z.infer<typeof overrides>;
 export const configuration = z.strictObject({
   ...base,
   group: z.boolean(),
-  source: z.enum(["blank", "previous", "athlete", "link"]),
+  source: z.enum(["blank", "previous", "athlete", "template", "link"]),
   origin: z.strictObject({ planId: uuid, revision: version }).nullable(),
   structure,
+  objectives: goals.optional(), importSchedule: z.boolean().optional(),
   participants: z.array(z.strictObject({
     athleteId: id, planId: uuid, effectiveFrom: day,
-    custom: z.array(overrides).max(5)
+    portrait: portrait.optional(), objectives: goals.optional(), custom: z.array(overrides).max(5)
   })).max(250)
 });
 export type Configuration = z.infer<typeof configuration>;

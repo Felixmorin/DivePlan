@@ -1,6 +1,6 @@
 "use server";
 
-import { configurationSource, configureAnnualPlan, deleteAnnualPlan } from "@/lib/annual-plan/service";
+import { preparationContext, configurationSource, configureAnnualPlan, deleteAnnualPlan } from "@/lib/annual-plan/service";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
@@ -13,7 +13,7 @@ async function result<T>(work: () => Promise<T>) {
     unstable_rethrow(error);
     const message = error instanceof Error ? error.message : "";
     // Never forward SQL, validation payloads or session metadata to the browser.
-    return { error: /^(Conflit|Plan |Une |Un |Choisissez |Saison |Rattachement |Période |Objectif |Référence |Personnalisez |Sélection |Bornes |Semaine |Créneau |Objectifs |Doublon )/.test(message)
+    return { error: /^(Conflit|Plan |Une |Un |Choisissez |Saison |Rattachement |Période |Objectif |Référence |Personnalisez |Sélection |Bornes |Semaine |Créneau |Période |Vérifiez les noms et périodes |Objectifs |Doublon )/.test(message)
       ? message : "Vérifiez les champs, vos droits et la version de la saison." };
   }
 }
@@ -26,7 +26,7 @@ export async function review(input: Configuration) {
   return result(() => configureAnnualPlan(input));
 }
 
-export async function publish(input: Configuration, confirmation: string) {
+export async function createPlan(input: Configuration, confirmation: string) {
   return result(async () => {
     if (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation)) throw new Error("Confirmation requise.");
     const { planId, athleteId } = await configureAnnualPlan(input, confirmation);
@@ -55,4 +55,8 @@ export async function confirmDeletion(target: Target, confirmation: string) {
     if (deleted.athleteId) params.set("athlete", deleted.athleteId);
     return route + "/configuration?" + params;
   });
+}
+
+export async function loadPreparation(groupId: string, start: string, end: string, reference?: string) {
+  return result(() => preparationContext(groupId, start, end, reference));
 }

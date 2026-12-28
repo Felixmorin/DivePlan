@@ -52,6 +52,12 @@ function FormGoal({ value, change, view, id }: {
     const next: Goal = { ...value, title: str("title"), target: Number(str("target")), unit: str("unit"),
       due: str("due"), baseline: str("baseline") ? Number(str("baseline")) : null,
       category: str("category") as Goal["category"], status: str("status") as Goal["status"] };
+    for (const key of ["description","indicator","domain"] as const) {
+      if (str(key)) next[key] = str(key);
+      else delete next[key];
+    }
+    if (str("priority")) next.priority = str("priority") as Goal["priority"];
+    else delete next.priority;
     if (str("kind")) next.kind = str("kind") as Goal["kind"];
     else delete next.kind;
     for (const key of ["evidence","week","blockId","competitionId"] as const) {
@@ -67,6 +73,10 @@ function FormGoal({ value, change, view, id }: {
   }
   return <form id={id} className={styles.form} onSubmit={submit}>
     {field("title","Objectif")}
+    <label>Description<textarea name="description" maxLength={2000} defaultValue={value.description}/></label>
+    <label>Indicateur de réussite<input name="indicator" maxLength={200} defaultValue={value.indicator}/></label>
+    <label>Domaine<input name="domain" maxLength={200} defaultValue={value.domain}/></label>
+    {choices("priority","Priorité",{ "":"Non définie", A:"A", B:"B", C:"C" },value.priority)}
     <div className={styles.pair}>
       {choices("kind","Type",{ "": "Non précisé", ...goalKinds },value.kind)}
       {choices("category","Catégorie",disciplines,value.category)}

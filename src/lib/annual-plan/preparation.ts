@@ -1,0 +1,78 @@
+import { z } from "zod";
+import type { Configuration, Sections } from "./contracts";
+
+const date = z.iso.date();
+const text = z.string().max(1000).regex(/^[^\0]*$/);
+const minutes = z.int().min(0).max(360);
+const day = z.strictObject({ dry: minutes, water: minutes });
+const priority = z.enum(["A", "B", "C"]);
+const key = z.string().regex(/^[\w.-]{1,128}$/);
+export const portrait = z.strictObject({
+  category: text, technical: text, physical: text, dives: text, strengths: text,
+  needs: text, limits: text, objectives: text
+});
+export const preparation = z.strictObject({
+  reference: date.optional(),
+  dryStart: z.iso.time({ precision: -1 }).optional(),
+  waterStart: z.iso.time({ precision: -1 }).optional(),
+  week: z.array(day).length(7),
+  facilities: z.array(z.string().min(1).max(100)).max(40),
+  breaks: z.array(z.strictObject({ name: text, start: date, end: date, reduced: day.optional() })).max(100),
+  meets: z.array(z.strictObject({
+    name: text, start: date, end: date, priority, eventId: key.optional(),
+    entries: z.array(z.strictObject({ athleteId: key, priority })).max(250)
+  })).max(500)
+});
+export type Preparation = z.infer<typeof preparation>;
+export const emptyWeek = () => Array.from({ length: 7 }, () => ({ dry: 0, water: 0 }));
+export const emptyPreparation = (): Preparation => ({ week: emptyWeek(), breaks: [], facilities: [], meets: [] });
+
+export function totals(week: Preparation["week"]) {
+  const dry = week.reduce((sum, d) => sum + d.dry, 0);
+  const water = week.reduce((sum, d) => sum + d.water, 0);
+  return { dry, water, minutes: dry + water, days: week.filter(d => d.water || d.dry).length };
+}
+
+export function available(p: Preparation, date: string) {
+  const regular = p.week[(new Date(date).getUTCDay() + 6) % 7];
+  return p.breaks.reduce((day, b) => date < b.start || date > b.end ? day : ({
+    dry: Math.min(day.dry, b.reduced?.dry ?? 0), water: Math.min(day.water, b.reduced?.water ?? 0)
+  }), regular);
+}
+
+export function preparationError(p: Preparation, { start, end }: Sections["structure"]) {
+  if (p.reference && (p.reference < start || p.reference > end)) return "Vérifiez la date de référence.";
+  for (const item of [...p.breaks, ...p.meets]) {
+    if (!item.name.trim() || item.name.length > 200 || item.start > item.end || item.start < start || item.end > end)
+      return "Vérifiez les noms et périodes des interruptions et des compétitions.";
+  }
+}
+
+// Sessions are planned time only. No repetition counts or training sources are inferred.
+export function trainingSlots(p: Preparation, season: Sections["structure"]): Sections["slots"] {
+  const slots: Sections["slots"] = [];
+  const dryTime = p.dryStart ?? "06:00";
+  const waterTime = p.waterStart ?? "08:00";
+  const minutes = (value: string) => Number(value.slice(0,2)) * 60 + Number(value.slice(3));
+  for (let day = Date.parse(season.start); day <= Date.parse(season.end); day += 86400000) {
+    const date = new Date(day).toISOString().slice(0, 10);
+    const { dry, water } = available(p, date);
+    if (minutes(dryTime) + dry > 1440 || minutes(waterTime) + water > 1440 ||
+        (dry && water && minutes(dryTime) + dry > minutes(waterTime) && minutes(waterTime) + water > minutes(dryTime)))
+      throw new Error("Créneau en conflit le " + date + ". Ajustez les heures de début.");
+    if (dry) slots.push({ id: "dry-" + date, date, position: "P1", time: dryTime, duration: dry, content: "À sec", volume: null });
+    if (water) slots.push({ id: "pool-" + date, date, position: dry ? "P2" : "P1", time: waterTime,
+      duration: water, content: "Piscine", volume: null });
+    if (slots.length > 2000) throw new Error("Créneau en excès, réduisez la période.");
+  }
+  return slots;
+}
+
+export function checkSelection(c: Configuration) {
+  const ids = new Set(c.participants.map(a => a.athleteId));
+  for (const meet of c.structure.preparation?.meets ?? []) {
+    const members = meet.entries.map(e => e.athleteId);
+    if (new Set(members).size !== members.length || members.some(id => !ids.has(id)))
+      throw new Error("Sélection de compétition invalide.");
+  }
+}

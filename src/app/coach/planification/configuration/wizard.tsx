@@ -2,23 +2,28 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, FilePlus, Layers, Pencil, User, Users } from "lucide-react";
+import { Check, Copy, FilePlus, Layers, User } from "lucide-react";
 import { useToast } from "@/components/ui/toast-provider";
 import { configuration, overrides, seasonWeeks, type Configuration } from "@/lib/annual-plan/contracts";
 import { route } from "@/lib/annual-plan/navigation";
 import type { configureAnnualPlan } from "@/lib/annual-plan/service";
-import { publish, review, selectSource } from "./actions";
+import { emptyPreparation, preparationError, trainingSlots, type Preparation } from "@/lib/annual-plan/preparation";
+import { Schedule, Facilities, type Context } from "./training";
+import { Portrait, Objectives, Calendar } from "./objectives";
+import { Summary, Checks, Timeline, propose, warnings } from "./planning";
+import { days, iso } from "./periods";
+import { loadPreparation, createPlan, review, selectSource } from "./actions";
 import { AnnualPlanWizardLayout, Choice } from "./layout-parts";
-import { PlanDatePicker, SeasonPeriodPreview, dateLabel } from "./dates";
+import { PlanDatePicker, SeasonPeriodPreview } from "./dates";
 import { Blocks, type Removal } from "./blocks";
-import { AssignmentModeSelector, AthleteSelectionTable, Avatar, labels } from "./athletes";
+import { AssignmentModeSelector, AthleteSelectionTable, labels } from "./athletes";
 import { conflict, initial, matchingPlans, participant, type Props, type Session } from "./draft";
 import { copyBlocks, structureError, type Structure } from "./periods";
 import { useWizardSession } from "./use-session";
 
 type Preview = Awaited<ReturnType<typeof configureAnnualPlan>>;
-const sources = { blank: "Partir de zéro", previous: "Dupliquer la saison", athlete: "Copier un autre athlète",
-  link: "Utiliser un modèle" };
+const sources = { blank: "Partir de zéro", previous: "Dupliquer la saison", athlete: "Copier un plan existant",
+  link: "Rattacher à un modèle", template: "Utiliser un modèle" };
 
 export function ConfigurationWizard(props: Props) {
   const [published, setPublished] = useState(false);
@@ -42,25 +47,43 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Preview>();
-  const [extraSeason, setExtraSeason] = useState(false);
   const [reverse, setReverse] = useState(false);
   const [reached, setReached] = useState(session.step);
   const [confirmed, setConfirmed] = useState(false);
-  const [returning, setReturning] = useState(false);
   const [removed, setRemoved] = useState<Removal>();
   const sending = useRef(false);
   const { step, draft, manual, edit, expanded } = session;
   const { groupId, group, participants, structure, origin, source } = draft;
   const { start: from, end, name, blocks } = structure;
+  const [currentAthlete, inspect] = useState("");
+  const [loaded, setLoaded] = useState<{ key: string; data?: Context }>();
+  const imports = session.imports ?? { blocks: true, schedule: false, goals: false, facilities: false };
+  const prep = structure.preparation ?? emptyPreparation();
+  const reference = prep.reference;
+  const lookup = JSON.stringify([groupId, from, end, reference]);
+  const context = loaded?.key === lookup ? loaded.data : undefined;
+  useEffect(() => {
+    if (!from || !end || from > end || days(from,end) > 6999 || reference && (reference < from || reference > end)) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      loadPreparation(groupId,from,end,reference).then(r => {
+        if (active) setLoaded({ key: lookup, data: r.value });
+      }).catch(() => { if (active) setLoaded({ key: lookup }); });
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [groupId,from,end,reference,lookup]);
+  function change(values: Partial<Preparation>) {
+    patch({ structure: { ...structure, preparation: { ...prep, ...values } }, ...(values.week && { importSchedule: false }) });
+  }
   const linking = source === "link";
   const owner = group ? null : participants[0]?.athleteId;
   const groups = new Map(roster.map(r => [r.groupId, r.name]));
   const people = roster.filter(r => r.groupId === groupId && r.athleteId);
   const plans = options.filter(p => p.groupId === groupId);
   const candidates = plans.filter(p => {
-    if (linking) return !p.athleteId;
+    if (linking || source === "template") return !p.athleteId;
     if (source === "previous") return p.athleteId === owner && p.end < from;
-    return p.athleteId && p.athleteId !== owner;
+    return p.athleteId !== owner || (!owner && !!p.athleteId);
   });
   const model = plans.find(p => p.planId === origin?.planId);
   const locked = linking && (!participants.length || participants.some(p =>
@@ -71,10 +94,10 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   const busy = pending || published;
   const collective = preview?.impacts.some(p => p.revision > 1);
   const label = (id: string | null) => id ? people.find(p => p.athleteId === id)?.label : groups.get(groupId);
-  const summary = groups.get(groupId) + (name ? " · Saison " + name : "");
+  const summary = groups.get(groupId) + (from ? " · " + from.slice(0,4) + (end && end.slice(0,4) !== from.slice(0,4) ? "–" + end.slice(0,4) : "") : "");
 
   useEffect(() => {
-    if (step !== 3 || preview || !configuration.safeParse(draft).success) return;
+    if (step !== 5 || preview || !configuration.safeParse(draft).success) return;
     let stale = false;
     review(draft).then(result => {
       if (!stale) {
@@ -96,7 +119,15 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   }, [removed]);
 
   function patch(values: Partial<Configuration>, ui: Partial<Omit<Session, "draft">> = {}) {
-    storage.update({ ...session, ...ui, draft: { ...draft, ...values } });
+    const next = { ...draft, ...values };
+    if (next.source !== "link" && values.participants && next.structure.preparation) {
+      const ids = new Set(values.participants.map(p => p.athleteId));
+      const currentPrep = next.structure.preparation;
+      next.structure = { ...next.structure, preparation: { ...currentPrep,
+        meets: currentPrep.meets.map(m => ({ ...m, entries: m.entries.filter(e => ids.has(e.athleteId)) })) } };
+    }
+    storage.update({ ...session, ...ui, draft: next });
+    setReached(step);
     setError("");
     setPreview(undefined);
     setConfirmed(false);
@@ -111,7 +142,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     setError("");
     setReached(Math.max(reached, target));
     storage.update({ ...next, step: target });
-    if (target !== 1) setRemoved(undefined);
+    if (target !== 4) setRemoved(undefined);
   }
 
   function exit() {
@@ -125,10 +156,10 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     if ((participants.length || origin || edit) &&
       !window.confirm("Changer de contexte retire la source, les rattachements et les réglages individuels. Les blocs sont conservés. Continuer ?")) return;
     const next = initial(id, individual);
-    patch({ ...next.draft, structure, participants: next.draft.participants.map(p => ({ ...p, effectiveFrom: from })) },
+    inspect("");
+    patch({ ...next.draft, objectives: [], importSchedule: false, structure: { ...structure, preparation: undefined, draft: undefined }, participants: next.draft.participants.map(p => ({ ...p, effectiveFrom: from })) },
       { manual: next.manual, edit: undefined });
     setReached(0);
-    setReturning(false);
   }
 
   function dates(start: string, finish: string) {
@@ -136,28 +167,35 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     if (blocks.some(b => b.start < start || b.end > finish) && !window.confirm("Des blocs sortiront de la saison. Leurs dates seront conservées et devront être corrigées avant la création. Continuer ?")) return;
     const affected = participants.filter(p => p.effectiveFrom !== from && outside(p.effectiveFrom));
     if (affected.length && !window.confirm("Les dates de rattachement hors période seront ramenées au début du plan. Continuer ?")) return;
-    patch({ structure: { ...structure, start, end: finish }, participants: participants.map(p =>
+    const generated = (a: string, b: string) => groups.get(groupId) + " · " + a.slice(0,4) + (b && b.slice(0,4) !== a.slice(0,4) ? "–" + b.slice(0,4) : "");
+    const auto = !name || name === generated(from,end);
+    patch({ structure: { ...structure, name: auto && start ? generated(start,finish) : name, start, end: finish }, participants: participants.map(p =>
       p.effectiveFrom === from || outside(p.effectiveFrom) ? { ...p, effectiveFrom: start } : p) });
   }
 
   function select(kind: Configuration["source"], planId = "") {
-    if ((blocks.length || edit || participants.some(p => p.effectiveFrom !== from || p.custom.length || plans.some(o => o.planId === p.planId))) &&
+    if ((blocks.length || edit || draft.objectives?.length || structure.preparation || participants.some(p => p.effectiveFrom !== from || p.custom.length || plans.some(o => o.planId === p.planId))) &&
       !window.confirm("Cette source remplacera les blocs, phases et réglages de rattachement du brouillon. Continuer ?")) return;
-    function apply(target: Structure, origin: Configuration["origin"]) {
+    function apply(target: Structure, origin: Configuration["origin"], objectives: Configuration["objectives"] = []) {
       const date = kind === "link" && today > target.start && today <= target.end ? today : target.start;
-      patch({ source: kind, origin, structure: target, participants: participants.map(p => participant(p.athleteId, date)) },
+      patch({ source: kind, origin, structure: target, objectives, importSchedule: !!origin && kind !== "link" && imports.schedule, participants: participants.map(p => ({ ...participant(p.athleteId, date), portrait: p.portrait, objectives: p.objectives })) },
         { expanded: "", edit: undefined });
       setRemoved(undefined);
     }
-    if (!planId) return apply({ ...structure, blocks: [] }, null);
+    if (planId && kind !== "link" && (!from || !end || from > end)) return setError("Indiquez les dates de la nouvelle saison avant la copie.");
+    if (!planId) return apply({ ...structure, preparation: origin ? undefined : structure.preparation, blocks: [] }, null);
     start(async () => {
       try {
         const result = await selectSource(groupId, planId);
         if (!result.value) return setError(result.error!);
         const { structure: base, revision } = result.value;
         const target = kind === "link" ? base : { ...structure, weekStartsOn: base.weekStartsOn,
-          blocks: copyBlocks(base, from) };
-        apply(target, { planId, revision });
+          blocks: imports.blocks ? copyBlocks(base, from) : [],
+          preparation: { ...emptyPreparation(), week: imports.schedule ? base.preparation?.week ?? emptyPreparation().week : emptyPreparation().week,
+            facilities: imports.facilities ? base.preparation?.facilities ?? [] : [] } };
+        apply(target, { planId, revision }, kind !== "link" && imports.goals ? result.value.objectives.map(g => ({
+          ...g, id: crypto.randomUUID(), baseline: null, status: "PLANNED", due: iso(from, days(base.start, g.due)-1)
+        })) : []);
         if (kind !== "link") notify("Saison dupliquée.");
       } catch { setError("Modèle indisponible ou dates incompatibles. Réessayez."); }
     });
@@ -168,14 +206,29 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     if (!name.trim() || !from || !end || end < from) return "Indiquez une saison et une fin égale ou postérieure au début.";
     try { seasonWeeks(structure); } catch { return "La saison dépasse la durée autorisée."; }
     if (group && !linking && matchingPlans(plans, draft, null).length) return "Une saison du groupe couvre déjà cette période. Modifiez les dates ou utilisez le modèle existant.";
-    if (target < 2) return;
+
     if (structure.name.length > 200) return "Nom de saison trop long.";
     if (source !== "blank" && (!origin || !candidates.includes(model!))) return "Choisissez une source compatible avec le propriétaire et les dates.";
-    if (edit) return "Enregistrez ou annulez la phase en cours dans Modèle et blocs.";
-    const issue = structureError(structure);
-    if (issue || target < 3) return issue;
+    if (prep.reference && prep.reference > today) return "La date de référence doit être passée ou actuelle.";
+    if (target === 1) return;
+    if (target === 5 && edit) return "Enregistrez ou annulez la phase en cours dans Périodisation.";
+    if (target === 5) {
+      const problem = structureError(structure);
+      if (problem) return problem;
+    }
+    if (target >= 3) {
+      const problem = preparationError({ ...prep, meets: target < 4 ? [] : prep.meets }, structure);
+      if (problem) return problem;
+    }
+    if (target === 3 && !linking && prep.week.some(d => d.dry || d.water)) {
+      try { trainingSlots(prep, structure); }
+      catch (e) { return e instanceof Error ? e.message : "Horaire invalide."; }
+    }
+    if (target >= 4 && [...draft.objectives ?? [], ...participants.flatMap(p => p.objectives ?? [])]
+      .some(g => !g.title.trim() || !g.unit.trim() || g.due < from || g.due > end))
+      return "Vérifiez les titres, unités et échéances des objectifs.";
     if (group && !manual && (participants.length !== eligible.length || eligible.some(person =>
-      !participants.some(p => p.athleteId === person.athleteId)))) return "Actualisez la sélection à l’étape Rattacher les athlètes.";
+      !participants.some(p => p.athleteId === person.athleteId)))) return "Actualisez la sélection à l’étape Athlètes.";
     if (linking && !participants.length) return "Sélectionnez au moins un athlète à rattacher.";
     for (const p of participants) {
       const problem = conflict(plans, draft, p.athleteId);
@@ -184,26 +237,29 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       if (prior && p.planId !== prior.planId) return "Confirmez le rattachement du plan de " + label(p.athleteId) + ".";
       if (p.effectiveFrom < from || p.effectiveFrom > end) return "Vérifiez la date de rattachement de " + label(p.athleteId) + ".";
     }
-    if (!configuration.safeParse(draft).success) return "Vérifiez les noms, les périodes et la sélection.";
+    if (target === 5 && !configuration.safeParse(draft).success) return "Vérifiez les noms, les périodes et la sélection.";
   }
 
   function go(target: number) {
     if (busy || target === step) return;
     if (target < step) {
-      if (step === 3) setReturning(true);
       return navigate(target);
     }
+    if (step === 0 && target > 1) target = 1;
     const issue = validateStep(target);
     if (issue) return setError(issue);
-    if (target === 3) return verify();
-    if (target === 2 && group && !manual) {
+    if (target === 5) return verify();
+    if (step === 0 && target === 1 && group && !manual) {
       const date = linking && today > from && today <= end ? today : from;
       const included = eligible.map(person => participants.find(p => p.athleteId === person.athleteId) ?? participant(person.athleteId!, date));
       if (participants.some(p => !included.includes(p)) &&
         !window.confirm("Retirer les rattachements incompatibles avec les nouvelles dates ?")) return;
       setPreview(undefined);
       setConfirmed(false);
-      return navigate(2, { ...session, draft: { ...draft, participants: included } });
+      const ids = new Set(included.map(p => p.athleteId));
+      const next = !linking && structure.preparation ? { ...structure, preparation: { ...prep,
+        meets: prep.meets.map(m => ({ ...m, entries: m.entries.filter(e => ids.has(e.athleteId)) })) } } : structure;
+      return navigate(1, { ...session, draft: { ...draft, structure: next, participants: included } });
     }
     navigate(target);
   }
@@ -215,21 +271,20 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       if (!result.value) return setError(result.error!);
       setPreview(result.value);
       setConfirmed(false);
-      setReturning(false);
-      navigate(3);
+      navigate(5);
     });
   }
 
   function commit() {
     if (sending.current || busy) return;
-    const issue = validateStep(3);
+    const issue = validateStep(5);
     if (issue) return setError(issue);
     if (!preview) return verify();
     if (collective && !confirmed) return setError("Confirmez le rattachement des plans individuels existants.");
     sending.current = true;
     setError("");
     start(async () => {
-      const result = await publish(draft, preview.confirmation).catch(() => ({
+      const result = await createPlan(draft, preview.confirmation).catch(() => ({
         value: undefined, error: "Réponse indisponible. Réessayez avec la même confirmation."
       }));
       if (!result.value) {
@@ -271,13 +326,9 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     setRemoved(undefined);
   }
 
-  const title = (text: string, index: number) => <div className="heading"><h2>{text}</h2>
-    <button type="button" className="link" aria-label={"Modifier " + text} onClick={() => go(index)}>
-      <Pencil/>{index !== 0 && "Modifier"}</button></div>;
-  const editor = <Blocks structure={structure} change={changeBlocks} locked={locked || step === 3} review={step === 3}
+  const editor = <Blocks timeline={<Timeline structure={structure} prep={prep}/>} structure={structure} change={changeBlocks} locked={locked}
     expanded={expanded} expand={id => {
-      if (step === 3 && !id) go(1);
-      else storage.view({ expanded: id });
+      storage.view({ expanded: id });
     }} remove={remove} edit={edit} setEdit={value => { setError(""); storage.view({ edit: value }); }}/>;
   const datesFields = <>
     <div className="datePair">
@@ -293,96 +344,73 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       <option value="group">Groupe</option><option value="individual" disabled={!people.length}>Athlète</option>
     </select>
   </label>;
-  const seasonNames = new Set(options.map(o => o.name));
-  const year = Number(today.slice(0, 4));
-  for (let i = year - 1; i <= year + 2; i++) seasonNames.add(i + "–" + (i + 1));
   const seasonFields = <>
-    <label className="field">Saison
-      <select aria-invalid={!!error && !name.trim()}
-        value={seasonNames.has(name) ? name : name || extraSeason ? "__new" : ""}
-        onChange={e => {
-          const custom = e.target.value === "__new";
-          setExtraSeason(custom);
-          patch({ structure: { ...structure, name: custom ? "" : e.target.value } });
-        }}>
-        <option disabled value="">Choisir une saison</option>
-        {Array.from(seasonNames, n => <option key={n} value={n}>{n}</option>)}
-        <option value="__new">Autre saison…</option>
-      </select>
-    </label>
-    {(extraSeason || (name && !seasonNames.has(name))) && <label className="field">Nom de la saison
-      <input required maxLength={200} value={name}
-        onChange={e => patch({ structure: { ...structure, name: e.target.value } })}/>
-    </label>}
+    <label className="field">Nom du plan<input maxLength={200} value={name}
+      onChange={e => patch({ structure: { ...structure, name: e.target.value } })}/></label>
     {datesFields}
-    <details className="week"><summary>Premier jour de la semaine · {structure.weekStartsOn ? "Lundi" : "Dimanche"}</summary>
-      <select aria-label="Premier jour de la semaine" value={structure.weekStartsOn}
-        onChange={e => patch({ structure: { ...structure, weekStartsOn: e.target.value === "0" ? 0 : 1 } })}>
-        <option value={1}>Lundi</option><option value={0}>Dimanche</option>
-      </select>
+    <details className="week"><summary>Options avancées</summary>
+      <label className="field">Date de référence historique<input type="date" min={from} max={end > today ? today : end}
+        value={prep.reference ?? ""} onChange={e => change({ reference: e.target.value || undefined })}/></label>
+      <label className="field">Premier jour de la semaine<select value={structure.weekStartsOn}
+        onChange={e => patch({ structure: { ...structure, weekStartsOn: Number(e.target.value) as 0 | 1 } })}>
+        <option value="1">Lundi</option><option value="0">Dimanche</option>
+      </select></label>
     </details>
   </>;
-  const issue = step === 1 && structureError(structure);
-  const shortcut = returning && step < 3 && !validateStep(3) && (manual || !group || eligible.length === participants.length);
+  const inputs = { draft, prep, patch, change, label: (id: string) => label(id), context, people };
   let left, right;
   if (step === 0) {
     left = <>
-      <h2>Groupe</h2><p>Sélectionnez le groupe à planifier.</p>
-      {Array.from(groups, ([id, text]) => {
-        const count = roster.filter(p => p.groupId === id && p.athleteId).length;
-        return <Choice key={id} icon={Users} name="group" title={text}
-          description={count + (count === 1 ? " athlète" : " athlètes")} checked={id === groupId}
-          choose={() => switchContext(id, group ? undefined : roster.find(r => r.groupId === id)?.athleteId ?? undefined)}/>;
-      })}
+      <h2>Informations générales</h2>
+      <label className="field">Groupe<select value={groupId} onChange={e => switchContext(e.target.value, group ? undefined : roster.find(r => r.groupId === e.target.value)?.athleteId ?? undefined)}>
+        {Array.from(groups, ([id,text]) => <option key={id} value={id}>{text}</option>)}
+      </select></label>
       {mode}
       {!group && <label className="field">Athlète<select value={owner ?? ""}
         onChange={e => switchContext(groupId, e.target.value)}>
         {people.map(p => <option key={p.athleteId} value={p.athleteId!}>{p.label}</option>)}
       </select></label>}
+
+      {linking && origin ? <p>{name} · {from} – {end} · Version {origin.revision}</p> : seasonFields}
+      {group && !linking && from && end && matchingPlans(plans,draft,null).length > 0 && <p className="warning">Une saison de ce groupe couvre déjà cette période.</p>}
     </>;
     right = <>
-      <h2>Saison et dates</h2>
-      {linking && origin ? <>
-        <p>{name} · Dates du modèle</p>
-        <SeasonPeriodPreview start={from} end={end}/>
-        <button type="button" className="link" onClick={() => select("blank")}>Configurer une nouvelle saison</button>
-      </> : seasonFields}
-      {plans.some(p => !p.athleteId) && <label className="field">Rattacher à une saison de groupe existante
-        <select value={linking ? origin?.planId ?? "" : ""} onChange={e => select(e.target.value ? "link" : "blank", e.target.value)}>
-          <option value="">Nouvelle saison</option>
-          {plans.filter(p => !p.athleteId).map(p => <option key={p.planId} value={p.planId}>{p.name} · {p.start} – {p.end}</option>)}
-        </select>
-      </label>}
-    </>;
-  } else if (step === 1) {
-    left = <>
-      <h2>Point de départ</h2><p>Déterminez comment structurer la saison.</p>
-      {(["blank", "previous", "link", "athlete"] as const).map((key, index) => <div key={key}>
+      <h2>Point de départ</h2>
+      {(["blank", "previous", "template", "athlete"] as const).map((key, index) => <div key={key}>
         <Choice icon={[FilePlus, Copy, Layers, User][index]} name="source" title={sources[key]}
           description={["Créer une structure vide.", "Reprendre un plan existant.", "Choisir dans la bibliothèque.", "Reprendre un plan individuel."][index]}
-          checked={source === key} choose={() => select(key)}/>
-        {source === key && key !== "blank" && <>
+          checked={source === key || (key === "template" && linking)} choose={() => select(key)}/>
+        {(source === key || (key === "template" && linking)) && key !== "blank" && <>
+          {key === "template" && <label className="consent"><input type="checkbox" checked={linking} onChange={e => select(e.target.checked ? "link" : "template")}/>Rattacher à la saison existante avec héritage</label>}
           <label className="field">{candidates.length ? "Saison source" : "Aucune saison compatible"}
-            <select disabled={!candidates.length} value={origin?.planId ?? ""} onChange={e => select(key, e.target.value)}>
+            <select disabled={!candidates.length} value={origin?.planId ?? ""} onChange={e => select(source, e.target.value)}>
               <option value="">Choisir une saison</option>
               {candidates.map(p => <option key={p.planId} value={p.planId}>{p.label} · {p.name} · {p.start} – {p.end}</option>)}
             </select>
           </label>
-          <p className="hint">{linking ? "Le rattachement reprend les dates du modèle et conserve les personnalisations locales." :
-            "Les dates seront décalées. Objectifs, compétitions et réalisations sont exclus de la copie."}</p>
+          <p className="hint">{linking ? "Rattacher les athlètes au modèle en conservant leurs personnalisations." : "Les dates sont décalées. Les résultats et évaluations restent dans la saison d’origine."}</p>
         </>}
       </div>)}
+
+      {source !== "blank" && !linking && <>
+        <fieldset className="imports"><legend>Données à importer</legend>
+          {Object.entries({ blocks: "Blocs et phases", schedule: "Horaire prévu et cibles hebdomadaires", goals: "Objectifs communs", facilities: "Installations" }).map(([k,text]) =>
+            <label key={k}><input type="checkbox" checked={imports[k as keyof typeof imports]} disabled={!!origin}
+              onChange={e => patch({}, { imports: { ...imports, [k]: e.target.checked } })}/> {text}</label>)}
+        </fieldset>
+        {origin && <button className="link" onClick={() => select(source)}>Changer les données importées</button>}
+      </>}
     </>;
+  } else if (step === 1) {
+    left = <AthleteSelectionTable inspect={inspect} historical={!!reference} draft={draft} people={people} plans={plans} today={today}
+      change={(next, manual) => {
+        if (!group && next[0]?.athleteId !== owner && source !== "blank") return setError("Changez d’athlète à l’étape 1 pour vérifier la source.");
+        patch({ participants: next }, { manual });
+      }}/>;
+
     right = <>
-      {linking && origin && <p>{name} · {from} – {end} · Version {origin.revision}</p>}
-      {linking && !locked && seasonFields}
-      {editor}
-      {issue && <p role="alert">{issue}</p>}
-      {edit && expanded !== edit.blockId && <button type="button" className="link"
-        onClick={() => storage.view({ expanded: edit.blockId })}>Reprendre la phase en cours</button>}
-    </>;
-  } else if (step === 2) {
-    left = group ? <>
+      <Portrait {...inputs} selected={currentAthlete} inspect={inspect}/>
+    {group ? <>
       <AssignmentModeSelector manual={manual} total={people.length} choose={value => {
         const next = eligible.map(p => participants.find(m => m.athleteId === p.athleteId) ?? participant(p.athleteId!, from));
         if (!value && participants.some(p => !next.includes(p)) && !window.confirm("Retirer les rattachements en conflit ?")) return;
@@ -390,28 +418,33 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       }}/>
       {eligible.length < people.length && <p className="hint">Les athlètes en conflit sont exclus de la sélection globale.</p>}
     </> : <><h2>Plan individuel</h2><p>{label(owner ?? null)}</p>
-      {!linking && <button type="button" className="link" onClick={() => go(1)}>Choisir un modèle de groupe</button>}</>;
-    right = <AthleteSelectionTable draft={draft} people={people} plans={plans} today={today}
-      change={(next, manual) => {
-        if (!group && next[0]?.athleteId !== owner && source !== "blank") return setError("Changez d’athlète à l’étape 1 pour vérifier la source.");
-        patch({ participants: next }, { manual });
-      }}/>;
-  } else {
-    left = <>
-      {title("Résumé du plan", 0)}
-      <dl>{[["Groupe", groups.get(groupId)], ["Saison", name], ["Période", dateLabel(from) + " – " + dateLabel(end)],
-        ["Source", sources[source] + (model ? " · " + model.label + " · " + model.name + " · v" + origin?.revision : "")]]
-        .map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+      {!linking && <button type="button" className="link" onClick={() => go(0)}>Choisir un modèle de groupe</button>}</>}
     </>;
-    right = <>
+  } else if (step === 2) {
+    left = linking ? <><h2>Horaire du modèle</h2><p>Les séances suivent les réglages de rattachement de chaque athlète.</p></> : <><Schedule {...inputs}/>{loaded?.key === lookup && !context && <p role="alert">Calendrier indisponible. Saisie manuelle possible.</p>}</>;
+    right = linking ? <p>{prep.facilities.join(" · ") || "Installations héritées"}</p> : <Facilities {...inputs}/>;
+  } else if (step === 3) {
+    left = linking ? <><h2>Calendrier du modèle</h2>{prep.meets.map((m,i) => <p key={i}>{m.start} · {m.name}</p>)}</> : <Calendar {...inputs}/>;
+    right = <Objectives {...inputs}/>;
+  } else if (step === 4) {
+    left = <>
+      {!locked && <button className="outline suggest" onClick={() => {
+        if (!blocks.length || window.confirm("Remplacer les blocs actuels par une proposition modifiable ?")) {
+          patch({ structure: { ...structure, blocks: propose(draft,prep) } }, { edit: undefined, expanded: "" });
+          setRemoved(undefined);
+        }
+      }}>Proposer une structure</button>}
+
       {editor}
-      <div className="reviewPeople">
-        {title("Athlètes rattachés (" + participants.length + ")", 2)}
-        <ul>{participants.map(p => {
-          const person = label(p.athleteId) ?? "";
-          return <li key={p.athleteId}><Avatar id={p.athleteId} name={person}/>{person}</li>;
-        })}</ul>
-      </div>
+      {structureError(structure) && <p role="alert">{structureError(structure)}</p>}
+      {edit && expanded !== edit.blockId && <button type="button" className="link"
+        onClick={() => storage.view({ expanded: edit.blockId })}>Reprendre la phase en cours</button>}
+      {warnings(draft,prep).filter(w => /planifier|préparation|disponibilité/.test(w)).map((w,i) => <p key={i} className="warning">{w}</p>)}
+    </>;
+  } else {
+    left = <Summary draft={draft} prep={prep} subtitle={summary} go={go}/>;
+    right = <>
+      <Checks draft={draft} prep={prep}/>
       {preview ? <>
         <details><summary>Consulter les effets sur les {preview.impacts.length} plans concernés</summary>
           {preview.impacts.map(p => <div className="impact" key={p.planId}>
@@ -428,10 +461,10 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
 
   return <AnnualPlanWizardLayout step={step} subtitle={summary} left={left} right={right} go={go}
     reached={reached} back={() => step ? go(step - 1) : exit()} exit={exit}
-    next={() => step === 3 ? commit() : go(shortcut ? 3 : step + 1)} shortcut={shortcut}
-    busy={busy} disabled={step === 3 && (!preview || (!!collective && !confirmed))}
+    next={() => step === 5 ? commit() : go(step + 1)}
+    busy={busy} disabled={step === 5 && (!preview || (!!collective && !confirmed))}
     reverse={reverse} error={error}
-    status={removed ? <>{removed.phase ? "Phase supprimée." : "Bloc supprimé."}
+    status={published ? <><Check/>Plan annuel créé</> : removed ? <>{removed.phase ? "Phase supprimée." : "Bloc supprimé."}
       <button type="button" className="link" onClick={restoreRemoved}>Annuler</button></> :
       storage.saved === false ? <>Échec de l’enregistrement · <button type="button" onClick={storage.retry}>Réessayer</button></> :
         storage.saved ? <><Check/>Brouillon enregistré dans cet onglet.</> : "Enregistrement…"}/>;

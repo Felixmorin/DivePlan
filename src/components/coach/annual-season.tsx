@@ -125,6 +125,17 @@ export function SeasonView(props: Props) {
   }
   return <div className={styles.season}>
     <Toolbar view={props} show={show}/>
+    {season.structure.draft && <p role="status">Brouillon · Plan en préparation</p>}
+    {season.structure.preparation && <details>
+      <summary>Préparation de la saison</summary>
+      <p>{season.structure.preparation.facilities.join(" · ")}</p>
+      {season.structure.preparation.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
+      {season.structure.preparation.meets.map((m,i) => {
+        const entry = m.entries.find(e => e.athleteId === plan.athleteId);
+        if (plan.athleteId && m.entries.length && !entry) return null;
+        return <p key={i}>{entry?.priority ?? m.priority} · {m.name} · {m.start} – {m.end}</p>;
+      })}
+    </details>}
     <Highlights view={props} show={show}/>
     <Timeline view={props} edit={edit}/>
     <Overview view={props} today={today} edit={edit}/>

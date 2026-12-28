@@ -21,7 +21,7 @@ function normalize(text: string) {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-type Assignment = { draft: Configuration; people: Props["roster"]; plans: PlanOption[]; today: string;
+type Assignment = { inspect: (id: string) => void; historical: boolean; draft: Configuration; people: Props["roster"]; plans: PlanOption[]; today: string;
   change: (participants: Member[], manual: boolean) => void };
 
 export function AssignmentModeSelector({ manual, choose, total }: {
@@ -36,7 +36,7 @@ export function AssignmentModeSelector({ manual, choose, total }: {
   </>;
 }
 
-export function AthleteSelectionTable({ draft, people, plans, change, today }: Assignment) {
+export function AthleteSelectionTable({ inspect, historical, draft, people, plans, change, today }: Assignment) {
   const [settings, setSettings] = useState("");
   const [query, setQuery] = useState("");
   const { participants, group, structure, source } = draft;
@@ -64,7 +64,7 @@ export function AthleteSelectionTable({ draft, people, plans, change, today }: A
         ref={el => { if (el) el.indeterminate = selected > 0 && !all; }}
         aria-label={(all ? "Désélectionner " : "Sélectionner ") + scope}
         onChange={() => toggle(available.map(p => p.athleteId!), !all)}/>}</th>
-        <th>Athlète</th><th>Catégorie</th></tr></thead>
+        <th>Athlète</th><th>Niveau</th></tr></thead>
       <tbody>
         {!visible.length && <tr><td colSpan={3}>{query ? "Aucun résultat." : "Aucun athlète actif dans ce groupe."}</td></tr>}
         {visible.map(person => {
@@ -84,11 +84,11 @@ export function AthleteSelectionTable({ draft, people, plans, change, today }: A
             }}>
               <td><input type={group ? "checkbox" : "radio"} aria-label={person.label} checked={!!member}
                 disabled={disabled} onChange={e => toggle([id], e.target.checked)}/></td>
-              <td><div className="identity"><Avatar id={id} name={person.label}/><strong>{person.label}</strong></div>
+              <td><div className="identity"><Avatar id={id} name={person.label}/><button className="profileName" type="button" onClick={() => inspect(id)}>{person.label}</button></div>
                 {member && member.effectiveFrom !== structure.start && <small>À partir du {dateLabel(member.effectiveFrom)}</small>}
                 {member && prior && <small>Plan individuel existant · {member.planId === prior.planId ? "Confirmé" : "À confirmer"}</small>}
                 {issue && <p className="warning">{issue}</p>}</td>
-              <td><div className="category">{person.level || "—"}
+              <td><div className="category">{historical ? "—" : person.level || "—"}
                 {member && (group || linking) && !issue &&
                   <button type="button" aria-label={"Réglages de " + person.label}
                     aria-expanded={expanded}

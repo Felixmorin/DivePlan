@@ -11,7 +11,7 @@ export function Choice({ name, icon: Icon, title, description, checked, choose }
   </label>;
 }
 
-const titles = ["Groupe et dates", "Modèle et blocs", "Rattacher les athlètes", "Vérification"];
+const titles = ["Groupe et saison", "Athlètes", "Entraînement", "Objectifs et compétitions", "Périodisation", "Vérification"];
 
 function AnnualPlanStepper({ step, go, reached }: { step: number; go: (step: number) => void; reached: number }) {
   const list = useRef<HTMLOListElement>(null);
@@ -30,7 +30,7 @@ function AnnualPlanStepper({ step, go, reached }: { step: number; go: (step: num
     return () => observer.disconnect();
   }, [step]);
   return <nav aria-label="Configuration du plan">
-    <div className="mobileStep">Étape {step + 1} sur 4 · {titles[step]}</div>
+    <div className="mobileStep">Étape {step + 1} sur 6 · {titles[step]}</div>
     <ol className="steps" ref={list}>
       {titles.map((title, i) => <li key={title} data-complete={i < step}>
         <button type="button" disabled={i > reached} aria-current={i === step ? "step" : undefined}
@@ -43,10 +43,10 @@ function AnnualPlanStepper({ step, go, reached }: { step: number; go: (step: num
 }
 
 export function AnnualPlanWizardLayout({ step, subtitle, left, right, go, reached, back, next, exit, status,
-  busy, disabled, error, reverse, shortcut }: {
+  busy, disabled, error, reverse }: {
   step: number; subtitle: string; left: ReactNode; right: ReactNode; go: (step: number) => void;
   reached: number; back: () => void; next: () => void; exit: () => void; status: ReactNode;
-  busy: boolean; disabled: boolean; error: string; reverse: boolean; shortcut: boolean;
+  busy: boolean; disabled: boolean; error: string; reverse: boolean;
 }) {
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -60,9 +60,9 @@ export function AnnualPlanWizardLayout({ step, subtitle, left, right, go, reache
       </header>
       <fieldset disabled={busy} className="body">
         <AnnualPlanStepper step={step} reached={reached} go={go}/>
-        <div className="columns" data-reverse={reverse} key={step}>
+        <div className="columns" data-step={step} data-reverse={reverse} key={step}>
           <section>{left}</section>
-          <section>{right}</section>
+          {right && <section>{right}</section>}
         </div>
       </fieldset>
       <footer>
@@ -72,9 +72,9 @@ export function AnnualPlanWizardLayout({ step, subtitle, left, right, go, reache
         </button>
         <span role="status">{status}</span>
         <button type="button" className="primary" disabled={disabled || busy} onClick={next}>
-          {busy ? <LoaderCircle className="spin"/> : step === 3 && <Check/>}
-          {step === 3 ? "Créer le plan" : shortcut ? "Vérification" : "Continuer"}
-          {step !== 3 && !busy && <ArrowRight className="next"/>}
+          {busy ? <LoaderCircle className="spin"/> : step === 5 && <Check/>}
+          {step === 5 ? "Créer le plan annuel" : "Continuer"}
+          {step !== 5 && !busy && <ArrowRight className="next"/>}
         </button>
       </footer>
     </div>

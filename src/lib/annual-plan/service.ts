@@ -1,7 +1,8 @@
 import "server-only";
+import { trainingSlots, preparationError, checkSelection } from "./preparation";
 import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
-import { APP_TIME_ZONE, parseMontrealDateTimeInput } from "../timezone";
+import { APP_TIME_ZONE, parseMontrealDateTimeInput, toMontrealDateInputValue } from "../timezone";
 import { weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
 import { overlap, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
@@ -429,6 +430,7 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
     if (head.athleteId) throw denied();
     if (head.revision !== expected) throw conflict();
   }
+  if (expected) delete model.structure.draft;
   validate(model, [], model.structure.start);
   const followers = expected ? (await tx.query<Revision>(`
     SELECT ${projection} FROM "AnnualPlan" p
@@ -486,6 +488,8 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
       data = effectiveSections(resolve(source.sections, source.model).data, source.effectiveFrom);
       // Copy the schedule, never the execution, evidence or personal objectives.
       data.competitions = [];
+      delete data.portrait;
+      delete data.structure.preparation;
       data.commonGoals = [];
       for (const slot of data.slots) {
         delete slot.sessionId;
@@ -624,12 +628,43 @@ export async function configurationRoster() {
   });
 }
 
+export async function preparationContext(groupId: string, start: string, end: string, reference?: string) {
+  if (typeof groupId !== "string" || !groupId || groupId.length > 128 || (reference && reference > toMontrealDateInputValue()) || ![start, end, reference ?? start].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) ||
+      start > end || Date.parse(end) - Date.parse(start) > 6998 * 86400000) throw denied();
+  return run(groupId, false, async (tx, scope) => {
+    const calendar = await meetCalendar(tx, scope, null, start, end);
+    const visibleAt = reference && calendar.length ? new Set((await tx.query<{ id:string }>(`
+      SELECT id FROM "PlanningEvent" WHERE "clubId"=$1 AND id=ANY($2::text[])
+        AND "createdAt" < (($3::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')`,
+      [scope.clubId, calendar.map(e => e.id), reference, APP_TIME_ZONE])).rows.map(r => r.id)) : null;
+    const meets = calendar.filter(e => (!visibleAt || visibleAt.has(e.id)) && e.type === "COMPETITION" && !e.cancelled && e.date >= start && e.end <= end)
+      .map(({ id, title, date, end }) => ({ id, title, date, end }));
+    const schedule = await tx.query<{ date: string; title: string; duration: number }>(`
+      SELECT to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $3,'YYYY-MM-DD') AS date, e.title,
+        coalesce(e.duration,extract(epoch from (e."endsAt"-e."startsAt"))::int/60) AS duration
+      FROM "PlanningEvent" e WHERE e."clubId"=$1 AND e."groupId"=$2 AND e."athleteId" IS NULL
+        AND e.type='TRAINING_SCHEDULE' AND e."cancelledAt" IS NULL
+        AND e."startsAt" >= ($4::date::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
+        AND e."startsAt" < (($5::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
+        AND ($6::date IS NULL OR e."createdAt" < (($6::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC'))
+      ORDER BY e."startsAt",e.id LIMIT 5000`, [scope.clubId, groupId, APP_TIME_ZONE, start, end, reference ?? null]);
+    const assessments = await tx.query<{ id: string; date: string; rating: number; dive: string }>(`
+      SELECT DISTINCT ON (a.id) a.id, e."diveCode" AS dive, e.rating,
+        to_char(e."evaluatedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS date
+      FROM "Athlete" a JOIN "AthleteCompetitionDiveEvaluation" e ON e."athleteId"=a.id AND e."coachId"=$3
+      WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active
+        AND e."evaluatedAt" < (($5::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')
+      ORDER BY a.id,e."evaluatedAt" DESC,e.id`, [scope.clubId, groupId, scope.coachId, APP_TIME_ZONE, reference ?? toMontrealDateInputValue()]);
+    return { meets, schedule: schedule.rows, assessments: assessments.rows };
+  });
+}
+
 export async function configurationSource(input: unknown) {
   const c = context.parse(input);
   return run(c.groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, c.planId);
-    const { structure } = resolve(row.sections, row.model).data;
-    return { structure, revision: row.revision, athleteId: row.athleteId };
+    const { structure, commonGoals } = resolve(row.sections, row.model).data;
+    return { structure, objectives: [...commonGoals, ...row.goals].map(({ title, category, target, unit, due }) => ({ title, category, target, unit, due })), revision: row.revision, athleteId: row.athleteId };
   });
 }
 
@@ -706,15 +741,54 @@ async function configure(tx: Tx, scope: Scope, c: Configuration) {
     const source = resolve(origin.sections, origin.model).data;
     if (link) {
       if (origin.athleteId) throw denied();
-      if (hash(source.structure) !== hash(c.structure) && !c.participants.every(p => p.custom.includes("structure")))
+      if (hash({ ...source.structure, draft: undefined }) !== hash({ ...c.structure, draft: undefined }) && !c.participants.every(p => p.custom.includes("structure")))
         throw new Error("Personnalisez les blocs ou reprenez les dates du modèle.");
       data = source;
     } else {
       if (c.source === "previous" && (origin.athleteId !== athleteId || source.structure.end >= c.structure.start))
         throw new Error("Choisissez une saison antérieure du même propriétaire.");
-      if (c.source === "athlete" && (!origin.athleteId || origin.athleteId === athleteId)) throw denied();
-      data = duplicateSchedule(effectiveSections(source, origin.effectiveFrom), c.structure);
+      if (c.source === "template" && origin.athleteId) throw denied();
+      if (c.source === "athlete" && origin.athleteId === athleteId) throw denied();
+      if (c.importSchedule !== false) data = duplicateSchedule(effectiveSections(source, origin.effectiveFrom), c.structure);
     }
+  }
+  // A configuration creates the coach's working revision. Only a subsequent
+  // confirmed group publication releases the template.
+  if (!link) data.structure = { ...data.structure, draft: true };
+  const prep = c.structure.preparation;
+  if (link && (c.objectives?.length || c.importSchedule)) throw denied();
+  if (!link) {
+    if (prep) {
+      const issue = preparationError(prep, c.structure);
+      if (issue) throw new Error(issue);
+      checkSelection(c);
+      const repeated = new Set<string>();
+      for (const meet of prep.meets) {
+        if (meet.eventId && repeated.has(meet.eventId)) throw new Error("Référence de compétition en double.");
+        if (meet.eventId) repeated.add(meet.eventId);
+      }
+      if (prep.reference && prep.reference > toMontrealDateInputValue()) throw new Error("Période de référence future.");
+      if (prep.meets.some(m => m.eventId)) {
+        const events = await meetCalendar(tx, scope, null, c.structure.start, c.structure.end);
+        const byId = new Map(events.map(e => [e.id,e]));
+        for (const m of prep.meets) {
+          if (!m.eventId) continue;
+          const event = byId.get(m.eventId);
+          if (!event || event.cancelled || event.date !== m.start || event.end !== m.end || event.type !== "COMPETITION")
+            throw new Error("Référence de compétition modifiée.");
+        }
+      }
+      if (prep.week.some(d => d.water || d.dry)) {
+        data.slots = trainingSlots(prep, c.structure);
+      } else if (prep.breaks.length) {
+        data.slots = data.slots.filter(slot => !prep.breaks.some(b => !b.reduced && slot.date >= b.start && slot.date <= b.end));
+      }
+      data.competitions = prep.meets.flatMap(m => m.eventId &&
+        (c.group || !m.entries.length || m.entries.some(e => e.athleteId === athleteId)) ? [m.eventId] : []);
+    }
+    if (c.objectives?.some(g => g.status !== "PLANNED" || g.evaluationId || g.competitionId || g.evidence))
+      throw new Error("Objectif initial invalide.");
+    if (c.group) data.commonGoals = c.objectives ?? [];
   }
   const templateId = link ? origin!.planId : null;
   const overlaps = await checkCalendar(tx, scope, c, templateId ?? undefined);
@@ -754,6 +828,23 @@ async function configure(tx: Tx, scope: Scope, c: Configuration) {
   }
   if (link) {
     c.participants.forEach((member, i) => customizeOnJoin(rows[i], member, data, c.structure));
+  }
+  const assignments = new Map(c.participants.map(p => [p.athleteId, p]));
+  for (const row of rows) {
+    if (!row.athleteId) continue;
+    const member = assignments.get(row.athleteId)!;
+    if (member.portrait) {
+      if (row.sections.portrait) throw new Error("Un portrait existe déjà. Conservez-le avant de rattacher le plan.");
+      row.sections.portrait = member.portrait;
+    }
+    const goals = [...(!c.group && !link ? c.objectives ?? [] : []), ...member.objectives ?? []];
+    if (goals.some(g => g.status !== "PLANNED" || g.evaluationId || g.competitionId || g.evidence))
+      throw new Error("Objectif individuel invalide.");
+    row.goals = [...row.goals, ...goals];
+    if (!link && prep && c.group && prep.meets.some(m => m.entries.length)) {
+      const competitions = prep.meets.flatMap(m => m.eventId && (!m.entries.length || m.entries.some(e => e.athleteId === row.athleteId)) ? [m.eventId] : []);
+      if (competitions.length !== data.competitions.length) row.sections.competitions = competitions;
+    }
   }
   const check = await sources(tx, scope, link ? [origin!, ...rows] : rows);
   const impacts = rows.map(row => {

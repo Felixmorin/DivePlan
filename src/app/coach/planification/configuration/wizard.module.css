@@ -383,3 +383,110 @@
   }
   @keyframes removePeriod { to { opacity:0; transform:translateY(-6px) scaleY(.85) } }
 }
+
+.wizard nav { width:100% }
+.wizard ol { gap:10px; font-size:clamp(14px,1vw,17px) }
+.wizard ol li { min-width:0 }
+.wizard ol button { gap:7px; white-space:normal; line-height:1.25; text-align:left }
+.wizard ol b { flex:none }
+.wizard ol li[data-complete=true] b { color:white; background:var(--success); border-color:var(--success) }
+.wizard section,.wizard [role=alert] { animation-duration:200ms }
+.wizard :global(.columns)[data-step="4"] { grid-template-columns:minmax(0,1fr) }
+.wizard :global(.columns)[data-step="4"] section { padding-right:0; border:0 }
+.wizard :global(.suggest) { float:right; margin:0 0 12px 12px }
+.wizard :global(.annualTrack) { clear:both; overflow:auto; margin:14px 0; font-size:14px }
+.wizard :global(.annualTrack) > div { overflow:hidden }
+.wizard :global(.annualTrack) > div > div { position:relative; height:32px; background:var(--surface) }
+.wizard :global(.annualTrack) :is(span,b,strong,i) { position:absolute; min-width:2px; line-height:30px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-right:1px solid white }
+.wizard :global(.annualTrack) strong { background:#c6e5df }
+.wizard :global(.annualTrack) strong:nth-child(even) { background:#cbdcf4 }
+.wizard :global(.annualTrack) i { background:#ffe0c2 }
+.wizard :global(.annualTrack) b { background:currentColor; overflow:visible; height:5px; top:4px }
+.wizard [data-priority="A"] { color:#b73922 }
+.wizard [data-priority="B"] { color:#245895 }
+.wizard [data-priority="C"] { color:#147053 }
+.wizard :global(.imports) { margin:18px 0; display:grid; gap:12px }
+.wizard :global(.imports) legend { font-weight:650; margin-bottom:12px }
+.wizard :global(.sidePanel) { margin:0 0 0 auto; height:100dvh; max-height:100dvh; width:min(480px,100vw); max-width:100vw; padding:28px; background:white; color:var(--ink) }
+.wizard :global(.sidePanel)::backdrop { background:rgb(7 29 54 / .25) }
+.wizard :global(.sidePanel) > button { margin-top:18px }
+.wizard textarea { border:1px solid var(--edge); border-radius:8px; padding:10px; font:inherit; width:100% }
+.wizard :global(.training) { margin-top:16px; display:grid; grid-template-columns:minmax(105px,1.3fr) repeat(2,minmax(0,1fr)); text-align:center; align-items:center; gap:10px; padding-bottom:14px; border-bottom:1px solid var(--line) }
+.wizard :global(.trainingDay) { display:contents }
+.wizard :global(.trainingDay) button { justify-content:start; flex-wrap:wrap; gap:4px; text-align:left }
+.wizard :global(.trainingDay) small { color:var(--muted); font-weight:400 }
+.wizard :global(.training) input { text-align:center; height:42px; min-width:0; padding:4px }
+.wizard :global(.subheading) { margin-top:34px }
+.wizard :global(.pair) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.wizard :global(.lineItem) { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-bottom:1px solid var(--line); flex-wrap:wrap }
+.wizard :global(.lineItem) :global(.field) { flex:1; margin:0; min-width:min(160px,100%) }
+.wizard :global(.lineItem) p { margin-top:3px; font-size:.94em }
+.wizard :global(.chips) { display:flex; gap:10px; flex-wrap:wrap; margin-top:20px }
+.wizard :global(.chips) button { font-weight:500; border:1px solid var(--line); padding:6px 14px; border-radius:24px }
+.wizard :global(.chips) [aria-pressed=true] { background:#fff6f3; border-color:var(--accent); color:var(--link) }
+.wizard :global(.valid) { color:var(--success) }
+.wizard :global(.warning) { color:#995107 }
+@container (min-width:741px) {
+  .wizard :global(.columns):not([data-step="4"]) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  .wizard :global(.columns)[data-step="1"] { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) }
+}
+@container (min-width:741px) and (max-width:1180px) {
+  .wizard ol { font-size:13px; gap:5px }
+  .wizard ol b { width:26px; height:26px }
+  .wizard ol span { max-width:13ch }
+  .wizard ol button { gap:4px }
+}
+@container (max-width:740px) {
+  .wizard :global(.sidePanel) { width:100vw; height:85dvh; margin:auto 0 0; border-radius:18px 18px 0 0; padding:20px }
+  .wizard :global(.pair) { grid-template-columns:minmax(0,1fr) }
+  .wizard :global(.suggest) { float:none; margin:0 0 10px }
+  .wizard :global(.training) { font-size:14px; gap:7px }
+  .wizard :global(.trainingDay) small { display:block; width:100% }
+  .wizard button { min-height:44px }
+  .wizard footer button { white-space:normal }
+  .wizard ol { gap:4px }
+  .wizard ol button { min-width:32px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .wizard :global(.sidePanel)[open] { animation:enterPanel 200ms var(--ease) }
+  .wizard :global(.blockRow),.wizard [role=alert],.wizard :global(.warning),.wizard :global(.valid) { animation:enterRow 190ms var(--ease) }
+  @keyframes enterPanel { from { opacity:0; transform:translateX(24px) } }
+  @keyframes enterRow { from { opacity:0; transform:translateY(5px) } }
+}
+
+.wizard fieldset { border:0 }
+.wizard :global(.objective) { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted) }
+.wizard :global(.columns)[data-step="4"] :global(.heading) { margin-bottom:20px }
+.wizard dl dd { white-space:pre-wrap }
+.wizard :global(.imports) { padding:0 }
+.wizard :global(.imports) label { display:flex; align-items:center; gap:12px }
+.wizard :global(.annualTrack) > div > div:first-child { background:white }
+.wizard :global(.annualTrack) strong { padding:0 6px; border-radius:4px }
+@container (max-width:900px) {
+  .wizard :global(.objective) { display:none }
+  .wizard :global(.mobileStep) { display:block }
+  .wizard ol span,.wizard ol::after { display:none }
+}
+.wizard :global(.profileName) { text-align:left; justify-content:start; min-height:42px }
+.wizard :global(.profileName):hover { color:var(--link); text-decoration:underline }
+.wizard :global(.annualTrack) b { font-size:13px; line-height:20px; min-width:4px }
+.wizard :global(.annualTrack) > div > div:nth-child(3) { background:repeating-linear-gradient(135deg,#f7f8fb 0 4px,#ebeff5 4px 6px) }
+.wizard :global(.chips) button,.wizard :global(.imports) label { min-height:44px }
+.wizard :global(.annualTrack) :is(i,strong) { font-style:normal }
+.wizard :global(.lineItem) { overflow-wrap:anywhere }
+.wizard :global(.lineItem) > div { min-width:0 }
+.wizard :global(.columns) section { animation-duration:.2s }
+@media(prefers-reduced-motion:reduce) { .wizard :global(.columns) section { animation:none } }
+.wizard :global(.annualTrack) b { font-size:13px; line-height:20px; min-width:4px; color:var(--ink) }
+.wizard :global(.annualTrack) b[data-priority="A"] { color:#b63b28 }
+.wizard :global(.annualTrack) b[data-priority="B"] { color:#245895 }
+.wizard :global(.annualTrack) b[data-priority="C"] { color:#157058 }
+.wizard :global(.annualTrack) strong:empty { min-width:2px }
+.wizard :global(.annualTrack) strong { padding-inline:0; text-indent:6px }
+.wizard :global(.annualTrack) :is(b,i,strong) { max-width:100% }
+.wizard :global(.steps) button:focus:not(:focus-visible) { outline:0 }
+.wizard :global(.steps) button:focus-visible { border-radius:8px }
+.wizard :global(.columns) section:only-child { border:none; padding-inline:0 }
+.wizard :global(.columns) > section { min-width:0 }
+.wizard :global(.lineItem) input { min-width:0 }
+.wizard dialog { color:var(--ink) }

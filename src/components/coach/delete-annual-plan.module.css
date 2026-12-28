@@ -1,0 +1,155 @@
+.dialog {
+  --danger: #c70006;
+  --gutter: 24px;
+  width: min(632px, 94vw);
+  max-width: none;
+  max-height: 94dvh;
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 24px;
+  padding: var(--gutter) var(--gutter) 0;
+  background: white;
+  color: #051226;
+  box-shadow: 0 16px 36px #0b233a3d, 0 3px 8px #0b233a14;
+  font: 400 17px/1.4 Inter, "Segoe UI", Arial, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop {
+  background: rgb(42 73 107 / 48%);
+  backdrop-filter: blur(4px);
+}
+:global(body):has(.dialog[open]) { overflow: hidden }
+.heading, .summary, .people li, .actions, .history {
+  display: flex;
+  align-items: center;
+}
+.heading { gap: 15px; margin-bottom: 22px }
+.heading span, .people span {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.heading span {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  color: var(--danger);
+  background: #fee9e9;
+}
+.heading span svg { width: 28px; height: 28px }
+.dialog .heading h2 {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+  margin: 0;
+}
+.dialog .heading button {
+  width: 44px;
+  height: 44px;
+  margin: 0 -7px 0 auto;
+  flex: none;
+  justify-content: center;
+  border-radius: 10px;
+  color: #647084;
+}
+.heading button svg { width: 30px; height: 30px }
+.dialog .heading button:hover { background: #f1f5f9; color: #172438; text-decoration: none }
+.summary {
+  padding: 13px 20px;
+  gap: 16px;
+  border-radius: 13px;
+  background: #e9eef5;
+  margin-bottom: 16px;
+}
+.summary svg {
+  flex: none;
+  color: #0751ad;
+  width: 36px;
+  height: 36px;
+}
+.summary div { padding-left: 17px; border-left: 1px solid #8b9bb0 }
+.summary strong { display: block; font-size: 21px; line-height: 1.25; letter-spacing: -.025em }
+.summary p { color: #48576c; margin-top: 2px }
+.people {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 24px;
+  padding: 0 10px;
+  margin-top: 18px;
+  max-height: 208px;
+  overflow-y: auto;
+}
+.people li { gap: 14px; font-weight: 650 }
+.people span {
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #0a428d;
+  font-weight: 700;
+}
+.people li:nth-child(6n+2) span { background: #ffefdf; color: #44332d }
+.people li:nth-child(6n+3) span { background: #d0f2ed; color: #10374b }
+.people li:nth-child(6n+4) span { background: #d8edfc; color: #092b51 }
+.people li:nth-child(6n+5) span { background: #e7dfff; color: #2f2960 }
+.people li:nth-child(6n) span { background: #ffdee0; color: #492532 }
+.dialog small {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 400;
+  color: #59677a;
+}
+.history, .actions { border-top: 1px solid #c2cdd9; margin-top: 20px; padding-top: 18px }
+.history { align-items: flex-start; gap: 12px; font-size: 16px; font-weight: 500 }
+.history svg { width: 28px; height: 28px; color: #22944b; flex: none }
+.dialog .error { color: #991b1b; margin-top: 14px; font-weight: 600 }
+.actions {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-block: 20px var(--gutter);
+}
+.dialog .actions button {
+  height: auto;
+  min-height: 48px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  border-color: #92a1b5;
+  font-size: 17px;
+  font-weight: 700;
+  gap: 10px;
+  color: inherit;
+  box-shadow: none;
+}
+.dialog .actions button:hover { text-decoration: none }
+.dialog .actions button:last-child { background: var(--danger); color: white }
+.dialog .actions button:last-child:enabled:hover { background: #a50006 }
+.dialog :is(button,ul):focus-visible { outline: 2px solid #1359ad; outline-offset: -2px }
+@media (max-width: 600px) {
+  .dialog { --gutter: 16px; font-size: 15px; border-radius: 18px }
+  .heading { gap: 10px; margin-bottom: 16px }
+  .heading span { width: 40px; height: 40px }
+  .heading span svg { width: 23px; height: 23px }
+  .dialog .heading h2 { font-size: 22px }
+  .summary { padding: 12px; gap: 10px }
+  .summary svg { width: 26px; height: 26px }
+  .summary div { padding-left: 10px }
+  .summary strong { font-size: 17px }
+  .people { grid-template-columns: 1fr; gap: 8px; padding: 0 4px; max-height: 32dvh }
+  .people span { width: 34px; height: 34px }
+  .history { font-size: 15px; gap: 8px }
+  .dialog small { font-size: 14px }
+  .history, .actions { margin-top: 16px; padding-top: 14px }
+  .dialog .actions button { font-size: 15px; padding: 10px 12px; gap: 6px }
+}
+@media (max-width: 410px) {
+  .actions { flex-direction: column-reverse; gap: 8px }
+  .actions button { width: 100% }
+}

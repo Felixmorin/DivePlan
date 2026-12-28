@@ -13,7 +13,9 @@ export function useWizardSession(props: Props, published: boolean) {
   const [problem, setProblem] = useState(false);
   const save = useCallback((value: Session) => {
     try {
-      sessionStorage.setItem(key, JSON.stringify(value));
+      const serialized = JSON.stringify(value);
+      sessionStorage.setItem(key, serialized);
+      if (sessionStorage.getItem(key) !== serialized) throw new Error("Sauvegarde non confirmée");
       setSaved(true);
       return true;
     } catch { setSaved(false); return false; }

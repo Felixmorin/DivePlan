@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { emptyPreparation, trainingSlots, totals, checkSelection } from "./preparation";
+import { configuration } from "./contracts";
 import { initial, newSession, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
 import { copyBlocks, days, gaps, months, structureError } from "../../app/coach/planification/configuration/periods";
 
@@ -76,4 +78,66 @@ test("recreation seeds only the owner and civil dates, with new IDs and a fresh 
   assert.equal(individual.draft.participants[0].athleteId, "a");
   assert.equal(individual.draft.participants[0].effectiveFrom, start);
   assert.notEqual(individual.draft.requestId, group.draft.requestId);
+});
+
+
+test("six steps keep partial portraits, calendar and weekly time across reload", () => {
+  const current = initial("team", "a");
+  const prep = emptyPreparation();
+  prep.week[0] = { dry: 45, water: 90 };
+  prep.week[1] = { dry: 30, water: 0 };
+  assert.deepEqual(totals(prep.week), { days: 2, minutes: 165, water: 90, dry: 75 });
+  prep.breaks.push({ name:"Piscine fermée", start:"2024-01-01", end:"2024-01-01", reduced:{ dry: 30, water: 0 } });
+  const schedule = trainingSlots(prep, structure);
+  assert.deepEqual(schedule.filter(s => s.date === "2024-01-01").map(s => s.duration), [30]);
+  assert.equal(schedule.find(s => s.content && s.date === "2024-01-08")?.volume, null);
+  prep.meets.push({ name:"Coupe", start:end, end, priority:"A", entries:[{ athleteId:"a",priority:"B" }] });
+  current.draft.structure = { ...structure, preparation: prep, blocks: [{ ...block, objective:"Précision" }] };
+  current.draft.participants[0].effectiveFrom = start;
+  current.draft.participants[0].portrait = {
+    category: "A", technical:"Rotation", physical:"", dives:"", strengths:"", needs:"", limits:"", objectives:""
+  };
+  const data = configuration.parse(current.draft);
+  checkSelection(data);
+  for (let step = 0; step < 6; step++) {
+    current.step = step;
+    const saved = restore(JSON.stringify(current), { coachId:"coach", today:start, options:[], roster:[
+      { groupId:"team", name:"Groupe", athleteId:"a", label:"Test", level:null }
+    ] });
+    assert.equal(saved?.step, step);
+    assert.deepEqual(saved?.draft, current.draft);
+  }
+  assert.throws(() => checkSelection({ ...data, participants: [] }));
+});
+
+test("proposed blocks use available days and competition dates, tolerate unfinished structure and are reproducible", async () => {
+  const { propose, warnings } = await import("../../app/coach/planification/configuration/planning");
+  const draft = initial("team").draft;
+  draft.structure = { ...structure, blocks: [] };
+  const prep = emptyPreparation();
+  prep.week[1].water = 120;
+  prep.meets.push({ name: "Finale", priority:"A", entries:[], start:"2024-02-01", end:"2024-02-02" });
+  assert.equal(warnings(draft,prep).some(t => t.includes(start)),true);
+  const blocks = propose(draft,prep);
+  const next = propose(draft,prep);
+  assert.deepEqual(blocks.map(b => [b.start,b.end,b.name]), next.map(b => [b.start,b.end,b.name]));
+  assert.equal(structureError({ ...structure, blocks }), undefined);
+  assert.ok(blocks.some(b => b.start === "2024-02-01" && b.end === "2024-02-02"));
+  assert.equal(days(start,"2024-02-01")-1,33);
+  assert.equal(days(start,end),63);
+  assert.deepEqual(gaps(structure, blocks), []);
+  prep.breaks.push({ name:"Fermeture", start, end });
+  assert.equal(trainingSlots(prep,structure).length,0);
+  assert.ok(warnings({ ...draft, structure:{ ...structure,blocks } }, prep).some(m => m.includes("Fermeture")));
+});
+
+test("invalid times and double entries are rejected", () => {
+  const p = emptyPreparation();
+  p.week[0] = { dry: 90, water: 60 };
+  p.waterStart = "06:45";
+  assert.throws(() => trainingSlots(p,structure), /conflit/);
+  const entry = { athleteId:"a", priority:"C" as const };
+  p.meets.push({ name:"Finale", start, end, priority:"A", entries:[entry,entry] });
+  const draft = initial("team","a").draft;
+  assert.throws(() => checkSelection({ ...draft, structure:{ ...structure, preparation:p } }));
 });

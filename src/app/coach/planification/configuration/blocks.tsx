@@ -29,7 +29,7 @@ function PeriodFields({ value, change, phase = false, focus = false, parent }: {
   const invalid = value.start < parent.start || value.end > parent.end || value.end < value.start;
   return <div className="periodFields">
     <label className="field">{phase ? "Nom de la phase" : "Nom du bloc"}
-      <input autoFocus={focus} required maxLength={200} value={value.name} aria-invalid={!value.name.trim()}
+      <input autoFocus={focus} required maxLength={200} list={"types-" + value.id} value={value.name} aria-invalid={!value.name.trim()}
         onChange={e => change({ ...value, name: e.target.value })}/>
     </label>
     <PlanDatePicker label="Début" value={value.start} fallback={parent.start} invalid={invalid}
@@ -42,8 +42,8 @@ function PeriodFields({ value, change, phase = false, focus = false, parent }: {
 type Edit = { blockId: string; phase: Phase };
 export type Removal = { block: Block; index: number; phase?: Phase };
 
-export function Blocks({ structure, change, expanded, expand, locked, review = false, remove, edit, setEdit, embedded = false }: {
-  structure: Structure; change: (blocks: Block[]) => void; expanded: string; expand: (id: string) => void;
+export function Blocks({ timeline, structure, change, expanded, expand, locked, review = false, remove, edit, setEdit, embedded = false }: {
+  structure: Structure; timeline?: React.ReactNode; change: (blocks: Block[]) => void; expanded: string; expand: (id: string) => void;
   locked: boolean; review?: boolean; embedded?: boolean; remove: (item: Removal) => void; edit?: Edit; setEdit: (edit?: Edit) => void;
 }) {
   const { blocks } = structure;
@@ -82,7 +82,7 @@ export function Blocks({ structure, change, expanded, expand, locked, review = f
       {review ? <button type="button" className="link" onClick={() => expand("")}><Pencil/>Modifier</button> :
         !locked && <button className="outline" type="button" onClick={() => add()}><Plus/>Ajouter un bloc</button>}
     </div>
-    {!embedded && <BlockTimeline structure={structure} open={id => show(id)}/>}
+    {!embedded && (timeline ?? <BlockTimeline structure={structure} open={id => show(id)}/>)}
     {!blocks.length && <p className="hint">Aucun bloc défini.</p>}
     {blocks.map((block, index) => {
       const open = expanded === block.id;
@@ -104,6 +104,7 @@ export function Blocks({ structure, change, expanded, expand, locked, review = f
             <ChevronRight className="turn"/><i/><strong>{block.name || "Nouveau bloc"}</strong>
             {(!open || locked) && <span>{dateLabel(block.start)} – {dateLabel(block.end)}</span>}
           </button>
+          {block.objective && <small className="objective">{block.objective}</small>}
           {!locked && <>
             <button type="button" aria-label={"Actions du bloc " + block.name} popoverTarget={menuId}
               onClick={e => {
@@ -121,12 +122,15 @@ export function Blocks({ structure, change, expanded, expand, locked, review = f
                 }
               }}>
               <button type="button" onClick={() => add(block)}><Copy/>Dupliquer</button>
-              <button type="button" onClick={e => discard(e.currentTarget.closest(".blockRow"), { block, index })}><Trash2/>Supprimer</button>
+              <button type="button" onClick={e => { if (window.confirm("Supprimer ce bloc et ses phases ?")) discard(e.currentTarget.closest(".blockRow"), { block, index }); }}><Trash2/>Supprimer</button>
             </div>
           </>}
         </div>
         <div className="fold" inert={!open}><div><div className="inside">
           {!locked && <PeriodFields value={block} change={update} focus={focus === block.id} parent={structure}/>}
+          {!locked && <label className="field">Objectif principal<input value={block.objective ?? ""} maxLength={200}
+            onChange={e => update({ ...block, objective: e.target.value })}/></label>}
+          <datalist id={"types-" + block.id}>{["Préparation générale", "Préparation spécifique", "Précompétition", "Compétition", "Transition", "Récupération", "Développement technique"].map(t => <option key={t}>{t}</option>)}</datalist>
           {block.phases.map((phase, i) => <div className="phase" key={phase.id}>
             {!locked && <button type="button" aria-label={"Modifier " + phase.name} onClick={() => begin(phase)}><Pencil/></button>}
             <strong>{phase.name}</strong><span>{dateLabel(phase.start)} – {dateLabel(phase.end)}</span>

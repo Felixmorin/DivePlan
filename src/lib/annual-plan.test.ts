@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
 import { breakdown } from "./annual-plan/season";
+import * as preparationTools from "./annual-plan/preparation";
 import * as contracts from "./annual-plan/contracts";
 import { defaultReplaySettings, replayEdition } from "./replay/edition-2026";
 import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached, sumPoints, targetPoints } from "./annual-plan/competition";
@@ -167,7 +168,7 @@ test("annual plans on a populated disposable database", async t => {
   let full = true;
   let queries = 0;
   const modules: Record<string, unknown> = {
-    "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./sources": sources,
+    "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./preparation": preparationTools, "./sources": sources,
     "@/lib/db": { withTransaction: (work: (tx: unknown) => Promise<unknown>) => db.transaction(tx => work({
       query: (statement: string, args: unknown[]) => {
         queries++;
@@ -943,7 +944,23 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(setup({ ...one, participants: [{ ...one.participants[0], athleteId: "z" }] }), /inaccessible/);
     await assert.rejects(setup({ ...one, groupId: "g2" }), /inaccessible/);
     const personal = { groupId: "g", planId: one.planId };
-    const individual = await publishConfig(one);
+    await assert.rejects(api.preparationContext("g2",season.start,season.end), /inaccessible/);
+    const context = await api.preparationContext("g",season.start,season.end);
+    assert.equal(context.meets.length,0);
+    const { emptyPreparation } = preparationTools;
+    const preparation = emptyPreparation();
+    preparation.week[0].water = 90;
+    preparation.meets.push({ name:"Coupe", priority:"A", start:season.end, end:season.end,
+      entries:[{ athleteId:"z", priority:"B" }] });
+    const complete = { ...one, structure:{ ...season, preparation } };
+    await assert.rejects(setup(complete), /compétition/);
+    preparation.meets[0].entries[0].athleteId = "a";
+    const individual = await publishConfig(complete);
+    const created = await read({ groupId:"g",planId:individual.planId });
+    assert.equal(created.data.structure.preparation?.week[0].water,90);
+    assert.equal(created.data.structure.draft,true);
+    assert.equal(created.data.slots[0].duration,90);
+    assert.equal(created.data.slots[0].volume,null);
     assert.equal((await read({ groupId: "g", planId: individual.planId })).athleteId, "a");
     await assert.rejects(setup({ ...one, ...fresh() }), /déjà/);
     const template = { ...one, ...fresh(), group: true, participants: [] };
