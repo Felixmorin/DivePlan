@@ -1,4 +1,5 @@
-.dialog {
+/* Les styles du dialogue ouvert priment sur la remise à zéro de la navigation coach. */
+.dialog[open] {
   --danger: #c70006;
   --gutter: 24px;
   width: min(632px, 94vw);
@@ -17,7 +18,7 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.dialog::backdrop {
+.dialog[open]::backdrop {
   background: rgb(42 73 107 / 48%);
   backdrop-filter: blur(4px);
 }
@@ -50,7 +51,7 @@
 .dialog .heading button {
   width: 44px;
   height: 44px;
-  margin: 0 -7px 0 auto;
+  margin: 0 0 0 auto;
   flex: none;
   justify-content: center;
   border-radius: 10px;
@@ -133,7 +134,7 @@
 .dialog .actions button:last-child:enabled:hover { background: #a50006 }
 .dialog :is(button,ul):focus-visible { outline: 2px solid #1359ad; outline-offset: -2px }
 @media (max-width: 600px) {
-  .dialog { --gutter: 16px; font-size: 15px; border-radius: 18px }
+  .dialog[open] { --gutter: 16px; font-size: 15px; border-radius: 18px }
   .heading { gap: 10px; margin-bottom: 16px }
   .heading span { width: 40px; height: 40px }
   .heading span svg { width: 23px; height: 23px }
