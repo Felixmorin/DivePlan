@@ -42,9 +42,9 @@ function PeriodFields({ value, change, phase = false, focus = false, parent }: {
 type Edit = { blockId: string; phase: Phase };
 export type Removal = { block: Block; index: number; phase?: Phase };
 
-export function Blocks({ structure, change, expanded, expand, locked, review = false, remove, edit, setEdit }: {
+export function Blocks({ structure, change, expanded, expand, locked, review = false, remove, edit, setEdit, embedded = false }: {
   structure: Structure; change: (blocks: Block[]) => void; expanded: string; expand: (id: string) => void;
-  locked: boolean; review?: boolean; remove: (item: Removal) => void; edit?: Edit; setEdit: (edit?: Edit) => void;
+  locked: boolean; review?: boolean; embedded?: boolean; remove: (item: Removal) => void; edit?: Edit; setEdit: (edit?: Edit) => void;
 }) {
   const { blocks } = structure;
   const [focus, setFocus] = useState("");
@@ -82,7 +82,7 @@ export function Blocks({ structure, change, expanded, expand, locked, review = f
       {review ? <button type="button" className="link" onClick={() => expand("")}><Pencil/>Modifier</button> :
         !locked && <button className="outline" type="button" onClick={() => add()}><Plus/>Ajouter un bloc</button>}
     </div>
-    <BlockTimeline structure={structure} open={id => show(id)}/>
+    {!embedded && <BlockTimeline structure={structure} open={id => show(id)}/>}
     {!blocks.length && <p className="hint">Aucun bloc défini.</p>}
     {blocks.map((block, index) => {
       const open = expanded === block.id;

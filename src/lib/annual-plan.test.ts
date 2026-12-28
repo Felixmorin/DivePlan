@@ -80,6 +80,21 @@ const goal: contracts.Goals[number] = {
 };
 const fresh = () => ({ groupId: "g", planId: randomUUID(), requestId: randomUUID() });
 
+test("season deduplication counts a linked session only once and preserves separate unlinked slots", () => {
+  const start = "2040-02-29";
+  const pool = { date: start, pool: true, dryland: false, volume: 30, sourceId: "linked" };
+  const meet = { id: "event", title: "Coupe", date: start, location: null };
+  const structure = { ...model.structure, start, end: start, blocks: [] };
+  const { annual } = breakdown({ ...model, structure }, {
+    sessions: [pool, pool, { ...pool, sourceId: undefined }, { ...pool, sourceId: undefined }],
+    meets: [meet, meet]
+  }, contracts.seasonWeeks(structure), start);
+  assert.equal(annual.days, 1);
+  assert.equal(annual.pool, 3);
+  assert.equal(annual.competitions, 1);
+  assert.equal(annual.dives, 90);
+});
+
 test("civil weeks include partial boundaries, leap day and DST, without a fixed season length", () => {
   const weeks = (start: string, end: string) => contracts.seasonWeeks({ ...model.structure, start, end });
   assert.equal(weeks("2028-02-29", "2028-02-29").length, 1);
@@ -1104,6 +1119,40 @@ test("annual plans on a populated disposable database", async t => {
       full = true;
     }
   });
+  await t.test("season editor checks goals, access, group confirmation and local overrides", async () => {
+    const root = fresh();
+    const attached = { athleteId:"a", planId:randomUUID(), effectiveFrom:model.structure.start };
+    const proposal = { ...root, expected:0, action:"publish", sections:model, add:[attached] };
+    await save({ ...proposal, confirmation:await confirmed(proposal) });
+    const owner = { planId:root.planId, groupId:root.groupId };
+    const child = { ...owner, planId:attached.planId };
+    const change = { ...child, requestId:randomUUID(), expected:1, goals:[{ ...goal, kind:"PROCESS", competitionId:"meet" }] };
+    full = false;
+    try { await assert.rejects(api.changeAnnualSeason(change), /FORBIDDEN/); } finally { full = true; }
+    await assert.rejects(api.changeAnnualSeason({ ...change, groupId:"g2" }), /inaccessible/);
+    await assert.rejects(api.changeAnnualSeason({ ...change, goals:[{ ...goal, competitionId:"foreign-meet" }] }));
+    assert.equal((await read(child)).revision,1);
+    const custom = { ...model.structure, name:"Adaptation" };
+    const own = await api.changeAnnualSeason({ ...change, structure:custom });
+    assert.equal(own.saved?.revision,2);
+    const collective = { ...owner, requestId:randomUUID(), expected:1,
+      structure:{ ...model.structure, name:"Collectif" }, goals:[{ ...goal, id:"team-goal", evaluationId:undefined, kind:"OUTCOME" }] };
+    const preview = (await api.changeAnnualSeason(collective)).preview!;
+    assert.equal(preview.impacts[0].custom.join(),"structure");
+    assert.equal((await read(owner)).revision,1);
+    await assert.rejects(api.changeAnnualSeason({ ...collective, goals:[] },preview.confirmation), /Conflit/);
+    assert.equal((await api.changeAnnualSeason(collective,preview.confirmation)).saved?.revision,2);
+    const linked = await read(child);
+    assert.equal(linked.data.structure.name,"Adaptation");
+    assert.equal(linked.goals[0].kind,"PROCESS");
+    assert.equal(linked.data.commonGoals[0].kind,"OUTCOME");
+    assert.equal(linked.data.slots[0].planningEventId,"evt");
+    assert.equal(linked.data.volumes[0].volume,50);
+    await assert.rejects(api.changeAnnualSeason(change), /Conflit/);
+    await api.changeAnnualSeason({ ...child, expected:linked.revision, requestId:randomUUID(), goals:[] });
+    assert.equal((await read(child)).goals.length,0);
+  });
+
   await t.test("confirmed deletion frees the same group, members and dates without touching unrelated plans", async () => {
     const structure = { ...model.structure, start: "2042-09-01", end: "2043-08-31", blocks: [] };
     const create = async (group: boolean, ids: string[]) => {

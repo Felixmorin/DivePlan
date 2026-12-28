@@ -16,7 +16,7 @@ import {
 import { requireAthlete, requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
 import {
-  applyChanges, command, configuration, context, duplicateSchedule, effectiveSections, keys, publication, readInput, resolve, seasonWeeks, sections, unique, validate,
+  applyChanges, command, configuration, context, duplicateSchedule, effectiveSections, keys, publication, readInput, resolve, seasonUpdate, seasonWeeks, sections, unique, validate,
   type Command, type Configuration, type Goals, type Publication, type Sections
 } from "./contracts";
 import { sources, type Scope, type Tx } from "./sources";
@@ -130,7 +130,8 @@ export async function listAnnualPlans() {
       SELECT p.id AS "planId", p."groupId", p."athleteId", p."templateId",
         CASE WHEN p."athleteId" IS NULL THEN g.name
              ELSE concat_ws(' ', au."firstName", au."lastName") END AS label,
-        s.value->>'name' AS name, s.value->>'start' AS start, s.value->>'end' AS "end"
+        s.value->>'name' AS name, s.value->>'start' AS start, s.value->>'end' AS "end",
+        (s.value->>'weekStartsOn')::int AS "weekStartsOn"
       FROM "TrainingGroup" g
       JOIN "Coach" c ON c.id=g."coachId" AND c."clubId"=g."clubId"
       JOIN "User" u ON u.id=c."userId" AND u."clubId"=c."clubId"
@@ -239,7 +240,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
         const match = matches[index];
         if (match.state === "CANCELLED" || match.state === "NOT_APPLICABLE") continue;
         const kind = match.sessionId && types.get(match.sessionId);
-        sessions.push({ date: slot.date, volume: slot.volume, pool: !!kind && kind.pool, dryland: !!kind && kind.dryland,
+        sessions.push({ sourceId: match.sessionId, date: slot.date, volume: slot.volume, pool: !!kind && kind.pool, dryland: !!kind && kind.dryland,
           unknown: !kind || (!kind.pool && !kind.dryland) });
       }
       const meets = lookup.competitions(sections.competitions).filter(e => inside(e.date, sections.structure))
@@ -258,7 +259,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const sessions = Array.from(completed, ([id, date]) => ({ date, pool: false, dryland: false, ...types.get(id) }));
     const { annual, blocks } = breakdown(data, current, weeks, from);
     const season: Season = {
-      revision, checkedAt, planned: annual, blocks, meets: current.meets, absences,
+      structure: data.structure, personalGoals: plan.goals, revision, checkedAt, planned: annual, blocks, meets: annual.meets, absences,
       initial: totals(initial, { start: first.effectiveFrom, end: original.structure.end }),
       completed: totals({ sessions, meets: [] }, period),
       missing: plan.matches.filter(m => m.state === "UNAVAILABLE").length,
@@ -582,6 +583,29 @@ export async function mutateAnnualPlan(input: unknown) {
     await persist(tx, scope, rows, c.requestId, digest);
     return { planId: c.planId, revision: rows[0].revision };
   });
+}
+
+// Assemble collective commands on the server. The browser supplies only edited
+// fields. Keep every other section from the exact, authorized revision.
+export async function changeAnnualSeason(input: unknown, confirmation?: string) {
+  checkSize(input);
+  const change = seasonUpdate.parse(input);
+  const { groupId, planId, expected, requestId, goals, structure } = change;
+  const groupSections = await run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    if (row.revision !== expected) throw conflict();
+    if (row.athleteId) return null;
+    return sections.parse({ ...row.sections, ...(structure && { structure }), ...(goals && { commonGoals: goals }) });
+  });
+  if (!groupSections) {
+    if (confirmation !== undefined) throw conflict();
+    const saved = await mutateAnnualPlan({ groupId, planId, expected, requestId, action: "edit",
+      changes: structure ? { structure: { mode: "CUSTOM", value: structure } } : {}, goals });
+    return { saved };
+  }
+  const proposal = { groupId, planId, expected, requestId, action: "publish", sections: groupSections, add: [] };
+  if (confirmation === undefined) return { preview: await previewAnnualPublication(proposal) };
+  return { saved: await mutateAnnualPlan({ ...proposal, confirmation }) };
 }
 
 export async function configurationRoster() {

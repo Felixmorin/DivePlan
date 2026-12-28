@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
-import { SeasonView, SeasonActions } from "./annual-season";
+import { SeasonView } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
 import { AnnualCompetitions, type Competitions } from "./annual-competitions";
 import { AnnualWeek, type Calendar } from "./annual-week";
@@ -67,18 +67,6 @@ function ContextFilters({ options, plan, tab, current }: { options: PlanOption[]
   );
 }
 
-// Local navigation uses the App Router's native history integration. A change
-// of owner or season always goes through the authenticated server page.
-function PlanLink({ href, children, ...props }: React.ComponentPropsWithoutRef<"a"> & { href: string }) {
-  return (
-    <a {...props} href={href} onClick={event => {
-      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      if (location.href !== event.currentTarget.href) window.history.pushState(null, "", href);
-    }}>{children}</a>
-  );
-}
-
 function WeekPanel({ plan, state }: { plan: PlanOption; state: Navigation }) {
   const { weeks, week, tab, block } = state;
   const weekHref = (number: number) => planHref(plan, tab, number, state.blockFor(number)?.id);
@@ -123,27 +111,25 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   const router = useRouter();
   const state = navigation(structure, from, Object.fromEntries(params));
   const { tab, week, block, weeks, blocks } = state;
+  if (tab === "season" && season) {
+    return <SeasonView key={plan.planId + "-" + season.revision} plan={plan} state={state} season={season} options={options}/>;
+  }
   return (
     <div className="annual-shell">
       <header className="annual-header">
         <h1>Plan annuel</h1>
-        {tab === "season" && season ? <SeasonActions plan={plan} season={season} /> :
-          <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>}
+        <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>
         <ContextFilters options={options} plan={plan} tab={tab} current={week.number} />
         <DeleteAnnualPlan key={plan.planId} plan={plan} options={options} />
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
-        {Object.entries(tabs).map(([id, title]) => id === "season" && !season || id === "block" || id === "week" ? (
-          <Link key={id} href={planHref(plan, id, week.number, block?.id)} aria-current={id === tab ? "page" : undefined}>{title}</Link>
-        ) : (
-          <PlanLink key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
-            aria-current={id === tab ? "page" : undefined}>{title}</PlanLink>
+        {Object.entries(tabs).map(([id, title]) => (
+          <Link key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
+            aria-current={id === tab ? "page" : undefined}>{title}</Link>
         ))}
       </nav>
       {tab === "competitions" && competition ? (
         <AnnualCompetitions plan={plan} state={state} data={competition} />
-      ) : tab === "season" && season ? (
-        <SeasonView plan={plan} state={state} season={season} options={options} />
       ) : tab === "week" && calendar ? (
         <>
           {params.get("tests") === "1" && block && <Card className="p-4">

@@ -1,150 +1,436 @@
+.season,.sheet,.pickerMenu,.popover {
+  --ink:#0b2239;
+  --accent:#f95738;
+  --border:#dce4ed;
+  --muted:#51647b;
+  --soft:#f1f5f9;
+  --hover:#f8fafc;
+  color:var(--ink);
+  background:#fff;
+  font-variant-numeric:tabular-nums;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+:global(.annual-page):has(.season) { background:white }
 .season {
-  --rule: 1px solid var(--color-border);
-  --muted: var(--color-ink-muted);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  font-size: .875rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-navy);
-  container-type: inline-size;
+  container:season / inline-size;
+  margin:auto;
+  min-width:0;
+  padding:0 clamp(0px,1.8vw,30px) 32px;
+  font-size:clamp(14px,1vw,16px);
 }
-.season h2 { font-size: 1.25rem; line-height: 1.25; font-weight: 850; letter-spacing: -.025em; }
-.season h3 { font-size: 1rem; margin-top: .5rem; font-weight: 800; }
-.season summary { cursor: pointer; list-style: none; }
-.season summary::-webkit-details-marker { display: none; }
-.season details[open] > summary svg:last-child { transform: rotate(180deg); }
-.context, .heading, .caption, .goals summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .5rem 1rem;
+.season :where(button,summary,a),.sheet :where(button,summary,a),.pickerMenu button,.popover a {
+  cursor:pointer;
+  transition:color 150ms,background-color 150ms,border-color 150ms,opacity 150ms;
 }
-.context > span:last-child { margin-left: auto; color: var(--muted); font-size: .8rem; }
-.context a, .content a, .detail > a, .caption a {
-  color: #065d78;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.season :is(button,summary,a):focus-visible,.sheet :focus-visible,.pickerMenu button:focus-visible,.scroller:focus-visible {
+  outline:2px solid #075c9a; outline-offset:-2px; border-radius:4px;
 }
-.band {
-  display: grid;
-  grid-template-columns: 3fr minmax(15rem, 1fr);
-  padding: 1.25rem;
-  gap: 1rem;
+.season button:disabled,.sheet button:disabled { opacity:.55; cursor:default }
+.season button:enabled:active,.sheet button:enabled:active { opacity:.82 }
+.season :where(svg),.sheet :where(svg) { flex:none; stroke-width:1.85 }
+.season h2,.sheet h2,.pickerMenu h2 {
+  font-size:clamp(21px,1.45vw,24px);
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:-.035em;
 }
-.band dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; }
-.band dl > div { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: .125rem .625rem; padding: 0 1rem; }
-.band dl > div:first-child { padding-left: 0; }
-.band dl > div + div, .goals { border-left: var(--rule); }
-.band dt { font-weight: 600; }
-.band dd { font-size: clamp(1.75rem, 2.5vw, 2.25rem); font-weight: 850; line-height: 1.1; order: -1; }
-.band:has(.goals[open]) { grid-template-columns: 1fr; }
-.goals { padding-left: 1.25rem; }
-.goals[open] { padding: 1rem 0 0; border-left: 0; border-top: var(--rule); }
-.goals summary { gap: .25rem; font-size: 1rem; }
-.goals summary span { width: 100%; font-size: .875rem; color: var(--muted); }
-.goals summary svg { color: #bc3821; }
-.content { display: grid; gap: .5rem; margin-top: 1rem; }
-.content article { padding-bottom: .75rem; border-bottom: var(--rule); }
-.content a { display: inline-block; margin-right: 1rem; padding: .5rem 0; }
-.note { color: var(--muted); font-size: .8125rem; grid-column: 1/-1; }
-.chart { padding: 1rem 1.25rem; }
-.heading { justify-content: space-between; margin-bottom: .75rem; }
-.heading label { display: flex; align-items: center; min-width: 0; font-weight: 650; gap: .5rem; }
-.heading select { min-width: 0; max-width: 100%; width: 17rem; text-overflow: ellipsis; padding: .5rem; border: var(--rule); border-radius: .625rem; }
-.timeline { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); }
-.axis, .track { display: grid; grid-template-rows: 42px 48px 46px 42px 36px; }
-.axis span { display: flex; align-items: center; font-weight: 700; border-bottom: var(--rule); }
-.viewport { overflow-x: auto; scroll-padding-inline: 4px; scrollbar-color: var(--color-border-strong) var(--color-coach-bg); }
-.track { min-width: calc(var(--weeks) * var(--unit)); font-size: .8125rem; grid-template-columns: minmax(0, 1fr); }
-.track > div, .track nav { display: grid; position: relative; border-bottom: var(--rule); align-items: center; }
-.track nav { display: flex; }
-.track nav a, .meet { display: flex; height: 100%; align-items: center; justify-content: center; gap: .25rem; font-weight: 650; }
-.track nav a { min-width: 0; font-size: .75rem; flex: 1 1 0; border-left: var(--rule); gap: 0; }
-.track nav a span { display: none; }
-@container (width < 800px) {
-  .season .track { min-width: calc(var(--weeks) * 48px); }
-  .track nav a span { display: inline; }
+.season h2 { margin-bottom:10px }
+.header,.commands,.picker,.primary,.export,.controls,.controls button,.goals strong,.goalLinks,.foot > div,.foot button,.detailLinks,.detailLinks button {
+  display:flex; align-items:center; gap:8px;
 }
-.track nav a[aria-current] { background: var(--color-navy); color: white; border-radius: .5rem; }
-.track a:hover, .links a:hover { background: #d4eef4; color: var(--color-navy); }
-.season .track a:focus-visible { outline-offset: -3px; z-index: 2; }
-.block, .phase {
-  position: absolute;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: .375rem;
-  height: calc(100% - 6px);
-  background: #d9e7f4;
-  border-inline: 1px solid white;
-  border-radius: .5rem;
-  font-weight: 750;
-  overflow: clip;
-  container-type: inline-size;
+.header { gap:16px; flex-wrap:wrap }
+.picker,.primary,.export,.controls button {
+  background:white; color:var(--ink); border:1px solid var(--border); border-radius:7px;
+  font-size:clamp(14px,1vw,16px); font-weight:600; min-height:40px; padding:8px 16px; justify-content:center;
 }
-.phase { background: #c3e8ee; }
-.phase:nth-child(3n+2) { background: #ffded7; }
-.phase:nth-child(3n) { background: #235582; color: white; }
-.track .phase:hover { background: #b2e1e9; color: var(--color-navy); }
-.track a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.track a b { display: none; }
-.track .phase span, .track .block span:first-child { padding-inline: .25rem; }
-.track .block span + span { flex-shrink: 0; padding-right: .375rem; }
-@container (width < 150px) { .block span + span { display: none; } }
-@container (width < 65px) { .track a span { display: none; } .track a b { display: inline; } }
-@container (width < 34px) { .track a b { display: none; } }
-.meet i { width: .8rem; height: .8rem; background: var(--color-action); border: 1px solid #ae351e; transform: rotate(45deg); }
-.peak { position: absolute; height: .625rem; background: var(--color-navy); border-radius: .25rem; }
-.caption { margin-top: .75rem; justify-content: space-between; font-size: .8125rem; }
-.caption summary { display: flex; gap: .5rem; align-items: center; font-weight: 700; min-height: 2rem; }
-.overview h2 { margin: .375rem 0 .75rem; }
-.overview .note { margin-top: .625rem; }
-.table { overflow: clip; }
-.head, .total, .table summary, .period {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) 16rem minmax(0, 2fr);
-  gap: .5rem;
-  padding: .75rem 1rem;
+.picker { height:42px; justify-content:flex-start; gap:12px; text-align:left; padding:0 14px; max-width:100% }
+.picker:first-of-type { width:clamp(225px,20vw,320px) }
+.picker:nth-of-type(2) { min-width:min(100%,345px) }
+.picker span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.picker svg { margin-left:auto }
+.picker b { display:grid; place-items:center; border-radius:50%; background:#dce6f2; width:32px; height:32px; flex:none; font-size:14px }
+.commands { margin-left:auto; gap:16px }
+.commands button { white-space:nowrap }
+.primary,.controls .primary {
+  border:1px solid var(--accent); border-radius:6px; background:var(--accent); color:#fff;
+  font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:8px 16px; min-height:40px;
 }
-.head, .total { background: var(--color-coach-bg); }
-.head { font-size: .8125rem; font-weight: 700; color: var(--muted); }
-.total { font-weight: 800; }
-.table details, .total { border-top: var(--rule); }
-.table summary strong { display: flex; gap: .5rem; align-items: center; }
-.table summary svg { flex-shrink: 0; }
-.table summary:hover, .table details[open] > summary { background: #edf5fa; }
-.table summary:focus-visible { outline-offset: -3px; }
-.row { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr 1.5fr 1fr; text-align: center; }
-.head b, .total .row > span > span, .table summary .row > span > span, .period .row > span > span { display: none; }
-.detail { display: grid; padding: .875rem 1rem; gap: .75rem; }
-.detail article { border-top: var(--rule); }
-.period { padding-inline: 0; }
-.links { display: flex; gap: .375rem; flex-wrap: wrap; }
-.links a { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: var(--rule); border-radius: .625rem; font-weight: 700; }
-@container (width < 1050px) {
-  .band, .head, .total, .table summary, .period { grid-template-columns: 1fr; }
-  .head { display: none; }
-  .goals { padding: 1rem 0 0; border-left: 0; border-top: var(--rule); }
-  .table .row > span > span { display: block; font-size: .75rem; color: var(--muted); font-weight: 500; }
-  .row b { font-weight: 750; }
-  .context > span:last-child { margin: 0; }
+.primary:enabled:hover,.controls .primary:enabled:hover { background:#df4024; border-color:#df4024 }
+.picker:hover,.export:hover,.controls button:not(.primary):hover { border-color:#98acc1; background:var(--hover) }
+.pickerMenu,.popover {
+  position:fixed; margin:0; inset:auto; left:var(--x); top:var(--y); padding:0;
+  width:min(360px,calc(100vw - 16px)); max-height:min(380px,90dvh);
+  border:1px solid var(--border); border-radius:8px; box-shadow:0 6px 24px #0b22391a;
 }
-@container (width < 650px) {
-  .band, .chart { padding: .875rem; }
-  .block, .phase { justify-content: start; }
-  .block span:first-child, .phase span { position: sticky; left: 0; max-width: min(100%, 8rem); }
-  .track .block span + span { display: none; }
-  .context h2 { width: 100%; }
-  .band dl { grid-template-columns: repeat(2,minmax(0,1fr)); row-gap: 1rem; }
-  .band dl > div { padding: 0 .5rem; flex-direction: column-reverse; align-items: start; }
-  .band dl > div:nth-child(odd) { border: none; padding: 0; }
-  .band dt, .axis, .heading label { font-size: .75rem; }
-  .timeline { grid-template-columns: 5.75rem minmax(0, 1fr); }
-  .row { grid-template-columns: repeat(3,minmax(0, 1fr)); gap: .5rem .25rem; text-align: left; }
-  .head, .total, .table summary, .period { grid-template-columns: minmax(0,1fr); }
-  .heading label { width: 100%; }
-  .heading select { flex: 1; width: 0; min-height: 44px; }
+.pickerMenu::backdrop { background:transparent }
+.pickerMenu > div,.popover { padding:8px }
+.pickerMenu h2 { font-size:16px; padding:10px 12px; margin:0 }
+.pickerMenu button,.popover a { display:flex; justify-content:space-between; align-items:center; gap:12px;
+  text-align:left; width:100%; padding:10px 12px; border-radius:6px; font-size:15px; min-height:44px }
+.pickerMenu [aria-current],.popover a:hover,.pickerMenu button:hover { background:var(--soft) }
+.pickerMenu small { color:var(--muted); display:block; font-size:13px }
+.tabs { display:flex; gap:clamp(6px,1.1vw,20px); border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:thin; margin-top:7px }
+.tabs a { font-size:clamp(15px,1vw,16px); padding:0 16px; min-height:46px; display:flex; align-items:center; white-space:nowrap; position:relative }
+.tabs a:hover { background:var(--hover) }
+.tabs [aria-current] { font-weight:650 }
+.tabs [aria-current]::after { content:""; position:absolute; height:2px; inset:auto 0 0; background:var(--accent) }
+.highlights { display:flex; min-width:0; align-items:center; margin:clamp(20px,2.4vh,28px) 0 clamp(18px,2.2vh,24px) }
+.metrics { display:flex; text-align:left; flex:none; padding:8px 0 }
+.metrics span { display:flex; align-items:center; gap:clamp(6px,.7vw,12px); padding:0 clamp(16px,1.45vw,29px); font-size:clamp(14px,.94vw,15px); white-space:nowrap }
+.metrics span:first-child { padding-left:16px }
+.metrics span + span { border-left:1px solid var(--border) }
+.metrics b { font-size:clamp(28px,2vw,32px); font-weight:700; letter-spacing:-.03em; line-height:1.08 }
+.goals { min-width:0; flex:1; border-left:1px solid var(--border); padding:0 4px 0 clamp(18px,1.7vw,30px); text-align:left }
+.goals strong { font-size:clamp(16px,1.1vw,18px); letter-spacing:-.02em; margin-bottom:2px; font-weight:700 }
+.goals strong svg { color:var(--accent); transition:transform 150ms }
+.goals:hover strong svg { transform:translateX(3px) }
+.goals span { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-size:clamp(13px,.92vw,15px) }
+.metrics:hover,.goals:hover { color:#155078 }
+.season section + section { margin-top:16px }
+.season section:first-of-type h2 { margin-bottom:2px }
+.scroller { width:100%; min-width:0; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:thin; scrollbar-color:#b6c6d8 transparent }
+.axis {
+  --stub:clamp(138px,9vw,154px);
+  position:relative;
+  display:grid;
+  grid-template-columns:var(--stub) minmax(var(--minimum),1fr);
+  min-width:calc(var(--minimum) + var(--stub));
+  border-bottom:1px solid var(--border);
+}
+.axis > :first-child,.axis > strong {
+  position:sticky; left:0; z-index:3; background:#fff; border-right:1px solid var(--border); border-top:1px solid var(--border);
+  display:flex; align-items:center; padding-inline:10px; font-weight:650; font-size:clamp(14px,1vw,16px);
+}
+.axis > :first-child { border:0 }
+.axis nav,.markers { display:grid; grid-template-columns:repeat(var(--weeks),minmax(0,1fr)) }
+.axis nav { align-items:center; height:28px; padding-right:1px }
+.axis nav a { display:flex; justify-content:center; overflow:visible; text-align:center; padding:4px 0; color:#31435b; font-size:clamp(12px,.88vw,14px); line-height:18px; white-space:nowrap }
+.axis nav a[data-tick=false] { color:transparent }
+.axis nav a:is(:hover,:focus-visible) { color:var(--ink); background:#e6f1ff; box-shadow:0 0 0 3px #e6f1ff; z-index:2 }
+.lane,.markers { border-top:1px solid var(--border); position:relative }
+.lane { height:36px }
+.lane + strong + .lane { height:46px }
+.lane em,.markers > small { position:absolute; left:10px; align-self:center; top:8px; font-size:14px; color:var(--muted); font-style:normal }
+.span,.unset,.peak { position:absolute; top:4px; height:calc(100% - 8px); container-type:inline-size; min-width:1px }
+.hover { width:100%; height:100% }
+.span :is(a,button),.unset,.peak {
+  display:flex; align-items:center; justify-content:center; gap:4px; font-size:clamp(14px,.96vw,16px);
+  font-weight:600; border-radius:5px; padding:0 3px; overflow:hidden; text-align:center; line-height:1.06;
+  background:#dbe5f1; color:var(--ink); letter-spacing:-.018em; border-inline:2px solid white;
+}
+.span :is(a,button) { width:100%; height:100% }
+.span button { flex-direction:column; font-size:14px; gap:2px }
+.span :is(a,button):hover,.unset:hover { filter:brightness(.96) }
+.span span { min-width:0; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.span small { flex:none; font-size:inherit }
+.span b { display:none }
+.span [data-tone=build] { background:#dbeafe }
+.span [data-tone=specific] { background:#fde5df }
+.span [data-tone=intense] { background:#2563ce; color:white }
+.span [data-tone=peak] { background:#f95738; color:#321209 }
+.span [data-tone=recover] { background:#dde5eb }
+.span [data-tone=unset],.unset { background:#e2e8f0; font-weight:500 }
+.peak { background:#ccf4ec }
+@container(max-width:165px) {
+  .span a small { display:none }
+  .span button { font-size:13px }
+}
+@container(max-width:92px) {
+  .span button span { display:none }
+  .span button small { font-size:12px }
+}
+@container(max-width:70px) {
+  .span a span,.span :is(button,a) small { display:none }
+  .span b { font-size:12px; display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+}
+@container(max-width:36px) { .span b { font-size:10px } }
+.markers { min-height:38px }
+.cell { min-width:0; border-right:1px solid var(--border) }
+.marker { display:flex; width:100%; height:100%; justify-content:center; align-items:center; position:relative }
+.marker i { display:block; height:12px; width:12px; background:var(--accent); transform:rotate(45deg); transition:transform 150ms }
+.marker:hover i { transform:rotate(45deg) scale(1.14) }
+.marker b { position:absolute; top:0; right:-3px; font-size:12px; min-width:16px; height:16px; background:#922912; color:white; border-radius:8px }
+.hint { pointer-events:none; white-space:pre-line; background:#0b2239; color:white; z-index:16; padding:10px 14px; text-align:left;
+  font-size:14px; line-height:1.55; font-weight:450; width:min(306px,94vw); max-height:180px; overflow:hidden;
+  border-radius:7px; position:fixed; animation:appear 130ms ease-out 200ms both }
+.hint[data-above=true] { transform:translateY(-100%) }
+.popover { width:min(320px,94vw); max-height:min(280px,80dvh); overflow:auto; color:var(--ink) }
+@keyframes appear { from { opacity:0 } }
+.overview,.accordion { border:1px solid var(--border); border-radius:8px; overflow:clip }
+.season table { border-collapse:collapse; text-align:left; width:100%; white-space:nowrap; font-size:clamp(13px,.93vw,14px); min-width:780px }
+.season th,.season td { font-weight:400; padding:4px clamp(10px,1.1vw,16px); height:31px; line-height:1.28 }
+.season thead { background:var(--soft) }
+.season thead th { font-weight:500 }
+.season tbody tr { border-top:1px solid var(--border); transition:background 150ms }
+.season tbody tr:hover { background:var(--hover) }
+.season tr:has(th button) { cursor:pointer }
+.overview tbody tr:first-child > * { font-weight:700 }
+.overview th:first-child { width:19% }
+.overview th:nth-child(2) { width:22% }
+.overview th:nth-child(3) { width:13% }
+.overview th:nth-child(n+4) { width:11.5% }
+.season th button { font-weight:500; text-align:left; white-space:normal }
+.season :is(td,th) button:hover,.season td a:hover,.detailLinks :is(a,button):hover,.foot :is(a,button):hover,.goalLinks :is(a,button):hover { color:#ae391f; text-decoration:underline }
+.accordions { margin-top:16px; display:grid; gap:8px }
+.accordion { min-width:0 }
+.accordion h3 button { width:100%; display:flex; align-items:center; gap:14px; padding:6px 18px; min-height:42px; background:var(--hover); text-align:left; scroll-margin-top:24px }
+.accordion h3 button:hover,.accordion h3 button[aria-expanded=true] { background:#eef4fa }
+.accordion h3 span { font-size:clamp(16px,1.24vw,20px); font-weight:650; letter-spacing:-.025em }
+.accordion h3 small { font-size:clamp(13px,.96vw,16px); margin-left:auto; white-space:normal; font-weight:450 }
+.accordion h3 svg { transition:transform 180ms ease-out }
+.accordion h3 [aria-expanded=true] svg { transform:rotate(90deg) }
+.fold { display:grid; grid-template-rows:1fr; transition:grid-template-rows 200ms ease-out,opacity 150ms ease-out }
+.fold[inert] { grid-template-rows:0fr; opacity:0 }
+.fold > div { min-height:0; overflow:hidden }
+.details { padding:0 18px 7px }
+.season .phases { min-width:880px }
+.phases thead { background:white }
+.season .phases :is(td,th) { height:30px; padding:4px 12px }
+.season .phases th button { font-weight:650 }
+.phases :is(th,td):nth-child(-n+4) { width:16%; white-space:normal; min-width:115px }
+.phases :is(th,td):nth-child(3) { width:20% }
+.phases td div + div { margin-top:5px }
+.details p,.details > .extraEvents { padding:6px 10px; font-size:14px; border-top:1px solid var(--border); color:var(--muted) }
+.extraEvents { display:flex; gap:12px; flex-wrap:wrap }
+.detailLinks { border-top:1px solid var(--border); min-height:30px; padding:3px 12px; gap:20px; font-size:13px; font-weight:550; flex-wrap:wrap }
+.detailLinks summary { cursor:pointer }
+.detailLinks details div { display:flex; flex-wrap:wrap; gap:10px }
+.detailLinks details a { color:#164a7a; padding:6px 4px }
+.foot { margin-top:22px; padding:16px 0; border-top:1px solid var(--border); color:var(--muted); font-size:14px }
+.foot > div { flex-wrap:wrap; gap:10px 20px; margin-bottom:12px; font-weight:600 }
+.foot > button { margin-top:16px }
+.sheet,.pickerMenu,.popover { border:1px solid var(--border); color:var(--ink); background:#fff }
+.sheet { margin:0 0 0 auto; position:fixed; inset:0 0 0 auto; height:100dvh; max-height:none; width:min(440px,100vw); max-width:100vw;
+  box-shadow:-6px 0 30px #0b223914; padding:0; overscroll-behavior:contain; overflow:auto; border:0; font-size:15px }
+.sheet[data-wide=true] { width:min(940px,100vw) }
+.sheet[open] { animation:arrive 250ms ease-out }
+.sheet[data-closing=true] { animation:depart 200ms ease-out forwards }
+.sheet::backdrop { background:#0b22394a; animation:appear 180ms }
+.sheetBody { padding:0 24px 40px; min-height:100% }
+.sheetBody header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:19px 0; position:sticky; top:0; z-index:3;
+  background:white; border-bottom:1px solid var(--border); margin-bottom:18px }
+.sheetBody header button { display:grid; place-items:center; width:42px; height:42px }
+.sheetBody fieldset { min-width:0 }
+.sheetBody p { margin:8px 0 16px; color:var(--muted); font-size:15px }
+.sheetBody [role=alert] { color:#a6301d; padding:10px 0; font-weight:600 }
+.sheetBody [role=alert] button { text-decoration:underline }
+.sheetBody section { display:block }
+.sheetBody :global(.field) { margin:12px 0 }
+.sheetBody :global(.bar) { justify-content:space-between }
+.sheetBody :global(.field) :is(input,select) { height:44px }
+
+.sheetBody :global(.periodFields) label { display:flex; flex-direction:column }
+.sheetBody :global(.button) { padding:0 }
+.sheetBody label { font-size:14px; font-weight:600 }
+.form,.pair,.form label { display:grid; gap:8px; min-width:0 }
+.form { gap:15px }
+.pair { grid-template-columns:1fr 1fr; gap:14px }
+.form :is(input,textarea,select) { min-width:0; width:100%; height:44px; border:1px solid #aab5c5; padding:0 12px; border-radius:7px; font-weight:400; font-size:16px }
+.form textarea { height:72px; padding-block:8px }
+.controls { position:sticky; bottom:0; background:white; justify-content:flex-end; gap:10px; flex-wrap:wrap; border-top:1px solid var(--border); margin-top:16px; padding:15px 0; z-index:2 }
+.controls .remove { color:#962d1b; margin-right:auto }
+.consent { display:flex; gap:10px; align-items:center; margin-top:16px }
+.consent input { flex:none; width:19px; height:19px; accent-color:var(--accent) }
+.goal,.tracking { border-top:1px solid var(--border); display:block; margin-top:16px; padding-top:16px }
+.goal h3,.tracking h3 { font-size:18px; font-weight:650 }
+.goal p,.tracking p { margin:7px 0 9px }
+.goalLinks { flex-wrap:wrap; gap:8px 20px; color:#ae381e; font-weight:600 }
+.goal a,.goalLinks button { display:inline-flex; gap:6px; align-items:center; min-height:38px }
+.sheetBody :is(input,summary,select,button,textarea) { scroll-margin-block:96px }
+@keyframes arrive { from { transform:translateX(100%) } }
+@keyframes depart { to { transform:translateX(100%) } }
+@container season (max-width:1260px) {
+  .header { gap:12px }
+  .commands { gap:8px }
+  .picker { width:auto; font-size:14px; padding-inline:12px }
+  .picker:first-of-type { width:min(25%,280px) }
+  .picker:nth-of-type(2) { min-width:0; flex:1 }
+  .metrics span { padding-inline:12px; font-size:14px }
+  .metrics b { font-size:29px }
+  .accordion h3 small { white-space:normal }
+  .axis { --stub:132px }
+}
+@container season (max-width:1000px) {
+  .highlights { flex-direction:column; align-items:stretch; margin-block:16px; gap:14px }
+  .metrics { justify-content:space-between }
+  .metrics span { flex:auto; justify-content:center; padding:0 8px }
+  .metrics span:first-child { padding-left:0; justify-content:flex-start }
+  .goals { padding-left:0; border:0; display:flex; align-items:center; gap:12px }
+  .goals strong { white-space:nowrap; margin:0 }
+  .picker:first-of-type { width:22% }
+  .commands button { padding:0 10px; gap:4px; font-size:14px }
+  .accordion h3 button { gap:8px; padding:7px 10px; flex-wrap:wrap }
+  .accordion h3 small { font-size:13px }
+}
+@container season (max-width:890px) {
+  .picker:first-of-type { width:36% }
+  .picker:nth-of-type(2) { width:60% }
+  .commands { margin:0; width:100% }
+  .commands button { padding:0 16px }
+  .tabs a { padding-inline:12px }
+  .axis { --stub:114px }
+  .accordion h3 small { margin-left:28px; width:100% }
+  .details { padding-inline:8px }
+}
+@container season (max-width:695px) {
+  .picker:first-of-type,.picker:nth-of-type(2) { width:100%; flex:auto }
+  .header { gap:8px }
+  .commands button { flex:1; font-size:14px; padding-inline:8px; min-height:44px }
+  .tabs { gap:6px }
+  .tabs a { font-size:14px; min-height:44px; padding-inline:10px }
+  .tabs a:first-child { padding-left:4px }
+  .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 0; padding:0 }
+  .metrics span,.metrics span:first-child { padding:0 8px 0 0; justify-content:flex-start; font-size:13px; gap:5px; white-space:normal }
+  .metrics span:nth-child(even) { padding-left:12px }
+  .metrics span:nth-child(3) { border:0 }
+  .metrics b { font-size:26px }
+  .goals { display:block }
+  .goals span { margin-top:3px }
+  .axis { --stub:106px }
+  .axis > strong { padding-inline:5px; font-size:14px }
+  .season h2 { font-size:21px }
+  .accordion h3 button { padding:8px; gap:5px }
+  .accordion h3 span { width:calc(100% - 26px) }
+  .accordion h3 small { margin-left:25px }
+  .foot { padding-bottom:16px }
+}
+@media(max-width:760px) {
+  .season { padding-inline:4px }
+  .pickerMenu { top:auto; bottom:0; left:0; width:100%; max-width:none; border-radius:14px 14px 0 0; max-height:78dvh;
+    padding-bottom:env(safe-area-inset-bottom) }
+  .pickerMenu::backdrop { background:#0b22394a }
+  .sheet { width:100vw }
+  .sheetBody { padding-inline:16px }
+  .sheetBody header { padding:12px 0 }
+  .sheetBody [role=alert] { margin-bottom:var(--dock,16px) }
+  .pair { gap:8px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .season *,.season *::before,.season *::after { transition:none!important; animation:none!important; scroll-behavior:auto!important }
+}
+
+.metrics b { flex:none; white-space:nowrap }
+.axis nav a span { flex:none }
+.axis nav a[data-week]:first-child { justify-content:start; padding-left:4px }
+.axis nav a[data-week]:last-child { justify-content:end }
+.axis nav a:only-child { justify-content:center }
+.axis nav a:focus-visible { outline-offset:0 }
+.lane .span button { line-height:1.05 }
+
+.lane .span [data-tone=build] { background:#d4e8fc }
+.lane .span [data-tone=intense] { background:#2667bb }
+.lane .span [data-tone=peak] { background:#ff6546; color:#25170f }
+.accordion { scroll-margin-top:20px }
+.season .overview tr th button { min-height:22px; width:100% }
+.season .phases th button { min-height:20px }
+.scroller :is(table th,table td) { text-align:left }
+
+.sheetBody > fieldset > div :global(.datePair) { margin-bottom:20px }
+.sheetBody :global(.fold) > div { overflow:clip }
+.sheetBody :global(.field) :global(.date) { line-height:1.2 }
+.sheetBody :global(.inside) { padding-inline:16px }
+.sheetBody :global(.blockRow) :global(.periodFields) { grid-template-columns:1.3fr 1fr 1fr }
+.sheetBody :global(.blockRow) :global(.periodFields) > label { grid-column:auto }
+.sheetBody :global(.blockRow) :global(.date) { font-size:14px }
+@container season (max-width:930px) {
+  .scroller .axis { --minimum-touch:calc(var(--weeks) * 28px); min-width:calc(var(--minimum-touch) + var(--stub)) }
+  .scroller .axis nav a { min-height:34px; align-items:center }
+  .scroller .axis nav { height:36px }
+  .header .picker:nth-of-type(2) { max-width:100% }
+}
+@container season (max-width:695px) {
+  .metrics span,.metrics span:nth-child(odd) { white-space:normal; word-break:normal; overflow-wrap:normal }
+  .metrics span { min-width:0; letter-spacing:-.01em }
+  .metrics span:nth-child(3) { padding-left:0 }
+  .metrics b { letter-spacing:-.035em }
+  .commands .primary { flex:1.25 }
+  .commands .export { flex:.8 }
+  .accordion h3 small { white-space:normal }
+  .highlights { gap:16px }
+  .axis > strong { font-size:13px }
+  .accordion h3 button { min-height:48px }
+  .season table :is(button,a) { display:flex; align-items:center; min-height:34px }
+  .scroller .axis nav a { min-height:38px }
+  .scroller .axis nav { height:40px }
+}
+@media(max-width:780px) {
+  .sheetBody :global(.blockRow) :global(.periodFields) { grid-template-columns:1fr 1fr; gap:10px }
+  .sheetBody :global(.blockRow) :global(.periodFields) > label { grid-column:1/-1 }
+}
+@media(max-width:460px) {
+  .sheetBody :global(.blockRow) :global(.periodFields) { grid-template-columns:1fr }
+}
+
+.roster { display:flex; gap:8px; align-items:center; font-size:14px; font-weight:600; max-width:230px; min-height:38px; color:#364b65 }
+.roster:hover { color:#9c321b; text-decoration:underline }
+.season .span a,.season .span button { min-width:0 }
+.axis nav a:is(:first-child,:last-child) span { padding-inline:3px }
+@container season (min-width:1001px) and (max-width:1160px) {
+ .metrics span,.metrics span:first-child { padding-inline:12px; gap:7px; font-size:13px }
+ .metrics b { font-size:28px }
+ .goals { padding-left:14px }
+}
+@container season (max-width:960px) {
+ .header .roster { order:2; min-height:32px; max-width:none }
+}
+@container season (max-width:695px) {
+ .picker:nth-of-type(2) { padding-inline:8px; gap:3px; font-size:13px }
+ .commands { gap:8px }
+ .metrics span { min-height:42px }
+ .metrics span:nth-child(odd) { border-left:0 }
+ .header .roster { order:0; margin:0 }
+ .metrics b { white-space:nowrap }
+ .accordions { margin-bottom:18px }
+ .season .markers > small,.season .lane em { position:sticky; width:max-content; left:calc(var(--stub) + 8px) }
+ .season .lane em { display:block }
+ .season .markers > small { grid-column:1/-1 }
+}
+
+.span :is(a,button) > span { max-width:100%; }
+
+.axis nav a { position:relative }
+.axis nav a[data-tick=false]:hover span,.axis nav a[data-tick=false]:focus-visible span {
+  display:block; background:#e4effd; color:#10233e; padding:0 4px; z-index:1;
+}
+.lane .unset { min-width:0; white-space:nowrap; text-overflow:ellipsis; display:block }
+.accordion h3 small { margin-left:auto }
+@container season (min-width:1001px) and (max-width:1270px) {
+  .lane .span button { font-size:13px }
+  .commands .primary { font-size:14px }
+}
+@container season (max-width:695px) {
+  .metrics span { flex-wrap:nowrap; align-items:center; font-size:13px; }
+  .season .accordion small { line-height:1.6 }
+}
+
+.season .scroller { scroll-padding-inline-start:min(32vw,156px) }
+.season .goals { overflow:hidden }
+
+.axis nav [data-tick=false] span { opacity:0 }
+.axis nav [data-tick=false]:is(:focus-visible,:hover) span { opacity:1 }
+.axis nav [data-week] { min-width:0 }
+.pickerMenu [aria-current] { color:#132d4a; font-weight:600 }
+.metrics span > b { display:inline-block; min-width:max-content }
+.sheetBody [data-season-editor] {
+  margin:0; padding:0; font-size:16px; overflow-wrap:anywhere;
+}
+.sheetBody .controls { align-items:center; min-height:56px }
+.sheetBody :global(.phase) strong { flex:1 }
+.sheetBody [data-season-editor] :global(.field) { color:var(--ink) }
+.sheetBody :global(.blockRow) :global(.datePair) { display:grid; column-gap:12px }
+@media(max-width:640px) {
+  .sheetBody [data-season-editor] :global(.datePair) { grid-template-columns:1fr }
+  .sheetBody :global(.blockRow) :global(.phase) { margin-left:0; flex-wrap:wrap; gap:6px }
+  .sheetBody :global(.blockRow) :global(.phase) span { flex-basis:100%; order:3; text-align:left }
+}
+
+.sheetBody fieldset > [data-season-editor] { margin:0; padding:0; font-size:16px; height:auto; min-height:0 }
+.sheetBody fieldset > [data-season-editor] :global(.datePair) { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-block:16px }
+.sheetBody fieldset > [data-season-editor] :global(.datePair) :global(.field) { margin:0 }
+.sheetBody fieldset > [data-season-editor] :global(.date) { padding-inline:10px }
+.sheetBody fieldset > [data-season-editor] :global(.date) svg { width:18px; flex:none }
+@media(max-width:640px) {
+  .sheetBody fieldset > [data-season-editor] :global(.datePair) { grid-template-columns:1fr }
 }

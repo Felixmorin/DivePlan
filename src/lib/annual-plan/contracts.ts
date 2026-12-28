@@ -16,6 +16,7 @@ const goal = z.strictObject({
   baseline: z.number().nullable(), target: z.number(), unit: label, due: day,
   status: z.enum(["PLANNED", "IN_PROGRESS", "ACHIEVED", "CANCELLED"]),
   evidence: z.string().trim().min(1).max(2000).regex(/^[^\0]+$/).optional(),
+  kind: z.enum(["OUTCOME", "PERFORMANCE", "PROCESS"]).optional(), competitionId: id.optional(),
   blockId: id.optional(), week: day.optional(), evaluationId: id.optional()
 }).refine(g => g.status !== "ACHIEVED" || g.evidence || g.evaluationId, "Preuve requise.");
 const goals = z.array(goal).max(250);
@@ -59,6 +60,10 @@ const version = z.int().positive().max(2147483646);
 export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
+export const seasonUpdate = context.extend({
+  requestId: uuid, expected: version, structure: structure.optional(), goals: goals.optional()
+}).refine(c => c.structure || c.goals, "Modification vide.");
+export type SeasonUpdate = z.infer<typeof seasonUpdate>;
 export const publication = z.strictObject({
   ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,
   add: z.array(z.strictObject({ athleteId: id, planId: uuid, effectiveFrom: day })).max(250)

@@ -17,6 +17,7 @@ export type PlanOption = {
   name: string;
   start: string;
   end: string;
+  weekStartsOn?: 0 | 1;
 };
 export const route = "/coach/planification";
 

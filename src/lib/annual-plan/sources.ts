@@ -5,7 +5,7 @@ import type { Goals, Sections } from "./contracts";
 export type Scope = { clubId: string; coachId: string; userId: string; groupId: string };
 export type Tx = Pick<PoolClient, "query">;
 type SourcePlan = { athleteId: string | null; sections: Partial<Sections>; goals: Goals };
-type Event = { title: string; location: string | null; id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
+type Event = { title: string; location: string | null; end: string; id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
 type Session = {
   id: string; date: string; planningEventId: string | null; status: string;
   absent: boolean; completion: string | null;
@@ -38,7 +38,9 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
   const eventRows = events.size ? (await tx.query<Event>(`
     SELECT e.id, e.title, e.location, e."athleteId", e.type, e."cancelledAt" IS NOT NULL AS cancelled,
       EXISTS (SELECT 1 FROM "TrainingSession" s WHERE s."planningEventId"=e.id) AS linked,
-      to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4, 'YYYY-MM-DD') AS date
+      to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4, 'YYYY-MM-DD') AS date,
+      to_char(coalesce(e."endsAt",e."startsAt" + coalesce(e.duration,0)*interval '1 minute')
+        AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS "end"
     FROM "PlanningEvent" e
     WHERE e.id=ANY($1::text[]) AND e."clubId"=$2 AND (e."groupId"=$3 OR e."groupId" IS NULL)
     FOR SHARE OF e`, [[...events], clubId, groupId, APP_TIME_ZONE])).rows : [];
@@ -87,6 +89,13 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
       }
       return mode === "write" || e.date >= effectiveFrom;
     });
+    // A personal calendar override can legitimately exclude a group target.
+    // Never expose a stale reference or accept a foreign goal association.
+    for (const g of [...goals, ...data.commonGoals]) {
+      if (!g.competitionId || data.competitions.includes(g.competitionId)) continue;
+      if (strict && (goals.includes(g) || !athleteId || plan.sections.commonGoals)) invalid();
+      if (!strict || mode === "detach") delete g.competitionId;
+    }
     const seen = new Set<string>();
     const matches = data.slots.map(slot => {
       const s = slot.sessionId ? bySession.get(slot.sessionId) : scheduled.get(slot.planningEventId ?? "");
@@ -126,7 +135,7 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
     competitions(ids: string[]) {
       return ids.flatMap(id => {
         const e = byEvent.get(id);
-        return e && !e.cancelled ? [{ date: e.date, title: e.title, location: e.location }] : [];
+        return e && !e.cancelled ? [{ id: e.id, date: e.date, end: e.end, title: e.title, location: e.location, type: e.type }] : [];
       });
     }
   });
