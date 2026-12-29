@@ -28,8 +28,10 @@ export async function trainingHistory(tx: Tx, scope: Scope, athleteId: string | 
       WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active AND u."clubId"=$1 AND u.role='ATHLETE'
         AND ($4::text IS NULL OR a.id=$4)
     ), sessions AS (
-      SELECT s.id,s.duration,to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $7,'YYYY-MM-DD') AS day
+      SELECT s.id,COALESCE(pe.duration,s.duration) AS duration,to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $7,'YYYY-MM-DD') AS day
       FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
+      LEFT JOIN "PlanningEvent" pe ON pe.id=s."planningEventId" AND pe."clubId"=w."clubId"
+        AND (pe."groupId" IS NULL OR pe."groupId"=w."groupId")
       WHERE w."clubId"=$1 AND w."groupId"=$2 AND s."coachId"=$3 AND s.status::text NOT IN ('CANCELLED','NOT_DONE')
         AND s.date >= ($5::date::timestamp AT TIME ZONE $7 AT TIME ZONE 'UTC')
         AND s.date < (($6::date + 1)::timestamp AT TIME ZONE $7 AT TIME ZONE 'UTC')

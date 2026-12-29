@@ -17,11 +17,13 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
   if (!ids.length) return [];
   const { rows } = await tx.query<Fact>(`
     WITH assigned AS (
-      SELECT s.id, s.duration AS minutes, to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $6,'YYYY-MM-DD') AS date,
+      SELECT s.id, COALESCE(pe.duration,s.duration) AS minutes, to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $6,'YYYY-MM-DD') AS date,
         a.id AS athlete, bool_or(b.type='POOL') AS pool, bool_or(b.type='DRYLAND') AS dryland,
         bool_or(b.type='DRYLAND' AND concat_ws(' ',s.title,b.title) ~* '\\m(tests?|testing)\\M') AS test,
         count(DISTINCT d.id)::int AS expected, count(DISTINCT d.id) FILTER (WHERE log.id IS NOT NULL)::int AS logged
       FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
+      LEFT JOIN "PlanningEvent" pe ON pe.id=s."planningEventId" AND pe."clubId"=w."clubId"
+        AND (pe."groupId" IS NULL OR pe."groupId"=w."groupId")
       JOIN "SessionBlock" b ON b."sessionId"=s.id
       JOIN "SessionBlockAssignment" x ON x."sessionBlockId"=b.id
       JOIN "Athlete" a ON a.id=x."athleteId" AND a."groupId"=w."groupId" AND a."clubId"=w."clubId" AND a.active
@@ -31,7 +33,7 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
       LEFT JOIN "AthleteDiveLog" log ON log."poolDiveId"=d.id AND log."sessionId"=s.id AND log."athleteId"=a.id
       WHERE s.id=ANY($1::text[]) AND w."clubId"=$2 AND w."groupId"=$3 AND s."coachId"=$4
         AND ($5::text IS NULL OR a.id=$5)
-      GROUP BY s.id,s.duration,a.id
+      GROUP BY s.id,s.duration,pe.duration,a.id
     ), logs AS (
       SELECT r."sessionId",r."athleteId",sum(r."repetitionsCompleted") AS dives
       FROM "AthleteDiveRepetition" r JOIN assigned a ON a.id=r."sessionId" AND a.athlete=r."athleteId"

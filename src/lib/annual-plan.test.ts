@@ -519,6 +519,17 @@ test("annual plans on a populated disposable database", async t => {
         { month:"2026-09",sessions:0,minutes:0,dives:8,manual:8,absences:0 },
         { month:"2026-12",sessions:1,minutes:60,dives:10,manual:0,absences:0 }
       ]);
+      // The calendar can be edited after the original session was saved.
+      await db.exec(`UPDATE "PlanningEvent" SET duration=135 WHERE id='evt'`);
+      try {
+        const updated = await readHistory("a");
+        assert.equal(summarizeHistory(updated).months[1].minutes,135);
+        const { blockFacts } = await import("./annual-plan/block");
+        const facts = await blockFacts(db as unknown as sources.Tx,scope,"a",["s"]);
+        assert.equal(facts[0].minutes,135);
+      } finally {
+        await db.exec(`UPDATE "PlanningEvent" SET duration=NULL WHERE id='evt'`);
+      }
       const groupHistory = await readHistory(null);
       assert.deepEqual(groupHistory.rows.map(row => [row.dives,row.average]),[[12,6],[17,8.5]]);
       assert.equal((await readHistory("z")).rows.length,0);
