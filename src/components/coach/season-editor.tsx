@@ -1,27 +1,24 @@
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, Pencil, Trash2, X } from "lucide-react";
-import Link from "@/components/ui/app-link";
-import { useToast } from "@/components/ui/toast-provider";
+import type { FormEvent } from "react";
 import { toMontrealDateTimeInputValue } from "@/lib/timezone";
-import { useDraftNotice } from "./use-season-editor";
-import { saveSeason } from "@/app/coach/planification/season-actions";
-import { PlanDatePicker } from "@/app/coach/planification/configuration/dates";
-import { Blocks, type Removal } from "@/app/coach/planification/configuration/blocks";
-import { checkStructure } from "@/lib/annual-plan/structure";
-import { structureError } from "@/app/coach/planification/configuration/periods";
-import wizard from "@/app/coach/planification/configuration/wizard.module.css";
-import type { Goals, SeasonUpdate } from "@/lib/annual-plan/contracts";
+import type { Goals } from "@/lib/annual-plan/contracts";
 import { metrics, date, range, values, number, labels, sectionNames, disciplines, goalKinds } from "./season-format";
-import { meetHref, weekLink, type View } from "./season-timeline";
-import { planHref, type PlanOption } from "@/lib/annual-plan/navigation";
+import type { View } from "./season-timeline";
 import styles from "./annual-season.module.css";
 
-export type Panel = { add?: boolean; goalId?: string; kind: "goals" | "edit" | "people" | "tracking"; blockId?: string; phaseId?: string };
+export type Panel = {
+  kind: "goals" | "edit" | "people" | "tracking" | "indicator" | "week" | "volume" | "competition";
+  add?: boolean;
+  goalId?: string;
+  start?: string;
+  end?: string;
+  week?: string;
+  meetId?: string;
+  blockId?: string;
+  phaseId?: string;
+};
 type Goal = Goals[number];
-type Edit = { blockId: string; phase: NonNullable<SeasonUpdate["structure"]>["blocks"][number]["phases"][number] };
 
-function Tracking({ view }: { view: View }) {
+export function Tracking({ view }: { view: View }) {
   const { season, plan } = view;
   const { results, absences, initial, completed, planned } = season;
   return <div className={styles.tracking}>
@@ -36,7 +33,7 @@ function Tracking({ view }: { view: View }) {
     </div>;
 }
 
-function FormGoal({ value, change, view, id }: {
+export function FormGoal({ value, change, view, id }: {
   value: Goal; change: (next: Goal) => void; view: View; id: string;
 }) {
   const { season, state } = view;
@@ -48,12 +45,15 @@ function FormGoal({ value, change, view, id }: {
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    readGoal(event.currentTarget);
+  }
+  function readGoal(form: HTMLFormElement) {
+    const data = new FormData(form);
     const str = (name: string) => String(data.get(name) ?? "").trim();
     const next: Goal = { ...value, title: str("title"), target: Number(str("target")), unit: str("unit"),
       due: str("due"), baseline: str("baseline") ? Number(str("baseline")) : null,
       category: str("category") as Goal["category"], status: str("status") as Goal["status"] };
-    for (const key of ["description","indicator","domain"] as const) {
+    for (const key of ["description","indicator","domain","measurementSource","frequency"] as const) {
       if (str(key)) next[key] = str(key);
       else delete next[key];
     }
@@ -72,10 +72,14 @@ function FormGoal({ value, change, view, id }: {
       {Object.entries(choices).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
     </select></label>;
   }
-  return <form id={id} className={styles.form} onSubmit={submit}>
+  return <form id={id} className={styles.form} onSubmit={submit} onChange={e => { if (e.currentTarget.matches(":valid")) readGoal(e.currentTarget); }}>
     {field("title","Objectif")}
     <label>Description<textarea name="description" maxLength={2000} defaultValue={value.description}/></label>
     <label>Indicateur de réussite<input name="indicator" maxLength={200} defaultValue={value.indicator}/></label>
+    <div className={styles.pair}>
+      <label>Source de données<input name="measurementSource" maxLength={200} defaultValue={value.measurementSource}/></label>
+      <label>Fréquence de suivi<input name="frequency" maxLength={200} defaultValue={value.frequency}/></label>
+    </div>
     <label>Domaine<input name="domain" maxLength={200} defaultValue={value.domain}/></label>
     {choices("priority","Priorité",{ "":"Non définie", A:"A", B:"B", C:"C" },value.priority)}
     <div className={styles.pair}>
@@ -91,216 +95,4 @@ function FormGoal({ value, change, view, id }: {
     <label>Preuve de réalisation<textarea name="evidence" maxLength={2000} defaultValue={value.evidence}
       placeholder="Requise si atteint sans évaluation"/></label>
   </form>;
-}
-
-export function SeasonSheet({ view, options, panel, dismiss, locked, committed }: { view: View; options: PlanOption[];
-  panel: Panel; locked: boolean; committed: (next: SeasonUpdate) => void; dismiss: () => void }) {
-  const { plan, season, state } = view;
-  const recorded = useDraftNotice();
-  const isGroup = !plan.athleteId;
-  const common = season.goals.slice(season.personalGoals.length);
-  const followers = options.filter(o => o.templateId === plan.planId);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [status, transition] = useTransition();
-  const [structure, setStructure] = useState(season.structure);
-  const [expanded, expand] = useState(panel.blockId ?? "");
-  const [editing, setEditing] = useState<Edit | undefined>(() => {
-    const phase = season.structure.blocks.find(b => b.id === panel.blockId)?.phases.find(p => p.id === panel.phaseId);
-    return phase && panel.blockId ? { blockId: panel.blockId, phase } : undefined;
-  });
-  function newGoal(): Goal {
-    return {
-            id: crypto.randomUUID(), title: "", status:"PLANNED", due:season.planned.end, baseline:null, target:1, unit:"", category:"TECHNICAL"
-          };
-  }
-  const [goal, setGoal] = useState<Goal | undefined>(() => (panel.goalId && !locked ? (isGroup ? common : season.personalGoals).find(g => g.id === panel.goalId) : undefined) ?? (panel.add && !locked ? newGoal() : undefined));
-  const [request, setRequest] = useState<SeasonUpdate>();
-  const [volumes,setVolumes] = useState(season.volumeTargets);
-  const [error, setError] = useState("");
-  const [undo, setUndo] = useState<Removal>();
-  const router = useRouter();
-  const { notify } = useToast();
-  const dirty = structure !== season.structure || volumes !== season.volumeTargets || !!goal || !!editing;
-  const [closing, setClosing] = useState(false);
-  const title = goal ? "Objectif de saison" :
-    { goals: "Objectifs de saison", edit: "Modifier le plan", people: "Athlètes liés", tracking: "Suivi de la saison" }[panel.kind];
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(undefined),5000);
-    return () => clearTimeout(timer);
-  }, [undo]);
-
-  function close() {
-    if (closing || status || (dirty && !window.confirm("Abandonner les modifications en cours ?"))) return;
-    setClosing(true);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) dismiss();
-    else setTimeout(dismiss,200);
-  }
-  function save(data: SeasonUpdate) {
-    if (status || locked) return;
-    setError("");
-    setRequest(data);
-    transition(async () => {
-      const result = await saveSeason(data).catch(() => ({ error:"Connexion interrompue. Réessayez." }));
-      if ("error" in result) {
-        notify("Impossible d'enregistrer les modifications. Réessayez.","error");
-        setError(result.error);
-        requestAnimationFrame(() => dialog.current?.querySelector<HTMLElement>("[role=alert]")?.scrollIntoView({ block:"nearest" }));
-        return;
-      }
-      committed(data);
-      if (plan.athleteId) notify("Plan annuel mis à jour");
-      else recorded(data);
-      dismiss();
-      router.refresh();
-    });
-  }
-  function submit(update: Pick<SeasonUpdate,"structure"|"goals"|"volumes">) {
-    if (update.structure && update.structure.blocks !== season.structure.blocks) {
-      try {
-        const impacted = checkStructure(season,update.structure,state.weeks);
-        if (!isGroup && impacted.length && !window.confirm("Semaines déjà planifiées · " + impacted.map(n => "S" + n).join(", ") +
-          ". Les activités et les compétitions conserveront leurs dates. Continuer ?")) return;
-      } catch (e) {
-        setError((e as Error).message);
-        return;
-      }
-    }
-    save({ groupId:plan.groupId, planId:plan.planId, expected:season.revision, requestId:crypto.randomUUID(), ...update });
-  }
-  function changeGoal(next?: Goal) {
-    setRequest(undefined);
-    if (next && (!next.title || !next.unit || (next.status === "ACHIEVED" && !next.evidence && !next.evaluationId)))
-      return setError("Renseignez le titre, l’unité et une preuve pour un objectif atteint.");
-    const local = isGroup ? common : season.personalGoals;
-    const modified = local.filter(g => g.id !== goal?.id);
-    if (next) {
-      const index = local.findIndex(g => g.id === next.id);
-      modified.splice(index < 0 ? modified.length : index, 0, next);
-      setGoal(next);
-    }
-    submit({ goals: modified });
-  }
-  function change(blocks: typeof structure.blocks) {
-    setError("");
-    setStructure({ ...structure, blocks });
-  }
-  function remove(item: Removal) {
-    if (!isGroup && !window.confirm("Confirmer la suppression de cet élément ?")) return;
-    const { block, phase } = item;
-    setUndo(item);
-    if (editing?.blockId === block.id && (!phase || editing.phase.id === phase.id)) setEditing(undefined);
-    change(phase ? structure.blocks.map(b => b === block ? { ...b, phases:b.phases.filter(p => p !== phase) } : b)
-      : structure.blocks.filter(b => b !== block));
-  }
-  function restore() {
-    if (!undo) return;
-    const blocks = [...structure.blocks];
-    const { phase, block, index } = undo;
-    if (phase) {
-      const i = blocks.findIndex(b => b.id === block.id);
-      if (i < 0) return;
-      const phases = [...blocks[i].phases];
-      phases.splice(index,0,phase);
-      blocks[i] = { ...blocks[i], phases };
-    } else blocks.splice(index,0,block);
-    change(blocks);
-    setUndo(undefined);
-  }
-
-  function entry(g: Goal, personal: boolean) {
-    const block = season.blocks.find(b => b.id === g.blockId);
-    const meet = season.meets.find(e => e.id === g.competitionId);
-    const week = state.weeks.find(w => w.start === g.week);
-    const editable = !locked && (personal || isGroup);
-    return <article key={g.id} className={styles.goal}>
-      <h3>{g.title}</h3>
-      <p>{g.kind ? goalKinds[g.kind] + " · " : ""}{disciplines[g.category]} · {labels[g.status]}</p>
-      <p>{g.baseline ?? "Départ inconnu"} → {g.target} {g.unit} · {date(g.due)}</p>
-      {g.evidence && <p>{g.evidence}</p>}
-      {g.evaluationId && <p>Évaluation associée</p>}
-      <div className={styles.goalLinks}>
-        {block && <Link href={planHref(plan,"block",block.weeks[0],block.id)}>{block.name}</Link>}
-        {meet && <Link href={meetHref(view,meet)}>{meet.title}</Link>}
-        {week && <Link href={weekLink(view,week.number,block?.id)}>Semaine {week.number}</Link>}
-        {editable ? <button type="button" onClick={() => { setError(""); setGoal(g); }}><Pencil size={15}/>Modifier</button> :
-          <span>Hérité du groupe</span>}
-      </div>
-    </article>;
-  }
-
-  const invalid = panel.kind === "edit" && (!structure.name.trim() ? "Nommez la saison." : structureError(structure));
-  const canSave = !status && !editing && !invalid && (structure !== season.structure || volumes !== season.volumeTargets);
-  return <dialog className={styles.sheet} data-wide={panel.kind === "edit"} ref={dialog}
-    data-closing={closing} aria-labelledby="season-sheet-title" onCancel={e => { e.preventDefault(); close(); }}
-    onClick={e => { if (e.target === dialog.current) close(); }}>
-    <div className={styles.sheetBody}>
-      <header><h2 id="season-sheet-title">{title}</h2>
-        <button type="button" aria-label="Fermer" disabled={status} onClick={close}><X/></button>
-      </header>
-      <fieldset disabled={status || closing} onChange={() => { if (error) { setError(""); setRequest(undefined); } }}>
-        {panel.kind === "goals" ? goal ? <>
-          <FormGoal view={view} value={goal} change={changeGoal} id="season-goal"/>
-          <div className={styles.controls}>
-            {(isGroup ? common : season.personalGoals).some(g => g.id === goal.id) && <button type="button" className={styles.remove}
-              onClick={() => { if (isGroup || window.confirm("Supprimer cet objectif de saison ?")) changeGoal(); }}><Trash2 size={16}/>Supprimer</button>}
-            <button type="button" onClick={() => { setGoal(undefined); setRequest(undefined); setError(""); }}>Annuler</button>
-            <button type="submit" form="season-goal" className={styles.primary}>Enregistrer</button>
-          </div>
-        </> : <>
-          <p>{season.goals.filter(g => g.status === "ACHIEVED").length} atteint(s) sur {season.goals.filter(g => g.status !== "CANCELLED").length} actifs</p>
-          <button type="button" disabled={locked} className={styles.primary} onClick={() => setGoal(newGoal())}><Plus size={18}/>Ajouter un objectif</button>
-          {season.personalGoals.map(g => entry(g,true))}
-          {common.map(g => entry(g,false))}
-          {!isGroup && !!common.length && <p>Les objectifs communs se modifient dans le modèle du groupe.</p>}
-          <Tracking view={view}/>
-        </> : panel.kind === "people" ? <>
-          <p>Les séances du modèle sont comptées une seule fois. Les présences se consultent sur chaque plan individuel.</p>
-          {followers.map(p => <div key={p.planId} className={styles.goal}>
-            <Link href={planHref(p,"season",state.week.number,state.block?.id)}>{p.label} · {p.name}</Link>
-          </div>)}
-          {!followers.length && <p>Aucun athlète rattaché.</p>}
-        </> : panel.kind === "tracking" ? <Tracking view={view}/> : <>
-          <div className={wizard.wizard} data-season-editor>
-            <p>Les dates doivent couvrir les créneaux, les compétitions et les objectifs déjà planifiés.</p>
-            <label className="field">Nom de la saison<input required maxLength={200} value={structure.name}
-              onChange={e => setStructure({ ...structure,name:e.target.value })}/></label>
-            <div className="datePair">{(["start","end"] as const).map(key =>
-              <PlanDatePicker key={key} label={key === "start" ? "Début de saison" : "Fin de saison"}
-                value={structure[key]} fallback={season.planned.start} change={value => setStructure({ ...structure,[key]:value })}/>)}</div>
-            <label className="field">Premier jour de la semaine
-              <select value={structure.weekStartsOn} onChange={e => setStructure({ ...structure, weekStartsOn: e.target.value === "0" ? 0 : 1 })}>
-                <option value={1}>Lundi</option><option value={0}>Dimanche</option>
-              </select>
-            </label>
-            {season.inherited.includes("structure") && <p>La modification des blocs personnalisera cette section pour cet athlète.</p>}
-            <Blocks structure={structure} embedded change={change} expanded={expanded} expand={expand} locked={false}
-              remove={remove} edit={editing} setEdit={setEditing}/>
-            {isGroup && <details><summary>Volumes d’entraînement par semaine</summary>
-              {state.weeks.map(w => <label className="field" key={w.start}>S{w.number} · {range(w)}
-                <input type="number" min={0} step={1} placeholder={String(season.volumes.find(v => v.week === w.start)?.volume ?? "Automatique")}
-                  value={volumes.find(v => v.week === w.start)?.volume ?? ""}
-                  onChange={e => {
-                    const rest = volumes.filter(v => v.week !== w.start);
-                    if (e.target.value) rest.push({ week:w.start,volume:e.target.valueAsNumber });
-                    setVolumes(rest.sort((a,b) => a.week.localeCompare(b.week)));
-                  }}/>
-              </label>)}
-            </details>}
-            {undo && <button type="button" className="link" onClick={restore}>Annuler la suppression</button>}
-            {invalid && <p role="alert">{invalid}</p>}
-          </div>
-          <div className={styles.controls}><button type="button" className={styles.primary} disabled={!canSave}
-            onClick={() => submit({ structure, ...(volumes !== season.volumeTargets && { volumes }) })}>Enregistrer</button></div>
-        </>}
-      </fieldset>
-      {status && <p role="status">Vérification en cours…</p>}
-      {error && <p role="alert">{error} {request && !status && <button type="button" onClick={() => save(request!)}>Réessayer</button>}</p>}
-    </div>
-  </dialog>;
 }

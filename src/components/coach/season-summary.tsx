@@ -53,13 +53,7 @@ export function GoalsAndResults({ view, show, locked }: { view:View; show:(p:Pan
   const results = season.results.filter(r => r.date >= since && r.date <= until);
   const goals = season.goals.filter(g => g.status !== "CANCELLED");
   const indicators = goals.map(g => {
-    // Simulation totals are only comparable with a season-wide goal
-    // expressed in that metric. Event-specific and per-dive scores differ.
-    const key = (g.indicator || g.title).trim().toLowerCase();
-    const metric = g.competitionId || g.blockId || g.week ? undefined :
-      /^(dd|difficulté totale)( de simulation)?$/.test(key) && /^(dd|coefficients?)$/i.test(g.unit) ? "difficulty" :
-      /^(score|points|score total)( de simulation)?$/.test(key) && /^(pts?\.?|points?)$/i.test(g.unit) ? "score" : undefined;
-    const series = metric ? results.filter(r => r[metric] != null).map(r => ({ day:r.date, value:r[metric]! })) : [];
+    const { series,metric } = measurements(g,results);
     const last = series.at(-1);
     const current = last?.value ?? (!days ? g.baseline : null);
     return { goal:g, metric, current, label:last ? "Simulation · " + date(last.day,false) : current != null ? "Mesure initiale" : "Aucune mesure",
@@ -89,7 +83,7 @@ export function GoalsAndResults({ view, show, locked }: { view:View; show:(p:Pan
         </button>;
       })}
       {!indicators.length && !results.some(r => r.score != null || r.difficulty != null) && <button onClick={() => show({kind:"tracking"})}>Aucun objectif mesurable · Voir le suivi</button>}
-      {indicators.map(({goal:g,current,label,series},i) => <button key={i} onClick={() => show({kind:"tracking"})}>
+      {indicators.map(({goal:g,current,label,series},i) => <button key={i} onClick={() => show({kind:"indicator",goalId:g.id})}>
         <span><b>{g.indicator || g.title}</b><small>{label}</small></span>
         <Trend series={series}/>
         <span><b>{current == null ? "—" : number.format(current)}</b> / {number.format(g.target)} {g.unit}
@@ -97,4 +91,15 @@ export function GoalsAndResults({ view, show, locked }: { view:View; show:(p:Pan
       </button>)}
     </section>
   </div>;
+}
+
+export function measurements(g:View["season"]["goals"][number],results:View["season"]["results"]) {
+    // Simulation totals are only comparable with a season-wide goal
+    // expressed in that metric. Event-specific and per-dive scores differ.
+    const key = (g.indicator || g.title).trim().toLowerCase();
+    const metric = g.competitionId || g.blockId || g.week ? undefined :
+      /^(dd|difficulté totale)( de simulation)?$/.test(key) && /^(dd|coefficients?)$/i.test(g.unit) ? "difficulty" :
+      /^(score|points|score total)( de simulation)?$/.test(key) && /^(pts?\.?|points?)$/i.test(g.unit) ? "score" : undefined;
+    const series = metric ? results.filter(r => r[metric] != null).map(r => ({ day:r.date, value:r[metric]! })) : [];
+    return { series,metric };
 }

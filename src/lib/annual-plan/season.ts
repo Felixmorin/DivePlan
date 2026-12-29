@@ -8,6 +8,8 @@ export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;
 export type Season = {
   affected: number;
+  strength: Sections["strength"];
+  sessions: Pick<Sections["slots"][number],"date"|"time"|"content"|"duration"|"volume">[];
   volumeTargets: Sections["volumes"];
   locked: boolean;
   archived: boolean;

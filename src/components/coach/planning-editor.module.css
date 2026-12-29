@@ -1,0 +1,134 @@
+.panel {
+  position:sticky;
+  align-self:start;
+  top:0;
+  z-index:15;
+  height:100dvh; max-height:100dvh;
+  width:100%;
+  max-width:440px;
+  min-width:0;
+  overflow:hidden;
+  background:white;
+  border-left:1px solid var(--border);
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.4;
+  --link:#007a69;
+  --pad:20px;
+}
+.panel > header,.panel > footer { position:relative; padding:16px var(--pad); background:white }
+.panel > header,.panel h3,.panel button,.row,.controls,.card,.tags,.duration,.panel footer p {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.panel > header > div:first-child { flex:1; min-width:0 }
+.panel nav { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px }
+.panel nav button { display:inline; min-height:0; color:var(--link); font-size:inherit }
+.panel h2[id] { font-size:18px; font-weight:600; line-height:1.3; letter-spacing:-.025em; margin:4px 0 0 }
+.panel button { min-height:32px; border:0; background:none; padding:0 4px; font-weight:600; justify-content:center; font-size:13px; color:var(--link); border-radius:6px }
+.panel button:enabled:hover { background:var(--mint) }
+.panel > header button[aria-label] { color:var(--ink); width:32px }
+.panel button[aria-expanded] { border:1px solid var(--border) }
+.panel svg { width:17px; height:17px; flex:none }
+.panel .delete { position:absolute; right:52px; top:54px; background:white; color:#a52724; border:1px solid var(--border); padding:0 12px; z-index:1 }
+.body { outline:none; overflow:auto; overscroll-behavior:contain; padding:2px var(--pad) 20px; scrollbar-width:thin }
+.body fieldset,.body form,.group,.panel section { display:grid; grid-template-columns:minmax(0,1fr); margin:0; min-width:0; padding:0; gap:12px; border:none }
+.panel fieldset > :is(section,.group,details) { border-top:1px solid var(--border); margin-top:8px; padding-top:16px }
+.panel h3 { font-size:15px; font-weight:600; justify-content:space-between; margin:0; min-height:24px; letter-spacing:-.02em }
+.panel h3 button { min-height:24px }
+.panel label { display:grid; min-width:0; gap:4px; font-weight:500; font-size:13px }
+.panel .body :is(input,select,textarea) {
+  width:100%; min-width:0; height:36px; padding:0 9px; font-size:14px; font-weight:400;
+  border:1px solid #acbacd; border-radius:6px; background:white; color:var(--ink); box-sizing:border-box;
+}
+.panel .body textarea { height:60px; resize:vertical; padding-block:7px }
+.panel :is(input,select,textarea):user-invalid { border-color:#c33831 }
+.panel :focus-visible:not(.body) { outline:2px solid var(--green); outline-offset:1px }
+.body :disabled { opacity:.75 }
+.panel .body a,.panel u { color:var(--link); font-weight:500; text-decoration:underline; text-underline-offset:3px }
+.panel small,.panel p { display:block; margin:0; color:var(--muted); font-size:12px }
+.panel .card { gap:14px; padding:12px 14px; border-radius:8px; background:#e1f2ff; margin-bottom:3px }
+.card svg { width:24px; height:24px; color:var(--green) }
+.card i { width:26px; height:26px; flex:none; border-radius:5px; background:#5ab0fb }
+.card[data-tone=specific] { background:#dff7f1 }
+.card[data-tone=specific] i { background:#45c5ad }
+.card[data-tone=race],.card[data-tone=peak] { background:#ffe7e6 }
+.card[data-tone=race] i,.card[data-tone=peak] i { background:#ff8279 }
+.card[data-tone=rest] { background:#e9e4fc }
+.card[data-tone=rest] i { background:#a48ee9 }
+.panel .card b { font-size:16px; font-weight:600 }
+.panel .card small { color:inherit; font-size:13px; margin-top:2px }
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.duration { position:relative; justify-content:space-between; font-size:12px; padding:4px 0 13px }
+.duration::after { content:""; position:absolute; bottom:0; inset-inline:3px; height:7px; background:#91caff; border-radius:8px }
+.duration span::after { content:""; position:absolute; bottom:-2px; height:11px; width:11px; border:2px solid #00a9b7; background:white; border-radius:50%; z-index:1; left:0 }
+.duration span:last-child::after { right:0; left:auto }
+.panel .row { width:100%; justify-content:space-between; text-align:left; font-size:14px; padding:4px 0; color:var(--ink); font-weight:500 }
+.panel .row small { text-align:right; flex:none; max-width:52% }
+.panel .empty,.panel summary { border:1px dashed #afbed0; border-radius:6px; padding:10px; text-align:center; font-size:13px }
+.panel summary { border-style:solid; text-align:left; cursor:pointer }
+.tags { flex-wrap:wrap }
+.tags button { background:#edf2f9; color:var(--ink); font-weight:500; padding:0 10px }
+.panel footer { border-top:1px solid var(--border); padding-block:12px max(16px,env(safe-area-inset-bottom)) }
+.panel footer p { display:flex; padding:9px; margin-bottom:12px; border-radius:6px; color:#174561; background:#e4f5fc }
+.panel footer [role=alert] { background:#fff2ea; color:#913320; padding:10px; margin-bottom:12px; border-radius:6px }
+.controls { justify-content:flex-end; gap:10px }
+.controls button { border:1px solid var(--ink); color:var(--ink); padding-inline:20px }
+.controls button:nth-child(2) { color:white; background:var(--accent); border-color:transparent }
+.controls button:nth-child(2):enabled:hover { background:#d63d27 }
+@media(max-width:900px) {
+  .panel { position:fixed; inset:0; width:100dvw; max-width:none; z-index:100; border:0; --pad:clamp(12px,4vw,20px) }
+  .panel .body input { padding-inline:5px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .panel { animation:slide 200ms ease-out }
+  .panel[data-closing=true] { animation:slide 150ms ease-in reverse both }
+}
+@keyframes slide { from { opacity:0; clip-path:inset(0 0 0 12px) } to { opacity:1; clip-path:inset(0) } }
+
+.panel fieldset { margin:0; padding:0; min-inline-size:0 }
+.panel .body :is(label,select,input,textarea) { max-width:100%; min-width:0 }
+.panel :is(header,footer,fieldset) { overflow-wrap:anywhere }
+.panel header h2[id] { font-size:18px; font-weight:600 }
+.panel .body label { font-size:13px; font-weight:500 }
+.panel .body :is(input,textarea,select) { font-size:14px }
+.panel .body button { white-space:normal }
+.panel .body svg { flex-shrink:0 }
+.panel .body button u { color:var(--link) }
+.panel footer button:disabled { opacity:.58 }
+.panel footer button { min-height:32px; height:auto }
+.panel .body > fieldset:disabled :is(button,select,input,textarea) { opacity:1; -webkit-text-fill-color:var(--muted); cursor:default }
+@media(max-width:480px) {
+  .panel { width:100vw; max-width:100vw; --pad:16px }
+  .panel .body input[type=date] { max-width:100%; width:100%; min-width:0; font-size:13px; padding-inline:4px }
+  .panel footer button { padding-inline:14px }
+}
+
+@media(min-width:901px) and (max-height:960px) {
+  .panel > header { padding-block:12px }
+  .panel > footer { padding-block:10px }
+  .panel .body fieldset { gap:10px }
+  .panel .body :is(section,.group) { gap:6px; padding-top:12px; margin-top:4px }
+  .panel .body .card { padding-block:10px }
+  .panel .body .tags button { min-height:30px }
+  .panel footer p { margin-bottom:8px }
+}
+.panel .body .card > div { min-width:0; overflow-wrap:anywhere }
+.panel summary { display:list-item }
+.panel .body .duration { font-size:12px }
+.panel footer .controls button { min-width:0 }
+
+.panel .body .fieldError { color:#a02b21; font-size:12px; margin-top:-4px }
+.panel .body > fieldset { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; border:none; padding:0; margin:0 }
+.panel .body > fieldset > form { gap:12px }
+.panel .body > fieldset > form :is(select,input,textarea) { padding-inline:8px }
+.panel .body > fieldset > form label { gap:4px }
+.panel .body > fieldset > section > h3 { line-height:1.3 }
+.panel .body > fieldset > section { display:grid; gap:6px }
+.panel .body > fieldset > section .row { gap:12px }
+.panel .body > fieldset > section .row small { font-size:12px }
+.panel .body > fieldset > section .row:focus-visible { outline-offset:0 }

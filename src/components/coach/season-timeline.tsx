@@ -1,6 +1,6 @@
 import { Calendar, Undo2, Redo2 } from "lucide-react";
 import { todayAt } from "./season-summary";
-import Link from "@/components/ui/app-link";
+import type { Panel } from "./season-editor";
 import { gaps } from "@/app/coach/planification/configuration/periods";
 import { createPortal } from "react-dom";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -48,12 +48,16 @@ function WithHint({ children, content }: { children: ReactNode; content: string 
   </div>;
 }
 
-function Mark({ events, view }: { events: Meet[]; view: View }) {
+type Selection = { pick:(p:Panel)=>void; show:(p:Panel)=>void; selection?:Panel };
+
+function Mark({ events, pick, show, selection }: { events: Meet[] } & Selection) {
+  const target: Panel = { kind:"competition",meetId:events[0].id };
   const count = events.length;
   const hint = events.map(meetDescription).join("\n");
   const marker = <><i data-priority={events[0].priority}><span>{events[0].priority}</span></i>{count === 1 && <small>{events[0].title}<br/>{date(events[0].date,false)}</small>}{count > 1 && <b>{count}</b>}</>;
   if (count === 1) return <WithHint content={hint}>
-    <Link className={styles.marker} aria-label={hint} href={meetHref(view,events[0])}>{marker}</Link>
+    <button className={styles.marker} aria-label={hint} aria-pressed={selection?.meetId === target.meetId}
+      onClick={() => pick(target)} onDoubleClick={() => show(target)} onKeyDown={e => { if (e.key === "Enter") show(target); }}>{marker}</button>
   </WithHint>;
   const id = "meets-" + events[0].date;
   return <>
@@ -67,12 +71,12 @@ function Mark({ events, view }: { events: Meet[]; view: View }) {
         }}>{marker}</button>
     </WithHint>
     <div className={styles.popover} popover="auto" id={id}>
-      {events.map(event => <Link key={event.id} href={meetHref(view,event)}>{meetDescription(event)}</Link>)}
+      {events.map(event => <button key={event.id} onClick={e => { e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover(); show({kind:"competition",meetId:event.id}); }}>{meetDescription(event)}</button>)}
     </div>
   </>;
 }
 
-export function Timeline({ view, edit, editor, preview, undo, redo, track }: { view: View; undo?:()=>void; redo?:()=>void; track:()=>void; editor: Editor; preview?: Structure; edit: (block: SeasonBlock, phase?: Phase) => void }) {
+export function Timeline({ view, pick, show, selection, edit, editor, preview, undo, redo, track }: Selection & { view: View; undo?:()=>void; redo?:()=>void; track:()=>void; editor: Editor; preview?: Structure; edit: (block: SeasonBlock, phase?: Phase) => void }) {
   const { state, season } = view;
   const { weeks, week } = state;
   const [zoom, setZoom] = useState("Année");
@@ -115,7 +119,7 @@ export function Timeline({ view, edit, editor, preview, undo, redo, track }: { v
   },[cancel]);
   function gesture(block: SeasonBlock, edge: Edge) {
     const source = season.structure.blocks.find(b => b.id === block.id)!;
-    if (editor.locked || (source.start < season.planned.start && edge !== "end")) return {};
+    if (editor.locked || !source || (source.start < season.planned.start && edge !== "end")) return {};
     function propose(steps: number) {
       const next = shift(season.structure,source,edge,steps,weeks);
       checkStructure(season,next,weeks);
@@ -124,7 +128,7 @@ export function Timeline({ view, edit, editor, preview, undo, redo, track }: { v
     return {
       onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
         if (!e.isPrimary || e.button !== 0) return;
-        editor.select(block.id);
+        pick({kind:"edit",blockId:block.id});
         e.currentTarget.setPointerCapture(e.pointerId);
         const lane = e.currentTarget.closest<HTMLElement>("[data-blocks]")!;
         drag.current = { x:e.clientX,width:lane.offsetWidth / weeks.length,steps:0 };
@@ -176,25 +180,43 @@ export function Timeline({ view, edit, editor, preview, undo, redo, track }: { v
     const left = coordinate(p.start);
     return { left: left * 100 / weeks.length + "%", width: (coordinate(p.end,true) - left) * 100 / weeks.length + "%" };
   }
+  function choose(week:string,kind:"week"|"volume") {
+    const target = { kind,week };
+    return {
+      "aria-pressed":selection?.week === week && selection.kind === kind,
+      onClick:() => pick(target), onDoubleClick:() => show(target),
+      onKeyDown:(e:React.KeyboardEvent) => { if (e.key === "Enter") show(target); }
+    };
+  }
+  const visible = preview && editor.locked ? preview.blocks.filter(b => b.end >= season.planned.start).map(b => {
+    function summary(p:Pick<Summary,"start"|"end">) {
+      return { ...season.planned,weeks:weeks.filter(w => overlap(w,p)).map(w => w.number) };
+    }
+    return { ...summary(b),...b,phases:b.phases.map(p => ({ ...summary(p),...p })) };
+  }) : season.blocks;
   function bar(block: SeasonBlock, phase?: Phase) {
     const p = phase ?? block;
     const goal = season.goals.find(g => g.blockId === block.id && g.status !== "CANCELLED");
-    const hint = [full(p), weekSpan(p) + " · " + p.weeks.length + " sem.",
+    const hint = preview && editor.locked ? full(p) + " · Aperçu des dates" : [full(p), weekSpan(p) + " · " + p.weeks.length + " sem.",
       "Objectif · " + (block.objective || goal?.title || "À définir"),
       p.days ? values(p)[1] + " eau · " + values(p)[2] + " S&C" + (p.unknown ? " · données partielles" : "") : "Aucun créneau",
       p.meets.length + " compétition(s)"].join("\n");
     const label = <><span>{p.name}</span> <small>({weekSpan(p)})</small><b>{p.name.slice(0,3)}.</b></>;
-    const selected = editor.selected === block.id;
-    const startsHere = season.structure.blocks.find(b => b.id === block.id)!.start >= season.planned.start;
+    const selected = editor.selected === block.id && (!selection || selection.kind === "edit");
+    const startsHere = (season.structure.blocks.find(b => b.id === block.id)?.start ?? block.start) >= season.planned.start;
     const changed = preview?.blocks.find(b => b.id === block.id);
     const period = (phase ? changed?.phases.find(item => item.id === phase.id) : changed) ?? p;
+    if (preview && (!period.start || !period.end || period.end < period.start)) return null;
     const numbers = preview ? weeks.filter(w => overlap(w,period)).map(w => w.number) : p.weeks;
+    if (!numbers.length) return null;
     const duration = "S" + numbers[0] + (numbers.length > 1 ? " – S" + numbers.at(-1) : "");
     return <div className={styles.span} key={p.id} style={position({ ...period,start:period.start < season.planned.start ? season.planned.start : period.start })}
-      data-block={!phase} data-color={tone(block)} data-active={!phase && selected}>
+      data-block={!phase} data-color={tone(block)} data-active={phase ? selection?.phaseId === phase.id : selected && !selection?.phaseId}>
       <WithHint content={hint}>
-        {phase ? <button type="button" onClick={() => editor.locked ? editor.select(block.id) : edit(block,phase)} aria-label={hint}>{label}</button>
-          : <button type="button" aria-label={hint} aria-pressed={selected} onClick={() => editor.select(block.id)}
+        {phase ? <button type="button" onClick={() => pick({kind:"edit",blockId:block.id,phaseId:phase.id})}
+          onDoubleClick={() => edit(block,phase)} onKeyDown={e => { if (e.key === "Enter") edit(block,phase); }} aria-label={hint}>{label}</button>
+          : <button type="button" aria-label={hint} aria-pressed={selected} onClick={() => pick({kind:"edit",blockId:block.id})}
+              onDoubleClick={() => edit(block)} onKeyDownCapture={e => { if (e.key === "Enter") edit(block); }}
               data-movable={!editor.locked && startsHere} {...gesture(block,"move")}>
               <span>{p.name}</span><small>({duration})</small><b>{duration}</b>
             </button>}
@@ -242,39 +264,40 @@ export function Timeline({ view, edit, editor, preview, undo, redo, track }: { v
           const next = e.key === "ArrowLeft" ? el.previousElementSibling : e.key === "ArrowRight" ? el.nextElementSibling : null;
           if (next instanceof HTMLElement) { e.preventDefault(); next.focus(); }
         }}>
-          {weeks.map(w => <Link key={w.start} href={weekLink(view,w.number)} title={date(w.start) + " – " + date(w.end)}
+          {weeks.map(w => <button key={w.start} {...choose(w.start,"week")} title={date(w.start) + " – " + date(w.end)}
             style={position(w)} data-tick={true}
             data-week={w.number} aria-label={"Semaine " + w.number + " · " + date(w.start) + " – " + date(w.end)}>
-            <span>S{w.number}</span></Link>)}
+            <span>S{w.number}</span></button>)}
         </nav>
         <strong>Compétitions</strong><div className={styles.markers}>
           {eventDays.map((day,i) => <span key={day} className={styles.cell}
             data-cluster={zoom === "Année" && [eventDays[i-1],eventDays[i+1]].some(other =>
               other && Math.abs(Date.parse(day)-Date.parse(other)) < 25*86400000)}
             data-end={coordinate(day)/weeks.length > .89} style={{ left:coordinate(day)*100/weeks.length + "%" }}>
-            <Mark view={view} events={events.get(day)!}/>
+            <Mark pick={pick} show={show} selection={selection} events={events.get(day)!}/>
           </span>)}
           {!season.meets.length && <small>Aucune compétition associée</small>}
         </div>
         <strong>Blocs</strong><div className={styles.lane} data-blocks>
-          {season.blocks.length ? season.blocks.map(b => bar(b)) : <em>Aucun bloc défini</em>}
+          {visible.length ? visible.map(b => bar(b)) : <em>Aucun bloc défini</em>}
         </div>
         <strong>Sous-phases</strong><div className={styles.lane}>
-          {season.blocks.length ? season.blocks.map(b => <Fragment key={b.id}>
+          {visible.length ? visible.map(b => <Fragment key={b.id}>
             {b.phases.map(p => bar(b,p))}
             {gaps(b,b.phases).map(g => <button key={g.start} type="button" className={styles.unset}
-              disabled={editor.locked} style={position(g)} title={range(g)} onClick={() => edit(b)}
+              style={position(g)} title={range(g)} onClick={() => show({kind:"edit",blockId:b.id,phaseId:crypto.randomUUID(),start:g.start,end:g.end,add:true})}
               aria-label={"Définir les sous-phases de " + b.name + " · " + range(g)}>À définir</button>)}
           </Fragment>) : <em>À définir</em>}
         </div>
         <strong>Volume prévu</strong><div className={styles.volume}>
-          {season.volumes.some(v => v.volume != null) ? weeks.map(w => {
+          {weeks.map(w => {
             const value = volumes.get(w.start);
             const hint = "S" + w.number + " · " + (value == null ? "Volume non défini" : value + " plongeons prévus");
-            return <Link key={w.start} style={position(w)} href={weekLink(view,w.number)} title={hint} aria-label={hint}>
+            return <button key={w.start} style={position(w)} {...choose(w.start,"volume")} title={hint} aria-label={hint}>
               {value != null && <span style={{ height:Math.max(2,Math.round(36*value/maximum)) }}/>}
-            </Link>;
-          }) : <small>Volume hebdomadaire à définir</small>}
+            </button>;
+          })}
+          {season.volumes.every(v => v.volume == null) && <small style={{ pointerEvents:"none" }}>Volume hebdomadaire à définir</small>}
         </div>
       </div>
     </div>

@@ -13,7 +13,7 @@
 }
 :global(.annual-page):has(.season) { background:white }
 .season {
-  container:season / inline-size;
+  container-type:normal;
   margin:auto;
   min-width:0;
   padding:0 clamp(0px,1.8vw,30px) 32px;
@@ -106,9 +106,9 @@
 .axis > :first-child { border:0 }
 .axis nav,.markers { display:grid; grid-template-columns:repeat(var(--weeks),minmax(0,1fr)) }
 .axis nav { align-items:center; height:28px; padding-right:1px }
-.axis nav a { display:flex; justify-content:center; overflow:visible; text-align:center; padding:4px 0; color:#31435b; font-size:clamp(12px,.88vw,14px); line-height:18px; white-space:nowrap }
-.axis nav a[data-tick=false] { color:transparent }
-.axis nav a:is(:hover,:focus-visible) { color:var(--ink); background:#e6f1ff; box-shadow:0 0 0 3px #e6f1ff; z-index:2 }
+.axis nav :is(a,button) { display:flex; justify-content:center; overflow:visible; text-align:center; padding:4px 0; color:#31435b; font-size:clamp(12px,.88vw,14px); line-height:18px; white-space:nowrap }
+.axis nav :is(a,button)[data-tick=false] { color:transparent }
+.axis nav :is(a,button):is(:hover,:focus-visible) { color:var(--ink); background:#e6f1ff; box-shadow:0 0 0 3px #e6f1ff; z-index:2 }
 .lane,.markers { border-top:1px solid var(--border); position:relative }
 .lane { height:36px }
 .lane + strong + .lane { height:46px }
@@ -312,11 +312,11 @@
 }
 
 .metrics b { flex:none; white-space:nowrap }
-.axis nav a span { flex:none }
-.axis nav a[data-week]:first-child { justify-content:start; padding-left:4px }
-.axis nav a[data-week]:last-child { justify-content:end }
-.axis nav a:only-child { justify-content:center }
-.axis nav a:focus-visible { outline-offset:0 }
+.axis nav :is(a,button) span { flex:none }
+.axis nav :is(a,button)[data-week]:first-child { justify-content:start; padding-left:4px }
+.axis nav :is(a,button)[data-week]:last-child { justify-content:end }
+.axis nav :is(a,button):only-child { justify-content:center }
+.axis nav :is(a,button):focus-visible { outline-offset:0 }
 .lane .span button { line-height:1.05 }
 
 .lane .span [data-tone=build] { background:#d4e8fc }
@@ -336,7 +336,7 @@
 .sheetBody :global(.blockRow) :global(.date) { font-size:14px }
 @container season (max-width:930px) {
   .scroller .axis { --minimum-touch:calc(var(--weeks) * 28px); min-width:calc(var(--minimum-touch) + var(--stub)) }
-  .scroller .axis nav a { min-height:34px; align-items:center }
+  .scroller .axis nav :is(a,button) { min-height:34px; align-items:center }
   .scroller .axis nav { height:36px }
   .header .picker:nth-of-type(2) { max-width:100% }
 }
@@ -352,7 +352,7 @@
   .axis > strong { font-size:13px }
   .accordion h3 button { min-height:48px }
   .season table :is(button,a) { display:flex; align-items:center; min-height:34px }
-  .scroller .axis nav a { min-height:38px }
+  .scroller .axis nav :is(a,button) { min-height:38px }
   .scroller .axis nav { height:40px }
 }
 @media(max-width:780px) {
@@ -366,7 +366,7 @@
 .roster { display:flex; gap:8px; align-items:center; font-size:14px; font-weight:600; max-width:230px; min-height:38px; color:#364b65 }
 .roster:hover { color:#9c321b; text-decoration:underline }
 .season .span a,.season .span button { min-width:0 }
-.axis nav a:is(:first-child,:last-child) span { padding-inline:3px }
+.axis nav :is(a,button):is(:first-child,:last-child) span { padding-inline:3px }
 @container season (min-width:1001px) and (max-width:1160px) {
  .metrics span,.metrics span:first-child { padding-inline:12px; gap:7px; font-size:13px }
  .metrics b { font-size:28px }
@@ -390,8 +390,8 @@
 
 .span :is(a,button) > span { max-width:100%; }
 
-.axis nav a { position:relative }
-.axis nav a[data-tick=false]:hover span,.axis nav a[data-tick=false]:focus-visible span {
+.axis nav :is(a,button) { position:relative }
+.axis nav :is(a,button)[data-tick=false]:hover span,.axis nav :is(a,button)[data-tick=false]:focus-visible span {
   display:block; background:#e4effd; color:#10233e; padding:0 4px; z-index:1;
 }
 .lane .unset { min-width:0; white-space:nowrap; text-overflow:ellipsis; display:block }
@@ -464,7 +464,7 @@
   font-weight:700; font-size:14px; border-left:1px solid var(--border); overflow:hidden;
 }
 .timeline .axis nav { height:58px; background:linear-gradient(to right,#ebf0f6 1px,transparent 1px) 0 0 / calc(100% / var(--weeks)) 100% }
-.timeline .axis nav a { font-size:10px; height:100%; align-items:center; font-weight:550 }
+.timeline .axis nav :is(a,button) { font-size:10px; height:100%; align-items:center; font-weight:550 }
 .timeline .axis > :is(strong,div:first-child) { padding-inline:5px; font-size:14px }
 .timeline .axis .lane,.timeline .markers {
   background:repeating-linear-gradient(to right,#eaf0f6 0 1px,transparent 1px calc(100% / var(--weeks)));
@@ -564,7 +564,7 @@
   .timeline,.blockTable { padding:10px }
 }
 
-.timeline .axis nav a[data-week] { font-size:clamp(9px,.65vw,11px); letter-spacing:-.035em }
+.timeline .axis nav :is(a,button)[data-week] { font-size:clamp(9px,.65vw,11px); letter-spacing:-.035em }
 .timeline .axis .lane .span button.handle { display:flex; padding:0; font-size:12px }
 .timeline .axis .lane .span[data-block=true] button[aria-pressed] { flex-direction:column }
 .timeline .axis .lane .span[data-block=true] button[aria-pressed] small { white-space:nowrap; font-size:13px }
@@ -578,7 +578,7 @@
   .timeline .span[data-block=true] button[aria-pressed] b { font-size:10px }
 }
 @container season (max-width:700px) {
-  .timeline .axis nav a[data-week] { font-size:12px }
+  .timeline .axis nav :is(a,button)[data-week] { font-size:12px }
   .timeline .axis .span button.handle { width:24px; height:38px }
   .targets button:first-child { flex-basis:100% }
 }
@@ -590,7 +590,7 @@
 .blockTable td[colspan] table { min-width:760px }
 .blockTable td[colspan] table button:disabled { color:var(--ink); opacity:1 }
 .blockTable td[colspan] table tbody tr { cursor:auto }
-.timeline .axis nav a[data-week] { min-height:36px }
+.timeline .axis nav :is(a,button)[data-week] { min-height:36px }
 .timeline .axis .lane [data-block] .hover button { min-width:0 }
 .inspector,.targets,.blockTable { overflow-wrap:anywhere }
 @container season (max-width:700px) {
@@ -683,7 +683,7 @@
 .months time { position:absolute; top:0; transform:translateX(-50%); z-index:3; background:#ef5146; color:white; font-size:11px; padding:1px 5px; border-radius:5px; white-space:nowrap; pointer-events:none }
 .months time::after { content:""; position:absolute; left:50%; top:100%; width:2px; height:209px; background:#ff5955 }
 .timeline .axis nav { height:28px }
-.timeline .axis nav a[data-week] { min-height:24px; font-size:13px }
+.timeline .axis nav :is(a,button)[data-week] { min-height:24px; font-size:13px }
 .timeline [data-zoom="Année"] .axis nav,.timeline [data-zoom="Année"] .axis > strong:first-of-type { height:0; overflow:hidden; border:0 }
 .timeline [data-zoom="Année"] .axis nav:focus-within { height:28px }
 .timeline .axis > strong { font-size:13px; font-weight:600 }
@@ -701,9 +701,9 @@
 .timeline .axis .lane .span[data-block=false] button { background:var(--chip); font-size:13px }
 .timeline .axis .lane .unset { font-size:12px }
 .volume { display:flex; align-items:end; position:relative; height:50px; padding-bottom:5px; border-top:1px solid var(--border) }
-.volume a { height:100%; flex:1; display:flex; align-items:end; justify-content:center }
-.volume a:hover { background:var(--mint) }
-.volume a span { width:56%; background:linear-gradient(#10b99c,#008e76); border-radius:2px 2px 0 0 }
+.volume :is(a,button) { height:100%; flex:1; display:flex; align-items:end; justify-content:center }
+.volume :is(a,button):hover { background:var(--mint) }
+.volume :is(a,button) span { width:56%; background:linear-gradient(#10b99c,#008e76); border-radius:2px 2px 0 0 }
 .volume small { color:var(--muted); align-self:center; margin-left:10px }
 .legend { min-height:44px; flex-wrap:wrap; gap:22px; font-size:12px; padding:8px 12px; border-top:1px solid var(--border) }
 .legend > span:last-child { border-left:1px solid var(--border); padding-left:16px }
@@ -804,9 +804,9 @@
   .publication[open],.publication::backdrop { animation:none }
 }
 .timeline .axis nav { position:relative }
-.timeline .axis nav a,.volume a { position:absolute; top:0 }
-.timeline .axis .volume > a { height:calc(100% - 5px) }
-.timeline .axis .volume > a span { max-width:36px }
+.timeline .axis nav :is(a,button),.volume :is(a,button) { position:absolute; top:0 }
+.timeline .axis .volume > :is(a,button) { height:calc(100% - 5px) }
+.timeline .axis .volume > :is(a,button) span { max-width:36px }
 .season .axis .cell .marker > small { flex-shrink:0; display:block }
 .season .axis .cell .marker > i[data-priority=A] { background:#ff5955; border-color:#ff5955 }
 .season .summary progress::-webkit-progress-value { background:#00a58b }
@@ -952,4 +952,71 @@ dialog.groupDialog::backdrop { background:rgb(42 55 72 / 42%); animation:dim 180
 }
 @media(prefers-reduced-motion:reduce) {
   dialog.groupDialog[open],dialog.groupDialog::backdrop { animation:none }
+}
+
+.season .canvas {
+  min-width:0;
+  container:season / inline-size;
+}
+.season { display:grid; grid-template-columns:minmax(0,1fr) 0px; align-items:start; max-width:100%; }
+.season[data-panel=true] { grid-template-columns:minmax(0,1fr) 400px; padding-right:0 }
+.season[data-panel=true] .canvas { padding-right:16px }
+.canvas > * { min-width:0; max-width:100% }
+.canvas :is(header,nav,footer), .canvas > div { flex-wrap:wrap }
+.canvas .timeline nav { flex-wrap:nowrap }
+.canvas .timeline [data-active=true] { outline:2px solid var(--green); outline-offset:-2px; border-radius:7px }
+.canvas .timeline button[aria-pressed=true]:is([data-week],.marker),.canvas .volume button[aria-pressed=true] {
+  box-shadow:inset 0 0 0 2px var(--green);
+}
+.canvas .volume button { height:100%; min-width:0; display:flex; align-items:flex-end; justify-content:center }
+.canvas .timeline nav button { min-width:0; padding:0; justify-content:center }
+.canvas .timeline nav button span { pointer-events:none }
+@media (min-width:901px) and (max-width:1180px) {
+  .season[data-panel=true] { grid-template-columns:minmax(0,1fr) 360px }
+}
+@media (max-width:900px) {
+  .season[data-panel=true] { grid-template-columns:minmax(0,1fr); padding-inline:0 }
+  .season[data-panel=true] .canvas { padding-right:0 }
+  :global(body):has(.season[data-panel=true]) { overflow:hidden }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .season { transition:grid-template-columns 150ms ease }
+  .season[data-panel=true] { transition-duration:200ms }
+}
+
+.season > .canvas { display:block; width:100%; margin:0; padding-block:0 }
+.season .canvas > :is(.summary,.timeline,.selection,.cards,.tools) { width:100%; margin-block:14px }
+.season .canvas .summary { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.season .canvas .summary > div { flex:1 1 0; min-width:0 }
+.season .canvas .actions { flex-wrap:wrap }
+.season .canvas .header { flex-wrap:wrap }
+.season .canvas .selection { flex-wrap:wrap }
+.season .canvas .selection > div { flex:1 1 160px; width:auto }
+.season .canvas .selection b { overflow-wrap:anywhere }
+.season .canvas .selection button { margin-left:auto }
+@container season (max-width:700px) {
+  .canvas .summary > div { flex-basis:100% }
+  .season .canvas .summary { grid-template-columns:1fr }
+}
+
+.season { overflow-x:clip }
+.canvas .timeline .axis :is([data-active=true],button[aria-pressed=true]) { outline-offset:-2px }
+.canvas .timeline .axis .volume button { align-items:flex-end; background:transparent; border:0; padding:0; height:100% }
+.canvas .timeline .axis .volume button:hover { background:#e7f6f5 }
+.canvas .timeline .axis .volume button span { width:85%; background:var(--green); border-radius:2px 2px 0 0 }
+.canvas .timeline .axis .volume button:focus-visible { outline-offset:-2px }
+.canvas .timeline .axis [data-week] { cursor:pointer }
+.canvas .timeline .axis [data-week]:hover { background:var(--mint) }
+@container season (max-width:900px) {
+  .canvas .titleLine { flex-wrap:wrap }
+  .canvas .actions { gap:5px }
+  .canvas .actions button { padding-inline:8px }
+}
+
+.season .canvas .timeline .volume :is(small,em) { pointer-events:none }
+.season .canvas .timeline .axis [data-block=false][data-active=true] { outline:2px solid var(--green); outline-offset:-2px; border-radius:7px }
+.season .canvas .timeline .axis [data-block=false][data-active=true] button { background:var(--mint) }
+.season .canvas .header .picker:nth-child(2) { flex:0 1 auto; max-width:180px }
+@container season (max-width:720px) {
+  .season .canvas .header .picker:nth-child(2) { max-width:48% }
 }

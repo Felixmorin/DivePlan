@@ -1137,6 +1137,22 @@ test("annual plans on a populated disposable database", async t => {
       full = true;
     }
   });
+  await t.test("individual panel undo restores only the latest coach draft and keeps the published season", async () => {
+    const { planId,groupId,requestId } = fresh();
+    const key = { planId,groupId };
+    await save({ ...key,requestId,action:"create",athleteId:"a",sections:model,goals:[] });
+    await api.manageAnnualSeason(key,1,"publish");
+    await api.manageAnnualSeason(key,1,"unlock");
+    const change = { ...key,expected:1,requestId:randomUUID(),
+      volumes:[{ week:"2027-01-04",volume:0,sessions:2,notes:"Coordination" }] };
+    await api.changeAnnualSeason(change);
+    await assert.rejects(api.undoGroupDraft(key,2,randomUUID()),/Conflit/);
+    assert.equal(await api.undoGroupDraft(key,2,change.requestId),3);
+    assert.deepEqual((await read(key)).data.volumes,model.volumes);
+    assert.deepEqual((await api.readPublishedSeason(key,1)).volumes,model.volumes);
+    await assert.rejects(api.undoGroupDraft(key,2,change.requestId),/Conflit/);
+  });
+
   await t.test("publication pins the authorized revision, locks writes and preserves history", async () => {
     const { planId, groupId, requestId } = fresh();
     const key = { planId, groupId };
@@ -1291,11 +1307,16 @@ test("annual plans on a populated disposable database", async t => {
     const key = { groupId:root.groupId,planId:root.planId };
     const proposal = { ...publish,...root,add:[] };
     await save({ ...proposal,confirmation:await confirmed(proposal) });
-    const change = { ...key, expected:1, requestId:randomUUID(), volumes:[{ week:"2027-01-04",volume:0 }],
+    const change = { ...key, expected:1, requestId:randomUUID(), volumes:[{ week:"2027-01-04",volume:0,
+        objective:"Stabiliser les entrées",notes:"Révision vidéo",sessions:3 }],
+      strength:[{ week:"2027-01-04",focus:"Mobilité" }],
       goals:[{ ...goal, evaluationId:undefined }] };
     await api.changeAnnualSeason(change);
     const draft = await read(key);
     assert.equal(draft.data.volumes[0].volume,0);
+    assert.equal(draft.data.volumes[0].sessions,3);
+    assert.equal(draft.data.volumes[0].notes,"Révision vidéo");
+    assert.equal(draft.data.strength[0].focus,"Mobilité");
     assert.equal(draft.data.commonGoals.length,1);
     assert.equal((await api.publishGroupSeason(key,2)).count,0);
     await assert.rejects(api.undoGroupDraft(key,2,randomUUID()),/Conflit/);

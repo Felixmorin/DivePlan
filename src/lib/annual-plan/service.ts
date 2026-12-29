@@ -554,7 +554,8 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const season: Season = {
       ...await publicationState(tx, planId),
       affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data)).length,
-      volumeTargets:data.volumes,
+      volumeTargets:data.volumes, strength:data.strength,
+      sessions:data.slots.map(({ date,time,content,duration,volume }) => ({ date,time,content,duration,volume })),
       volumes:weeks.map(w => ({
         week:w.start, volume:weeklyVolumes.get(w.start) ?? plannedVolume(current,w)
       })),
@@ -920,14 +921,25 @@ export async function undoGroupDraft(input: unknown, revision: number, requestId
     !/^[a-f0-9-]{36}$/i.test(requestId)) throw denied();
   return run(groupId,true,async (tx,scope) => {
     const head = await load(tx,scope,planId);
-    if (head.athleteId || head.revision !== revision) throw conflict();
+    if (head.revision !== revision) throw conflict();
     const receipt = await tx.query(`SELECT 1 FROM "AnnualPlanRevision" r
       WHERE r."planId"=$1 AND r.revision=$2 AND r."requestId"=$3 AND r."coachId"=$4
         AND NOT EXISTS (SELECT 1 FROM "AnnualPublication" h WHERE h."planId"=$1 AND h.revision=$2)`,
       [planId,revision,requestId,scope.coachId]);
     if (!receipt.rows.length) throw conflict();
     const prior = await load(tx,scope,planId,revision-1);
-    const restored = await groupDraft(tx,scope,head,sections.parse(prior.sections));
+    // An undo must never detach, rebase a linked plan or replace a training slot.
+    if (head.athleteId !== prior.athleteId || head.templateId !== prior.templateId ||
+        head.templateRevision !== prior.templateRevision ||
+        hash(head.sections.slots ?? null) !== hash(prior.sections.slots ?? null)) throw conflict();
+    const restored = head.athleteId ? await individual(tx,scope,{
+      action:"edit", groupId,planId,expected:revision,requestId,goals:prior.goals,
+      changes:Object.fromEntries((["structure","volumes","strength","competitions"] as const).flatMap(key => {
+        const value = prior.sections[key];
+        if (hash(value ?? null) === hash(head.sections[key] ?? null)) return [];
+        return [[key,value ? { mode:"CUSTOM",value } : { mode:"INHERITED" }]];
+      }))
+    }) : await groupDraft(tx,scope,head,sections.parse(prior.sections));
     await persist(tx,scope,[restored],randomUUID(),hash([scope,planId,revision,"undo"]));
     return restored.revision;
   });
@@ -936,7 +948,7 @@ export async function undoGroupDraft(input: unknown, revision: number, requestId
 export async function changeAnnualSeason(input: unknown) {
   checkSize(input);
   const c = seasonUpdate.parse(input);
-  const { groupId, planId, expected, requestId, goals, structure, competitions, volumes } = c;
+  const { groupId, planId, expected, requestId, goals, structure, competitions, volumes, strength } = c;
   return run(groupId,true,async (tx,scope) => {
     const row = await load(tx,scope,planId);
     const digest = hash([scope,c]);
@@ -946,12 +958,13 @@ export async function changeAnnualSeason(input: unknown) {
       if (!receipt.rows.length) throw conflict();
       return { saved:{ planId,revision:expected+1 } };
     }
-    const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }) };
+    const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
     const draft = row.athleteId ? await individual(tx,scope,{
       groupId,planId,expected,requestId,action:"edit",goals,changes:{
         ...(structure && { structure:{ mode:"CUSTOM",value:structure } }),
         ...(competitions && { competitions:{ mode:"CUSTOM",value:competitions } }),
-        ...(volumes && { volumes:{ mode:"CUSTOM",value:volumes } })
+        ...(volumes && { volumes:{ mode:"CUSTOM",value:volumes } }),
+        ...(strength && { strength:{ mode:"CUSTOM",value:strength } })
       }
     }) : await groupDraft(tx,scope,row,sections.parse({ ...row.sections,...patch,...(goals && { commonGoals:goals }) }));
     await persist(tx,scope,[draft],requestId,digest);

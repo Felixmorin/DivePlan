@@ -7,13 +7,19 @@ const label = z.string().trim().min(1).max(200).regex(/^[^\0]+$/);
 const day = z.iso.date().refine(value => value >= "0100-01-01");
 const count = z.int().nonnegative();
 const period = { id, name: label, start: day, end: day };
-const block = z.strictObject({ ...period, type: label.optional(), objective: z.string().max(200).optional(), phases: z.array(z.strictObject(period)).max(200) });
+const trainingPeriod = {
+  ...period, objective: z.string().max(200).optional(), priorities: z.array(label).max(200).optional()
+};
+const block = z.strictObject({
+  ...trainingPeriod, type: label.optional(), phases: z.array(z.strictObject(trainingPeriod)).max(200)
+});
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
   draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)
 });
 const goal = z.strictObject({
   id, title: label, description: z.string().max(2000).optional(), indicator: z.string().max(200).optional(),
+  measurementSource: label.optional(), frequency: label.optional(),
   priority: z.enum(["A", "B", "C"]).optional(), domain: label.optional(), category: z.enum(["TECHNICAL", "PHYSICAL", "TACTICAL", "MENTAL"]),
   baseline: z.number().nullable(), target: z.number(), unit: label, due: day,
   status: z.enum(["PLANNED", "IN_PROGRESS", "ACHIEVED", "CANCELLED"]),
@@ -35,7 +41,9 @@ const slot = z.strictObject({
 export const sections = z.strictObject({
   structure,
   competitions: z.array(id).max(500),
-  volumes: z.array(z.strictObject({ week: day, volume: count.nullable() })).max(1000),
+  volumes: z.array(z.strictObject({ week: day, volume: count.nullable(),
+    objective: label.optional(), sessions: count.optional(), notes: z.string().max(2000).optional()
+  })).max(1000),
   strength: z.array(z.strictObject({ week: day, focus: label })).max(1000),
   slots: z.array(slot).max(2000),
   commonGoals: goals, portrait: portrait.optional()
@@ -64,8 +72,8 @@ export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
   requestId: uuid, expected: version, structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
-  volumes: sections.shape.volumes.optional()
-}).refine(c => c.structure || c.goals || c.competitions || c.volumes, "Modification vide.");
+  volumes: sections.shape.volumes.optional(), strength: sections.shape.strength.optional()
+}).refine(c => c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
 export type SeasonUpdate = z.infer<typeof seasonUpdate>;
 export const publication = z.strictObject({
   ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,

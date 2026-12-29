@@ -11,8 +11,8 @@ type History = { revision: number; past: Structure[]; future: Structure[] };
 export function useDraftNotice() {
   const { notify } = useToast();
   const router = useRouter();
-  return (data: { planId:string; groupId:string; expected:number; requestId:string }, reversible = true) => {
-    const message = "Modification enregistrée. Le plan officiel reste inchangé.";
+  return (data: { planId:string; groupId:string; expected:number; requestId:string }, reversible = true, published = true) => {
+    const message = "Modification enregistrée." + (published ? " Le plan officiel reste inchangé." : "");
     if (!reversible) return notify(message,"success",{ draft:true });
     notify(message,"success",{
       label:"Annuler", draft:true, onClick:async () => {
@@ -45,7 +45,7 @@ export function useSeasonEditor({ plan,season,state }: View) {
   }
 
   function toggle(archive = false) {
-    if (pending || panel || preview || (season.archived && !archive)) return;
+    if (pending || (panel && (open || archive)) || preview || (season.archived && !archive)) return;
     const action = archive ? (season.archived ? "restore" : "archive") : (open ? "lock" : "unlock");
     transition(async () => {
       const key = { groupId:plan.groupId, planId:plan.planId };
@@ -90,8 +90,7 @@ export function useSeasonEditor({ plan,season,state }: View) {
         return;
       }
       saved(result.saved.revision);
-      if (plan.athleteId) notify("Plan annuel mis à jour");
-      else recorded(data);
+      recorded(data,true,!!season.publications.length);
       router.refresh();
     });
   }
