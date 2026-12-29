@@ -4,7 +4,7 @@ import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
 import { APP_TIME_ZONE, parseMontrealDateTimeInput, toMontrealDateInputValue } from "../timezone";
 import { weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
-import { overlap, breakdown, inside, totals, type Season, type Session } from "./season";
+import { overlap, plannedVolume, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
 import type { CompetitionTurn } from "../competition-simulation";
 import { blockFacts, blockMetrics } from "./block";
@@ -113,7 +113,7 @@ export async function deleteAnnualPlan(input: unknown, confirmation?: string) {
       const ids = [planId, ...rows.map(p => p.id)];
       const updated = await tx.query(`
         UPDATE "AnnualPlan" SET "deletedAt"=statement_timestamp(), "deletedById"=$4, "templateId"=NULL
-        WHERE id=ANY($1::uuid[]) AND "clubId"=$2 AND "groupId"=$3 AND "deletedAt" IS NULL
+        WHERE id=ANY($1::uuid[]) AND "clubId"=$2 AND "groupId"=$3 AND "deletedAt" IS NULL AND NOT locked AND NOT archived
         RETURNING id`, [ids, scope.clubId, groupId, scope.coachId]);
       if (updated.rows.length !== ids.length) throw conflict();
     }
@@ -220,6 +220,64 @@ async function simulationResults(tx: Tx, dates: Map<string, string>, athleteId: 
   }).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+async function publicationState(tx: Tx, planId: string) {
+  const { rows: [flags] } = await tx.query<{ locked: boolean; archived: boolean }>(
+    'SELECT locked, archived FROM "AnnualPlan" WHERE id=$1', [planId]);
+  const { rows } = await tx.query<{ revision: number; publishedAt: Date; author: string }>(`
+    SELECT h.revision,h."publishedAt",coalesce(nullif(concat_ws(' ',u."firstName",u."lastName"),''),c.id) AS author
+    FROM "AnnualPublication" h JOIN "Coach" c ON c.id=h."coachId"
+    JOIN "User" u ON u.id=c."userId" WHERE h."planId"=$1 ORDER BY h.revision DESC`, [planId]);
+  return { ...flags, publications: rows.map(p => ({ ...p, publishedAt:p.publishedAt.toISOString() })) };
+}
+
+export async function manageAnnualSeason(input: unknown, expected: number, action: "lock" | "unlock" | "publish" | "archive" | "restore") {
+  const { groupId, planId } = context.parse(input);
+  return run(groupId, true, async (tx, scope) => {
+    const row = await load(tx, scope, planId);
+    const state = await publicationState(tx, planId);
+    if (row.revision !== expected) throw conflict();
+    if (action === "archive" || action === "restore") {
+      if ((action === "archive") === state.archived) throw conflict();
+      await tx.query('UPDATE "AnnualPlan" SET archived=$2 WHERE id=$1', [planId,action === "archive"]);
+      return publicationState(tx,planId);
+    }
+    if (state.archived) throw conflict();
+    if (action === "publish") {
+      if (state.publications[0]?.revision === expected) throw conflict();
+      const { data } = resolve(row.sections, row.model);
+      validate(data, row.goals, row.effectiveFrom);
+      const check = await sources(tx, scope, [{ ...row, sections:data }], row.athleteId);
+      check(data, row, "write");
+      // Calendar records are mutable. Freeze their visible labels and dates as
+      // well as the immutable plan revision and its pinned group revision.
+      const competitions = check.competitions(data.competitions);
+      await tx.query(`INSERT INTO "AnnualPublication" ("planId",revision,"coachId",competitions)
+        VALUES ($1,$2,$3,$4::jsonb)`, [planId,expected,scope.coachId,JSON.stringify(competitions)]);
+    } else if (action !== "lock" && action !== "unlock") throw denied();
+    await tx.query('UPDATE "AnnualPlan" SET locked=$2 WHERE id=$1', [planId,action !== "unlock"]);
+    return publicationState(tx, planId);
+  });
+}
+
+export async function readPublishedSeason(input: unknown, revision: number) {
+  const { groupId, planId } = context.parse(input);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw denied();
+  return run(groupId, false, async (tx, scope) => {
+    const row = await load(tx, scope, planId, revision);
+    const { rows:[publication] } = await tx.query<{ competitions: Season["meets"] | null }>(
+      'SELECT competitions FROM "AnnualPublication" WHERE "planId"=$1 AND revision=$2', [planId,revision]);
+    if (!publication) throw denied();
+    const { plan, check } = await snapshot(tx, scope, row);
+    return {
+      meets:publication.competitions ?? check.competitions(plan.data.competitions),
+      templateRevision:row.templateRevision,
+      structure:plan.data.structure, goals:[...plan.goals,...plan.data.commonGoals],
+      volumes:plan.data.volumes, strength:plan.data.strength,
+      slots:plan.data.slots
+    };
+  });
+}
+
 export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
@@ -259,10 +317,22 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     }
     const sessions = Array.from(completed, ([id, date]) => ({ date, pool: false, dryland: false, ...types.get(id) }));
     const { annual, blocks } = breakdown(data, current, weeks, from);
+    const priorities = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
+    const weeklyVolumes = new Map(data.volumes.map(v => [v.week,v.volume]));
     const season: Season = {
+      ...await publicationState(tx, planId),
+      volumes:weeks.map(w => ({
+        week:w.start, volume:weeklyVolumes.get(w.start) ?? plannedVolume(current,w)
+      })),
+      competitionIds:data.competitions,
       plannedWeeks: weeks.filter(w => data.volumes.some(v => v.week === w.start) || data.strength.some(s => s.week === w.start)
         || current.sessions.some(s => inside(s.date,w))).map(w => w.start),
-      structure: data.structure, personalGoals: plan.goals, revision, checkedAt, planned: annual, blocks, meets: annual.meets, absences,
+      structure: data.structure, personalGoals: plan.goals, revision, checkedAt, planned: annual, blocks, absences,
+      meets: annual.meets.map(event => {
+        const meet = event.id ? priorities.get(event.id) : undefined;
+        const entry = meet?.entries.find(e => e.athleteId === athleteId);
+        return { ...event, priority:entry?.priority ?? (athleteId && meet?.entries.length ? undefined : meet?.priority) };
+      }),
       initial: totals(initial, { start: first.effectiveFrom, end: original.structure.end }),
       completed: totals({ sessions, meets: [] }, period),
       missing: plan.matches.filter(m => m.state === "UNAVAILABLE").length,
@@ -432,7 +502,9 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
     if (head.athleteId) throw denied();
     if (head.revision !== expected) throw conflict();
   }
-  if (expected) delete model.structure.draft;
+  // Collective confirmation updates working revisions. The publication
+  // table alone determines which revision is official.
+  if (expected) model.structure.draft = true;
   validate(model, [], model.structure.start);
   const followers = expected ? (await tx.query<Revision>(`
     SELECT ${projection} FROM "AnnualPlan" p
@@ -552,9 +624,14 @@ async function persist(tx: Tx, scope: Scope, rows: Revision[], requestId: string
     ), updated AS (
       UPDATE "AnnualPlan" p SET revision=x.revision,"templateId"=x."templateId" FROM changes x
       WHERE x.revision>1 AND p.id=x."planId" AND p."clubId"=$2 AND p."groupId"=$3
-        AND p."deletedAt" IS NULL AND p.revision=x.revision-1 RETURNING p.id
+        AND p."deletedAt" IS NULL AND NOT p.locked AND NOT p.archived AND p.revision=x.revision-1 RETURNING p.id
     ) SELECT id FROM inserted UNION ALL SELECT id FROM updated`, [batch, scope.clubId, scope.groupId]);
-  if (result.rows.length !== rows.length) throw conflict();
+  if (result.rows.length !== rows.length) {
+    const blocked = await tx.query('SELECT id FROM "AnnualPlan" WHERE id=ANY($1::uuid[]) AND (locked OR archived)',
+      [rows.map(r => r.planId)]);
+    if (blocked.rows.length) throw new Error("Plan verrouillé ou archivé. Vérifiez aussi les plans liés.");
+    throw conflict();
+  }
   await tx.query(`
     INSERT INTO "AnnualPlanRevision" ("planId",revision,"templateId","templateRevision","coachId",
       "requestId","requestHash","effectiveFrom",sections,goals,"copiedFromId","copiedFromRevision")
@@ -596,17 +673,20 @@ export async function mutateAnnualPlan(input: unknown) {
 export async function changeAnnualSeason(input: unknown, confirmation?: string) {
   checkSize(input);
   const change = seasonUpdate.parse(input);
-  const { groupId, planId, expected, requestId, goals, structure } = change;
+  const { groupId, planId, expected, requestId, goals, structure, competitions } = change;
   const groupSections = await run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.revision !== expected) throw conflict();
     if (row.athleteId) return null;
-    return sections.parse({ ...row.sections, ...(structure && { structure }), ...(goals && { commonGoals: goals }) });
+    return sections.parse({ ...row.sections, ...(competitions && { competitions }), ...(structure && { structure }), ...(goals && { commonGoals: goals }) });
   });
   if (!groupSections) {
     if (confirmation !== undefined) throw conflict();
     const saved = await mutateAnnualPlan({ groupId, planId, expected, requestId, action: "edit",
-      changes: structure ? { structure: { mode: "CUSTOM", value: structure } } : {}, goals });
+      changes: {
+        ...(structure && { structure: { mode:"CUSTOM", value:structure } }),
+        ...(competitions && { competitions: { mode:"CUSTOM", value:competitions } })
+      }, goals });
     return { saved };
   }
   const proposal = { groupId, planId, expected, requestId, action: "publish", sections: groupSections, add: [] };

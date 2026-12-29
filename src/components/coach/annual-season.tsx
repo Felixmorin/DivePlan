@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
-import { Lock, LockOpen, Undo2, Redo2, Target, Pencil } from "lucide-react";
+import { Lock, LockOpen, Send, MoreHorizontal, ArrowRight, Pencil } from "lucide-react";
+import { Highlights, GoalsAndResults } from "./season-summary";
+import { PublicationDialog, type Modal } from "./season-publication";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Check, Download, Plus, Users } from "lucide-react";
 import Link from "@/components/ui/app-link";
@@ -12,7 +14,7 @@ import { useToast } from "@/components/ui/toast-provider";
 import { seasonWeeks } from "@/lib/annual-plan/contracts";
 import { planHref, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
-import { download, range, values } from "./season-format";
+import { download, range } from "./season-format";
 import { Timeline, type Phase, type View } from "./season-timeline";
 import { Overview } from "./season-overview";
 import { SeasonSheet, type Panel } from "./season-editor";
@@ -75,17 +77,17 @@ function Toolbar({ view, show }: { view: Props; show: (panel: Panel) => void }) 
     <header className={styles.header}>
       <Picker active={plan.planId} value={plan.label} label="Athlète ou groupe" avatar={plan.label.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase()}
         entries={Array.from(owners.values(),p => ({ id:p.planId, text:p.label, type:p.athleteId ? "Athlète" : "Groupe" }))} pick={select}/>
-      <Picker active={plan.planId} value={describe(plan)} label="Saison" entries={seasons.map(p => ({ id:p.planId,text:describe(p) }))} pick={select}/>
+      <Picker active={plan.planId} value={plan.name} label="Saison" entries={seasons.map(p => ({ id:p.planId,text:describe(p) }))} pick={select}/>
       {!plan.athleteId && <button type="button" className={styles.roster} onClick={() => show({kind:"people"})}>
         <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</button>}
       {source && <button type="button" className={styles.roster} onClick={() => show({kind:"tracking"})}>
-        {source.label} · {view.season.inherited.includes("structure") ? "Hérité" : "Personnalisé"}</button>}
+        {view.season.inherited.includes("structure") ? "Hérité de " : "Personnalisé depuis "}{source.label}</button>}
 
-    </header>
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
-        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : title}</Link>)}
+        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : id === "season" ? "Saison active" : title}</Link>)}
     </nav>
+    </header>
   </>;
 }
 
@@ -95,7 +97,13 @@ export function SeasonView(props: Props) {
   const { notify } = useToast();
   const view = props;
   const { locked } = editor;
-  const targets = season.goals.filter(g => g.status !== "CANCELLED").map(g => g.title);
+  const [modal, display] = useState<Modal>();
+  const [inspecting, inspect] = useState(false);
+  const [menu, setMenu] = useState<"add"|"more">();
+  const official = season.publications[0];
+  const published = official?.revision === season.revision;
+  const status = season.archived ? "Archivé" : published ? "Publié" : official ? "Modifications non publiées" : "Brouillon";
+  const unavailable = pending || !!panel || !!preview || season.archived;
   function add() {
     const gaps = available(props);
     if (!gaps.length || gaps.length > 1) {
@@ -118,49 +126,62 @@ export function SeasonView(props: Props) {
     <Toolbar view={props} show={show}/>
     <div className={styles.titleLine} aria-busy={pending}>
       <h1>Plan de saison</h1>
-      <span className={styles.badge}><Pencil size={16}/>{season.structure.draft ? "Brouillon" : "Publié"}</span>
-      <button type="button" className={styles.lock} disabled={pending || !!panel || !!preview} aria-pressed={!open} onClick={toggle}>
-        {open ? <LockOpen size={20}/> : <Lock size={20}/>}{open ? "Déverrouillé" : "Verrouillé"}
-      </button>
-      <button className={styles.count} onClick={() => show({kind:"tracking"})} title="Suivi de la saison">
-        <b>{values(planned)[0]}</b> jours d’entraînement
-      </button>
-      <div className={styles.actions}>
-        {open && <>
-          <button type="button" disabled={locked || !undo} onClick={undo} aria-label="Annuler" title="Annuler"><Undo2 size={17}/></button>
-          <button type="button" disabled={locked || !redo} onClick={redo} aria-label="Rétablir" title="Rétablir"><Redo2 size={17}/></button>
-        </>}
-        <button className={styles.primary} type="button" disabled={locked} onClick={add}><Plus size={18}/>Ajouter un bloc</button>
-        <button type="button" className={styles.export} title="Exporter le plan au format CSV"
-          onClick={() => { try { download(view); notify("Votre plan est prêt"); }
-            catch { notify("Export CSV impossible. Réessayez.","error"); } }}>
-          <Download size={18}/>Exporter
+      <span className={styles.badge}>{status}</span>
+      <div className={styles.actions} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(undefined); }}
+        onKeyDown={e => { if (e.key === "Escape") setMenu(undefined); }}>
+        <button disabled={unavailable} aria-pressed={!open} onClick={() => toggle()}>
+          {open ? <LockOpen/> : <Lock/>}{open ? "Déverrouillé" : "Verrouillé"}
         </button>
+        <div>
+          <button disabled={locked} aria-expanded={menu === "add"} onClick={() => setMenu(menu === "add" ? undefined : "add")}><Plus/>Ajouter<ChevronDown/></button>
+          {menu === "add" && <div className={styles.dropdown} onClick={() => setMenu(undefined)}>
+            <button onClick={add}>Bloc</button>
+            <button onClick={() => display("competition")}>Compétition</button>
+            <button onClick={() => show({kind:"goals",add:true})}>Objectif</button>
+          </div>}
+        </div>
+        <button aria-label="Exporter au format CSV" title="Exporter le plan au format CSV" onClick={() => {
+          try { download(view); notify("Votre plan est prêt"); }
+          catch { notify("Export CSV impossible. Réessayez.","error"); }
+        }}><Download/></button>
+        {!published && !season.archived && <button className={styles.publish} disabled={unavailable}
+          onClick={() => display("publish")}><Send/>{official ? "Publier les modifications" : "Publier"}</button>}
+        <div>
+          <button aria-label="Plus d’options" aria-expanded={menu === "more"} onClick={() => setMenu(menu === "more" ? undefined : "more")}><MoreHorizontal/></button>
+          {menu === "more" && <div className={styles.dropdown} onClick={() => setMenu(undefined)}>
+            <button onClick={() => display("history")}>Historique des versions</button>
+            <button disabled={locked} onClick={() => show({kind:"edit"})}>Modifier le plan</button>
+            <button disabled={pending} onClick={() => toggle(true)}>{season.archived ? "Restaurer le plan" : "Archiver le plan"}</button>
+            <button onClick={() => show({kind:"tracking"})}>Suivi de la saison</button>
+          </div>}
+        </div>
       </div>
     </div>
-    {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
-    {season.structure.preparation && <details>
-      <summary>Préparation de la saison</summary>
-      <p>{season.structure.preparation.facilities.join(" · ")}</p>
-      {season.structure.preparation.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
-      {season.structure.preparation.meets.map((m,i) => {
-        const entry = m.entries.find(e => e.athleteId === plan.athleteId);
-        if (plan.athleteId && m.entries.length && !entry) return null;
-        return <p key={i}>{entry?.priority ?? m.priority} · {m.name} · {m.start} – {m.end}</p>;
-      })}
-    </details>}
-    <div className={styles.workspace}>
-      <Timeline view={props} edit={edit} editor={editor} preview={preview}/>
+    {modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)} show={show}/>}
+    <Highlights view={view}/>
+    <Timeline view={props} edit={edit} editor={editor} preview={preview} undo={undo} redo={redo}
+      track={() => show({kind:"tracking"})}/>
+    {selected && <div className={styles.selection}>
+      <div><small>Bloc sélectionné</small><b>{selected.name}</b></div>
+      <div><b>Priorité du bloc</b>{selected.objective || season.goals.find(g => g.blockId === selected.id)?.title || "À définir"}</div>
+      <button disabled={locked} onClick={() => edit(selected)}><Pencil/>Modifier le bloc</button>
+      <Link href={planHref(plan,"week",selected.weeks[0],selected.id)}>Voir les semaines <ArrowRight/></Link>
+    </div>}
+    <GoalsAndResults view={props} locked={locked} show={show}/>
+    <details className={styles.tools} open={inspecting} onToggle={e => inspect(e.currentTarget.open)}>
+      <summary>Préparation, détails et suivi des blocs</summary>
+      {season.structure.preparation && <div>
+        <p>{season.structure.preparation.facilities.join(" · ")}</p>
+        {season.structure.preparation.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
+        {season.structure.preparation.meets.map((m,i) => {
+          const entry = m.entries.find(e => e.athleteId === plan.athleteId);
+          if (plan.athleteId && m.entries.length && !entry) return null;
+          return <p key={i}>{entry?.priority ?? m.priority} · {m.name} · {m.start} – {m.end}</p>;
+        })}
+      </div>}
+      {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
       <Inspector key={(selected?.id ?? "") + "-" + season.revision + "-" + open}
         view={props} editor={editor} block={selected} edit={() => selected && edit(selected)}/>
-    </div>
-    <div className={styles.targets}>
-      <button type="button" onClick={() => show({kind:"goals"})}>
-        <Target size={24}/><strong>Objectifs de saison</strong>
-        <span>{targets.join(" · ") || "Aucun objectif actif"}</span>
-      </button>
-      <button type="button" disabled={locked} onClick={() => show({kind:"goals",add:true})}><Plus size={17}/>Ajouter un objectif</button>
-    </div>
     <Overview view={{ ...props,locked }} edit={edit} editor={editor}/>
     <footer className={styles.foot}>
       <div>
@@ -178,6 +199,7 @@ export function SeasonView(props: Props) {
       <button type="button" disabled={locked} onClick={() => show({kind:"edit"})}>Modifier le plan</button>
       {!locked && <DeleteAnnualPlan plan={plan} options={options}/>}
     </footer>
+    </details>
     {panel && <SeasonSheet key={season.revision} locked={!open} committed={remember} view={props} options={options} panel={panel} dismiss={() => show(undefined)}/>}
   </div>;
 }

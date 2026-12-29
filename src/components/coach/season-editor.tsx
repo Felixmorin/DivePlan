@@ -16,7 +16,7 @@ import { meetHref, weekLink, type View } from "./season-timeline";
 import { planHref, type PlanOption } from "@/lib/annual-plan/navigation";
 import styles from "./annual-season.module.css";
 
-export type Panel = { add?: boolean; publication?: { data: SeasonUpdate; preview: Preview; saved: (revision: number) => void }; kind: "goals" | "edit" | "people" | "tracking"; blockId?: string; phaseId?: string };
+export type Panel = { add?: boolean; goalId?: string; publication?: { data: SeasonUpdate; preview: Preview; saved: (revision: number) => void }; kind: "goals" | "edit" | "people" | "tracking"; blockId?: string; phaseId?: string };
 type Goal = Goals[number];
 type Preview = NonNullable<Extract<Awaited<ReturnType<typeof saveSeason>>, { preview: unknown }>["preview"]>;
 type Edit = { blockId: string; phase: NonNullable<SeasonUpdate["structure"]>["blocks"][number]["phases"][number] };
@@ -112,7 +112,7 @@ export function SeasonSheet({ view, options, panel, dismiss, locked, committed }
             id: crypto.randomUUID(), title: "", status:"PLANNED", due:season.planned.end, baseline:null, target:1, unit:"", category:"TECHNICAL"
           };
   }
-  const [goal, setGoal] = useState<Goal | undefined>(() => panel.add && !locked ? newGoal() : undefined);
+  const [goal, setGoal] = useState<Goal | undefined>(() => (panel.goalId && !locked ? (isGroup ? common : season.personalGoals).find(g => g.id === panel.goalId) : undefined) ?? (panel.add && !locked ? newGoal() : undefined));
   const [request, setRequest] = useState<SeasonUpdate | undefined>(panel.publication?.data);
   const [preview, setPreview] = useState<Preview | undefined>(panel.publication?.preview);
   const [error, setError] = useState("");
@@ -122,7 +122,7 @@ export function SeasonSheet({ view, options, panel, dismiss, locked, committed }
   const { notify } = useToast();
   const dirty = structure !== season.structure || !!goal || !!editing;
   const [closing, setClosing] = useState(false);
-  const title = preview ? "Confirmer la publication" : goal ? "Objectif de saison" :
+  const title = preview ? "Confirmer les modifications du groupe" : goal ? "Objectif de saison" :
     { goals: "Objectifs de saison", edit: "Modifier le plan", people: "Athlètes liés", tracking: "Suivi de la saison" }[panel.kind];
   useEffect(() => {
     const el = dialog.current!;
@@ -259,11 +259,11 @@ export function SeasonSheet({ view, options, panel, dismiss, locked, committed }
             {impact.problem && <p role="alert">{impact.problem}</p>}
           </article>)}
           <label className={styles.consent}><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)}/>
-            Je confirme la publication pour le groupe et les athlètes indiqués.</label>
+            Je confirme les modifications pour le groupe et les athlètes indiqués.</label>
           <div className={styles.controls}>
             <button type="button" onClick={() => { if (panel.publication) return dismiss(); setPreview(undefined); setRequest(undefined); setError(""); }}>Précédent</button>
             <button type="button" className={styles.primary} disabled={!agreed || preview.impacts.some(p => p.problem)}
-              onClick={() => save(request!, preview.confirmation)}>Publier</button>
+              onClick={() => save(request!, preview.confirmation)}>Enregistrer</button>
           </div>
         </> : panel.kind === "goals" ? goal ? <>
           <FormGoal view={view} value={goal} change={changeGoal} id="season-goal"/>
@@ -305,7 +305,7 @@ export function SeasonSheet({ view, options, panel, dismiss, locked, committed }
             {undo && <button type="button" className="link" onClick={restore}>Annuler la suppression</button>}
             {invalid && <p role="alert">{invalid}</p>}
           </div>
-          {isGroup && <p>La prévisualisation vérifie les dates et les surcharges des plans liés avant publication.</p>}
+          {isGroup && <p>La prévisualisation vérifie les dates et les surcharges des plans liés avant enregistrement.</p>}
           <div className={styles.controls}><button type="button" className={styles.primary} disabled={!canSave}
             onClick={() => submit({ structure })}>{isGroup ? "Prévisualiser les effets" : "Enregistrer"}</button></div>
         </>}

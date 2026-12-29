@@ -1,6 +1,6 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { saveSeason } from "@/app/coach/planification/season-actions";
+import { saveSeason, updatePublication } from "@/app/coach/planification/season-actions";
 import type { Structure } from "@/app/coach/planification/configuration/periods";
 import { useToast } from "@/components/ui/toast-provider";
 import { checkStructure } from "@/lib/annual-plan/structure";
@@ -11,7 +11,7 @@ type History = { revision: number; past: Structure[]; future: Structure[] };
 export function useSeasonEditor({ plan,season,state }: View) {
   const [panel, show] = useState<Panel>();
   const [active, select] = useState(state.block?.id);
-  const [open, unlock] = useState(false);
+  const open = !season.locked && !season.archived;
   const [pending, transition] = useTransition();
   const [preview, setPreview] = useState<Structure>();
   const { notify } = useToast();
@@ -26,11 +26,17 @@ export function useSeasonEditor({ plan,season,state }: View) {
     notify(message,"error");
   }
 
-  function toggle() {
-    if (pending || panel || preview) return;
-    unlock(!open);
-    setPreview(undefined);
-    notify(open ? "Plan verrouillé. Vos modifications sont protégées." : "Plan déverrouillé. Vous pouvez maintenant le modifier.");
+  function toggle(archive = false) {
+    if (pending || panel || preview || (season.archived && !archive)) return;
+    const action = archive ? (season.archived ? "restore" : "archive") : (open ? "lock" : "unlock");
+    transition(async () => {
+      const key = { groupId:plan.groupId, planId:plan.planId };
+      const result = await updatePublication(key,revision,action)
+        .catch(() => ({ error:"Connexion interrompue. Réessayez." }));
+      if ("error" in result) return warn(result.error ?? "Échec du verrouillage.");
+      notify(archive ? (season.archived ? "Plan restauré." : "Plan archivé.") : open ? "Plan verrouillé." : "Plan déverrouillé.");
+      router.refresh();
+    });
   }
 
   function remember(data: { structure?: Structure }) {

@@ -1,9 +1,11 @@
+import { Calendar, Undo2, Redo2 } from "lucide-react";
+import { todayAt } from "./season-summary";
 import Link from "@/components/ui/app-link";
 import { gaps } from "@/app/coach/planification/configuration/periods";
 import { createPortal } from "react-dom";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { inside, overlap } from "@/lib/annual-plan/season";
-import { date, range, values, full, meetDescription, peak, weekOf, weekSpan } from "./season-format";
+import { date, range, values, full, meetDescription, weekOf, weekSpan } from "./season-format";
 import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
 import type { Season, SeasonBlock, Summary, Meet } from "@/lib/annual-plan/season";
 import { months, iso, type Structure } from "@/app/coach/planification/configuration/periods";
@@ -49,7 +51,7 @@ function WithHint({ children, content }: { children: ReactNode; content: string 
 function Mark({ events, view }: { events: Meet[]; view: View }) {
   const count = events.length;
   const hint = events.map(meetDescription).join("\n");
-  const marker = <><i/>{count === 1 && <small>{events[0].title}</small>}{count > 1 && <b>{count}</b>}</>;
+  const marker = <><i data-priority={events[0].priority}><span>{events[0].priority}</span></i>{count === 1 && <small>{events[0].title}<br/>{date(events[0].date,false)}</small>}{count > 1 && <b>{count}</b>}</>;
   if (count === 1) return <WithHint content={hint}>
     <Link className={styles.marker} aria-label={hint} href={meetHref(view,events[0])}>{marker}</Link>
   </WithHint>;
@@ -70,9 +72,10 @@ function Mark({ events, view }: { events: Meet[]; view: View }) {
   </>;
 }
 
-export function Timeline({ view, edit, editor, preview }: { view: View; editor: Editor; preview?: Structure; edit: (block: SeasonBlock, phase?: Phase) => void }) {
+export function Timeline({ view, edit, editor, preview, undo, redo, track }: { view: View; undo?:()=>void; redo?:()=>void; track:()=>void; editor: Editor; preview?: Structure; edit: (block: SeasonBlock, phase?: Phase) => void }) {
   const { state, season } = view;
   const { weeks, week } = state;
+  const [zoom, setZoom] = useState("Année");
   const viewport = useRef<HTMLDivElement>(null);
   const events = new Map<string, Meet[]>();
   for (const e of season.meets) {
@@ -82,12 +85,16 @@ export function Timeline({ view, edit, editor, preview }: { view: View; editor: 
   }
   useEffect(() => {
     const el = viewport.current;
-    if (!el || week.number === weeks[0].number) return;
+    if (!el) return;
+    if (zoom === "Année" && week.number === weeks[0].number) {
+      el.scrollLeft = 0;
+      return;
+    }
     const index = week.number - weeks[0].number;
     const grid = el.querySelector<HTMLElement>('[data-scale]')!;
     const stub = grid.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
     el.scrollLeft = (index + .5) * grid.offsetWidth / weeks.length - (el.clientWidth - stub) / 2;
-  }, [week.number, weeks]);
+  }, [week.number, weeks, zoom]);
 
   const drag = useRef<{ x:number; width:number; next?:Structure; steps:number; error?:string } | null>(null);
   const [feedback, message] = useState("");
@@ -160,11 +167,10 @@ export function Timeline({ view, edit, editor, preview }: { view: View; editor: 
   }
 
   function coordinate(day: string, after = false) {
-    const i = weekOf(weeks,day);
-    const w = weeks[i];
-    const start = w.start < season.planned.start ? season.planned.start : w.start;
-    return i + (Date.parse(day) - Date.parse(start) + Number(after) * 86400000)
-      / (Date.parse(w.end) - Date.parse(start) + 86400000);
+    const start = Date.parse(season.planned.start);
+    const days = (Date.parse(season.planned.end) - start) / 86400000 + 1;
+    const offset = (Date.parse(day) - start) / 86400000 + Number(after);
+    return Math.min(1,Math.max(0,offset/days)) * weeks.length;
   }
   function position(p: Pick<Summary,"start"|"end">) {
     const left = coordinate(p.start);
@@ -201,14 +207,30 @@ export function Timeline({ view, edit, editor, preview }: { view: View; editor: 
     </div>;
   }
 
-  const peaks = season.blocks.flatMap(b => peak(b.name) ? [b] : b.phases.filter(p => peak(p.name)));
-  const size = weeks.at(-1)!.number >= 100 ? 30 : weeks.at(-1)!.number > 55 ? 21 : 16;
+  const size = zoom === "Mois" ? 230 : zoom === "Trimestre" ? 78 : 16;
+  const width = zoom === "Mois" ? 31 : zoom === "Trimestre" ? 92 : 366;
+  const days = (Date.parse(season.planned.end)-Date.parse(season.planned.start))/86400000+1;
+  const today = todayAt(season.checkedAt);
+  const volumes = new Map(season.volumes.map(v => [v.week,v.volume]));
+  const maximum = Math.max(1,...season.volumes.map(v => v.volume ?? 0));
+  const eventDays = Array.from(events.keys()).sort();
   const labels = months(season.planned.start,season.planned.end);
   return <section className={styles.timeline} aria-label="Chronologie de la saison">
+    <div className={styles.chartHeader}>
+      <Calendar/><h2>Vue annuelle</h2>
+      <button onClick={track}>{season.planned.days} jours d’entraînement · {season.blocks.length} blocs · {season.meets.length} compétitions</button>
+      <div>
+        <button disabled={editor.locked || !undo} aria-label="Annuler" title="Annuler" onClick={undo}><Undo2/></button>
+        <button disabled={editor.locked || !redo} aria-label="Rétablir" title="Rétablir" onClick={redo}><Redo2/></button>
+      </div>
+      <div>{["Année","Trimestre","Mois"].map(z => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z}</button>)}</div>
+    </div>
     <div role="status" className={styles.feedback}>{feedback}</div>
-    <div className={styles.scroller} ref={viewport} tabIndex={0} role="region" aria-label="Frise de la saison">
-      <div className={styles.axis} style={{ "--weeks": weeks.length, "--minimum": weeks.length * size + "px" } as React.CSSProperties}>
+    <div data-zoom={zoom} className={styles.scroller} ref={viewport} tabIndex={0} role="region" aria-label="Frise de la saison">
+      <div className={styles.axis} style={{ "--weeks": weeks.length, "--minimum": weeks.length * size + "px", "--period": days/width } as React.CSSProperties}>
         <div/><div className={styles.months}>
+          {season.planned.start <= today && today <= season.planned.end &&
+            <time style={{left:coordinate(today)*100/weeks.length+"%"}}>{date(today,false)}</time>}
           {labels.map((day,i) => {
             const start = i ? day : season.planned.start;
             const end = labels[i+1] ? iso(labels[i+1],-1) : season.planned.end;
@@ -221,10 +243,19 @@ export function Timeline({ view, edit, editor, preview }: { view: View; editor: 
           if (next instanceof HTMLElement) { e.preventDefault(); next.focus(); }
         }}>
           {weeks.map(w => <Link key={w.start} href={weekLink(view,w.number)} title={date(w.start) + " – " + date(w.end)}
-            data-tick={true}
+            style={position(w)} data-tick={true}
             data-week={w.number} aria-label={"Semaine " + w.number + " · " + date(w.start) + " – " + date(w.end)}>
             <span>S{w.number}</span></Link>)}
         </nav>
+        <strong>Compétitions</strong><div className={styles.markers}>
+          {eventDays.map((day,i) => <span key={day} className={styles.cell}
+            data-cluster={zoom === "Année" && [eventDays[i-1],eventDays[i+1]].some(other =>
+              other && Math.abs(Date.parse(day)-Date.parse(other)) < 25*86400000)}
+            data-end={coordinate(day)/weeks.length > .89} style={{ left:coordinate(day)*100/weeks.length + "%" }}>
+            <Mark view={view} events={events.get(day)!}/>
+          </span>)}
+          {!season.meets.length && <small>Aucune compétition associée</small>}
+        </div>
         <strong>Blocs</strong><div className={styles.lane} data-blocks>
           {season.blocks.length ? season.blocks.map(b => bar(b)) : <em>Aucun bloc défini</em>}
         </div>
@@ -236,17 +267,20 @@ export function Timeline({ view, edit, editor, preview }: { view: View; editor: 
               aria-label={"Définir les sous-phases de " + b.name + " · " + range(g)}>À définir</button>)}
           </Fragment>) : <em>À définir</em>}
         </div>
-        <strong>Compétitions</strong><div className={styles.markers}>
-          {Array.from(events,([day,items]) => <span key={day} className={styles.cell}
-            style={{ left:coordinate(day)*100/weeks.length + "%" }}>
-            <Mark view={view} events={items}/>
-          </span>)}
-          {!season.meets.length && <small>Aucune compétition associée</small>}
+        <strong>Volume prévu</strong><div className={styles.volume}>
+          {season.volumes.some(v => v.volume != null) ? weeks.map(w => {
+            const value = volumes.get(w.start);
+            const hint = "S" + w.number + " · " + (value == null ? "Volume non défini" : value + " plongeons prévus");
+            return <Link key={w.start} style={position(w)} href={weekLink(view,w.number)} title={hint} aria-label={hint}>
+              {value != null && <span style={{ height:Math.max(2,Math.round(36*value/maximum)) }}/>}
+            </Link>;
+          }) : <small>Volume hebdomadaire à définir</small>}
         </div>
-        {!!peaks.length && <><strong>Pic de forme</strong><div className={styles.lane}>
-          {peaks.map(p => <span key={p.id} title={full(p)} className={styles.peak} style={position(p)}>{p.name}</span>)}
-        </div></>}
       </div>
+    </div>
+    <div className={styles.legend}>
+      {["Préparation","Secondaire","Principale"].map((s,i) => <span key={s}><i data-priority={"CBA"[i]}><span>{"CBA"[i]}</span></i>{s}</span>)}
+      <span>Dates de compétition fixes</span>
     </div>
   </section>;
 }

@@ -608,3 +608,259 @@
 @media (prefers-reduced-motion:reduce) {
   .season .timeline *,.season .inspector *,.season .blockTable * { transition:none; animation:none }
 }
+/* Vue annuelle compacte */
+.season {
+  --green:#008f79;
+  --mint:#e3f7f4;
+  font-size:14px;
+  padding:0 16px 16px;
+  background:#f8fafc;
+}
+:global(.annual-page):has(.season) { background:#f8fafc }
+.season :is(button,a,summary,select) { transition:background-color 160ms,color 160ms,border-color 160ms }
+.season :is(button,a):hover:not(:disabled) { filter:brightness(.96) }
+.season :is(h2),.publication h2 { font-size:16px; font-weight:600; margin:0 }
+.season .header { gap:12px; border-bottom:1px solid var(--border); padding-block:4px }
+.header .picker { width:auto; min-width:0; max-width:min(290px,96%); height:32px; min-height:32px; font-size:14px; padding:0 10px; gap:8px }
+.header .picker b { width:30px; height:20px; border-radius:4px; background:var(--mint); font-size:12px }
+.header .roster { font-size:14px; min-height:32px; padding:0 14px; border-inline:1px solid var(--border) }
+.header .tabs { margin:0; border:none; gap:4px }
+.header .tabs a { min-height:32px; padding-inline:12px; font-size:14px }
+.header .tabs a[aria-current]::after { background:var(--green) }
+.season .titleLine { margin:16px 0; gap:12px }
+.season .titleLine h1 { font-size:24px; font-weight:600; letter-spacing:-.035em; margin:0 }
+.titleLine .badge { font-size:12px; background:#e6edf4; padding:3px 8px; border-radius:5px }
+.titleLine .actions { margin-left:auto; gap:10px }
+.actions > div { position:relative }
+.titleLine .actions button,.selection :is(a,button),.publication footer button,.publication > div button {
+  display:flex; gap:8px; align-items:center; justify-content:center; font-size:14px;
+  background:white; border:1px solid #cddce9; border-radius:6px; padding:0 12px; min-height:32px; font-weight:500;
+}
+.titleLine .actions button[aria-label] { width:36px; height:32px; padding:0 }
+.actions svg,.selection svg,.chartHeader svg { width:17px; height:17px }
+.titleLine .actions button.publish,.publication footer button.publish {
+  background:#ff594c; border-color:#ef493d; color:white; font-weight:600; min-width:110px;
+}
+.dropdown { position:absolute; top:calc(100% + 5px); right:0; padding:5px; background:white; border:1px solid var(--border); box-shadow:0 5px 20px #09253b1a; width:max-content; border-radius:8px; z-index:12 }
+.actions .dropdown button { justify-content:start; width:100%; border:0 }
+.dropdown button:hover { background:var(--mint) }
+.summary,.selection,.cards,.tools,.season .timeline { margin-bottom:16px; border-radius:8px }
+.summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:12px 16px; background:linear-gradient(105deg,#e2f6f6,#e8f9f5) }
+.summary > div { display:flex; align-items:center; min-width:0; gap:20px; padding-inline:clamp(8px,2vw,36px) }
+.summary > div + div { border-left:1px solid #a7c4d0 }
+.summary > div > div { min-width:0; width:100% }
+.summary svg,.cards svg,.chartHeader > svg { color:var(--green); flex:none; width:20px; height:20px }
+.summary small,.selection small { display:block; font-size:11px; text-transform:uppercase; font-weight:650; letter-spacing:.055em; margin-bottom:2px }
+.summary b { font-weight:650 }
+.summary a { display:flex; align-items:center; gap:7px }
+.summary a b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60% }
+.season progress { display:block; margin-top:5px; width:85%; height:7px; border:none; border-radius:6px; overflow:hidden; background:#cbdde5; accent-color:var(--green) }
+.season progress::-webkit-progress-bar { background:#d9e6ec }
+.season progress::-webkit-progress-value { background:var(--green); border-radius:6px }
+.season i[data-priority],.season .marker i[data-priority] {
+  display:grid; place-content:center; font-size:10px; font-style:normal; font-weight:700; flex:none;
+  width:16px; height:16px; transform:rotate(45deg); border:1.5px solid #8c96a4; background:white; border-radius:3px;
+}
+.season i[data-priority] span { transform:rotate(-45deg) }
+.season i[data-priority=A] { background:#ff5955; border-color:#ff5955; color:white }
+.season i[data-priority=B] { border-color:#f69c00 }
+.season .timeline { padding:0 14px; border-radius:8px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.chartHeader,.legend,.legend > span,.selection,.cards header,.cards button,.chartHeader > div {
+  display:flex; align-items:center; gap:10px;
+}
+.chartHeader { flex-wrap:wrap; min-height:48px; padding-block:7px; border-bottom:1px solid var(--border) }
+.season .chartHeader h2,.season .cards h2 { font-size:16px; margin:0 }
+.chartHeader > button { padding-left:16px; margin-left:12px; border-left:1px solid #becddd; font-size:13px }
+.chartHeader > div { gap:0 }
+.chartHeader > div:first-of-type { margin-left:auto; margin-right:12px }
+.chartHeader > div:last-child { border:1px solid var(--border); border-radius:6px; overflow:hidden }
+.chartHeader div button { padding:0 14px; height:30px; display:grid; place-content:center; font-size:13px }
+.chartHeader button[aria-pressed=true],.selection a { color:white; background:var(--green); border-radius:5px }
+.chartHeader button:enabled:hover { background:#daf5ed; color:var(--ink) }
+.timeline .axis { --stub:125px }
+.timeline .months { height:38px }
+.timeline .months span { font-size:13px; text-transform:capitalize; font-weight:600 }
+.months time { position:absolute; top:0; transform:translateX(-50%); z-index:3; background:#ef5146; color:white; font-size:11px; padding:1px 5px; border-radius:5px; white-space:nowrap; pointer-events:none }
+.months time::after { content:""; position:absolute; left:50%; top:100%; width:2px; height:209px; background:#ff5955 }
+.timeline .axis nav { height:28px }
+.timeline .axis nav a[data-week] { min-height:24px; font-size:13px }
+.timeline [data-zoom="Année"] .axis nav,.timeline [data-zoom="Année"] .axis > strong:first-of-type { height:0; overflow:hidden; border:0 }
+.timeline [data-zoom="Année"] .axis nav:focus-within { height:28px }
+.timeline .axis > strong { font-size:13px; font-weight:600 }
+.timeline .markers { height:50px; display:block }
+.timeline .marker { flex-direction:row; justify-content:flex-start; gap:10px }
+.timeline .marker small { font-size:12px; text-align:left; line-height:1.3; max-width:110px }
+.timeline .cell:nth-last-child(1) { max-width:100% }
+.timeline .axis .lane { height:40px }
+.timeline .axis .lane[data-blocks] { height:50px }
+.timeline .axis .span[data-block=true] { top:8px; height:34px }
+.season .timeline .axis .lane .span[data-block=true] button[aria-pressed] { font-size:13px; flex-direction:row }
+.timeline .axis .lane .span[data-block=true] small { display:none }
+.timeline .axis .lane .span[data-active=true] .hover button { outline:2px solid var(--green); border:0 }
+.timeline .axis .lane .span button.handle { width:14px; height:20px; border-radius:5px; color:var(--green) }
+.timeline .axis .lane .span[data-block=false] button { background:var(--chip); font-size:13px }
+.timeline .axis .lane .unset { font-size:12px }
+.volume { display:flex; align-items:end; position:relative; height:50px; padding-bottom:5px; border-top:1px solid var(--border) }
+.volume a { height:100%; flex:1; display:flex; align-items:end; justify-content:center }
+.volume a:hover { background:var(--mint) }
+.volume a span { width:56%; background:linear-gradient(#10b99c,#008e76); border-radius:2px 2px 0 0 }
+.volume small { color:var(--muted); align-self:center; margin-left:10px }
+.legend { min-height:44px; flex-wrap:wrap; gap:22px; font-size:12px; padding:8px 12px; border-top:1px solid var(--border) }
+.legend > span:last-child { border-left:1px solid var(--border); padding-left:16px }
+
+.selection,.cards section,.tools { background:white; border:1px solid var(--border); border-radius:8px; min-width:0 }
+.selection { border-left:5px solid var(--green); padding:10px 16px; gap:16px }
+.selection div { display:grid; min-width:0 }
+.selection div:first-child { width:21%; font-size:16px }
+.selection small { color:var(--green) }
+.selection div + div { padding-left:32px; border-left:1px solid var(--border); font-size:13px; flex:1 }
+.selection a { min-height:32px; padding-inline:16px; font-weight:600 }
+.cards { display:grid; grid-template-columns:1fr 1.05fr; gap:16px; align-items:start }
+.cards section { padding:0 16px }
+.cards header { min-height:46px }
+.cards header :is(select,button) { margin-left:auto; color:#007860; font-weight:550; font-size:13px; max-width:45%; min-height:32px }
+.cards section > button { width:100%; padding:9px 6px; min-height:58px; border-top:1px solid #e5edf4; text-align:left; gap:16px }
+.cards button > span:first-of-type { flex:1; min-width:0 }
+.cards section > button:hover { background:var(--hover) }
+.cards b { font-weight:600 }
+.cards small { display:block; color:var(--muted); font-size:12px; margin-top:3px }
+.cards em { font-style:normal; font-size:12px; color:#006a55; background:var(--mint); padding:4px 14px; border-radius:18px; flex:none }
+.cards button > svg[role=img] { width:24%; height:38px }
+.cards section + section button > span:last-child { width:32% }
+.cards progress { width:100%; accent-color:#00aa86 }
+.tools { padding:10px 16px }
+.tools summary { color:var(--muted); font-weight:550; font-size:13px; margin-block:4px }
+.tools .inspector { margin-top:12px }
+.publication {
+  width:min(480px,calc(100% - 24px)); max-height:90dvh; margin:auto; border:0; background:white;
+  border-radius:12px; padding:24px; color:var(--ink); font-size:14px; box-shadow:0 12px 36px #0b223930;
+}
+.publication[open] { animation:appear 180ms ease-out }
+.publication::backdrop { background:#0b223961; animation:dim 180ms ease-out }
+@keyframes appear { from { opacity:0; transform:scale(.96) } to { opacity:1; transform:scale(1) } }
+@keyframes dim { from { opacity:0 } to { opacity:1 } }
+.publication :is(header,footer,p,aside) { display:flex; gap:14px; align-items:center }
+.publication header { border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:14px; color:var(--muted) }
+.publication header > svg { color:var(--green); background:var(--mint); padding:12px; width:50px; height:50px; border-radius:7px; flex:none }
+.publication header button { align-self:start; margin-left:auto }
+.publication header h2 { font-size:20px; color:var(--ink) }
+.publication > p { margin:10px; font-size:15px; font-weight:500 }
+.publication > p svg { width:21px; height:21px; background:var(--green); color:white; padding:4px; stroke-width:3; border-radius:50% }
+.publication > p svg[aria-label] { background:white; padding:0 }
+.publication aside { border-radius:7px; padding:12px 16px; background:#eaf2fa; margin:16px 0; font-size:13px }
+.publication aside svg { color:#1066a5; flex:none }
+.publication footer { justify-content:flex-end; padding-top:16px; border-top:1px solid var(--border); flex-wrap:wrap }
+.publication footer button { padding-inline:18px }
+.publication > div button { margin-block:8px; text-align:left; justify-content:start; width:100% }
+.publication pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px }
+.publication [role=alert] { color:#a73022 }
+@container season (max-width:1040px) {
+  .cards { grid-template-columns:minmax(0,1fr) }
+  .selection,.chartHeader { flex-wrap:wrap }
+  .selection div:first-child { width:auto }
+  .summary > div { gap:10px }
+  .summary a { flex-wrap:wrap }
+  .header .tabs { width:100% }
+}
+@container season (max-width:720px) {
+  .summary { grid-template-columns:1fr; gap:12px }
+  .summary > div + div { border:0; padding-top:10px; border-top:1px solid #b5d5d7 }
+  .selection div,.selection div:first-child { width:100%; flex:auto; border:0; padding:0 }
+  .chartHeader > button { order:4; width:100%; padding:0; border:0; text-align:left; margin:0 }
+  .chartHeader > div button { padding-inline:8px }
+  .titleLine .actions { margin-left:0 }
+  .actions .dropdown { right:auto; left:0 }
+  .actions > div:last-child .dropdown { left:auto; right:0 }
+  .cards header { flex-wrap:wrap; padding-block:6px }
+  .cards header select { max-width:100% }
+  .cards section > button { gap:7px; flex-wrap:wrap }
+  .cards button > svg[role=img] { display:none }
+}
+.season .cards section { margin:0 }
+.season .timeline .axis .cell .marker small { flex:none; max-width:108px }
+.timeline .cell[data-end=true] .marker { flex-direction:row-reverse }
+.timeline .cell[data-end=true] .marker small { text-align:right }
+.season .marker i[data-priority=A] { background:#ff5955; border-color:#ff5955 }
+.timeline .marker i:not([data-priority]) { border-color:#8c96a4; width:16px; height:16px; flex:none }
+.timeline .axis .months time { z-index:2 }
+.timeline .axis .months time::after { height:204px; opacity:.8 }
+.timeline .axis .span[data-active=true] { z-index:3 }
+.timeline .axis .months span { padding-top:5px }
+.timeline .axis .lane .span[data-block=true] .hover button { padding-inline:5px }
+.timeline .axis .markers .cell:focus-within { z-index:5 }
+.timeline .axis .markers .cell:hover { z-index:4 }
+.timeline .axis .markers .cell:hover small { background:white }
+.timeline .axis .markers .cell .marker { padding-left:4px }
+.timeline .axis .markers .cell[data-end=true] .marker { padding:0 4px 0 0 }
+.timeline .axis .markers .cell { width:24px }
+.timeline .axis .markers .cell i span { display:block; font-style:normal }
+.timeline .axis .markers .cell i { flex:none }
+.season .timeline .axis .lane .span button.handle { z-index:4 }
+.titleLine .actions button.publish:hover,.publication footer button.publish:hover { background:#e34339 }
+.season .actions > button[aria-pressed] { color:var(--ink) }
+.season .summary > div a { gap:8px }
+.summary a i { margin-inline:4px }
+@media (prefers-reduced-motion:reduce) {
+  .publication[open],.publication::backdrop { animation:none }
+}
+.timeline .axis nav { position:relative }
+.timeline .axis nav a,.volume a { position:absolute; top:0 }
+.timeline .axis .volume > a { height:calc(100% - 5px) }
+.timeline .axis .volume > a span { max-width:36px }
+.season .axis .cell .marker > small { flex-shrink:0; display:block }
+.season .axis .cell .marker > i[data-priority=A] { background:#ff5955; border-color:#ff5955 }
+.season .summary progress::-webkit-progress-value { background:#00a58b }
+.cards section > button { padding-block:8px }
+.season .header .roster { max-width:320px; text-align:left }
+.timeline .axis .lane,.timeline .axis .markers {
+  background:linear-gradient(to right,#eaf0f6 1px,transparent 1px) 0 0 / calc(100% / 12) 100%;
+}
+.timeline .axis .months time { top:-3px }
+.timeline .axis .months time::after { height:210px; pointer-events:none }
+.timeline .markers .cell .marker small { pointer-events:none }
+.timeline .axis .lane .span[data-block=false] .hover button { border:0; box-shadow:inset 2px 0 white,inset -2px 0 white }
+.timeline .axis .lane .span[data-block=false] .hover button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.timeline .axis .markers .cell[data-cluster=true] small { display:none }
+.timeline .axis .markers .cell[data-cluster=true]:is(:hover,:focus-within) small { display:block; background:white }
+.timeline .volume > small { left:calc(var(--stub) + 4px); position:sticky }
+.timeline .markers .cell .marker { height:100% }
+.timeline .months { isolation:auto }
+.season .timeline .chartHeader h2 { font-weight:600 }
+.season .titleLine button:disabled,.season .chartHeader button:disabled { opacity:.5; cursor:default }
+@container season (max-width:720px) {
+  .season .header { gap:6px }
+  .season .header .picker { width:calc(50% - 4px); max-width:calc(50% - 4px); min-width:0; padding:0 6px; gap:4px }
+  .season .header .roster { width:100%; padding-inline:4px; max-width:100%; border:0; font-size:13px }
+  .season .header .tabs { max-width:100%; gap:0 }
+  .season .header .tabs a { font-size:13px; padding-inline:7px }
+  .season .titleLine h1 { width:auto; font-size:22px }
+  .season .titleLine .actions { gap:6px }
+  .season .titleLine .actions button { font-size:13px; padding-inline:8px }
+  .season .titleLine .actions button.publish { min-width:86px }
+  .season .titleLine .actions > div:first-of-type .dropdown { left:auto; right:0 }
+  .selection button,.selection a { flex:auto; font-size:13px; padding-inline:6px }
+  .season .timeline { padding-inline:8px }
+  .season .timeline .axis { --stub:100px }
+  .season .timeline .axis > strong { font-size:12px }
+  .cards section { padding-inline:10px }
+  .cards header { gap:6px }
+  .cards header h2 { font-size:15px }
+  .season .cards section > button { padding-inline:2px; font-size:13px }
+  .cards section + section button > span:last-child { width:36% }
+  .season .legend { gap:12px; padding-inline:2px }
+  .publication { padding:16px }
+  .publication header h2 { font-size:17px }
+}
+.timeline .scroller .axis { min-width:max(calc(var(--minimum) + var(--stub)),calc((100% - var(--stub)) * var(--period) + var(--stub))) }
+.timeline .scroller[data-zoom="Année"] .axis { min-width:calc(var(--minimum) + var(--stub)) }
+.timeline .scroller:not([data-zoom="Année"]) .axis .lane,
+.timeline .scroller:not([data-zoom="Année"]) .axis .markers { background-size:calc(100% / var(--weeks)) 100% }
+.timeline .scroller:not([data-zoom="Année"]) .months time::after { height:235px }
+.season .chartHeader button:disabled { cursor:default }
+.season .header .tabs a { transition:background-color 160ms }
+.season .timeline .axis .markers .cell .marker > small { overflow:hidden; min-width:0 }
+@container season (max-width:720px) {
+  .season .header .tabs { overflow-x:auto }
+  .season .header .roster { min-height:24px }
+  .season .header .tabs a { white-space:nowrap }
+}

@@ -7,6 +7,11 @@ export type Session = { sourceId?: string; date: string; pool: boolean; dryland:
 export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;
 export type Season = {
+  locked: boolean;
+  archived: boolean;
+  publications: { revision: number; publishedAt: string; author: string }[];
+  competitionIds: string[];
+  volumes: Sections["volumes"];
   structure: Sections["structure"];
   plannedWeeks: string[];
   personalGoals: Goals;
@@ -55,17 +60,21 @@ export function totals({ sessions, meets }: Schedule, period: Period) {
   };
 }
 
+export function plannedVolume(schedule: Schedule, period: Period) {
+  const slots = deduplicate(schedule.sessions.filter(s => inside(s.date,period)), s => s.sourceId);
+  if (!slots.length || slots.some(s => s.volume == null)) return null;
+  return slots.reduce((sum,s) => sum + (s.volume ?? 0),0);
+}
+
 export function breakdown(data: Sections, schedule: Schedule, weeks: Week[], from: string) {
   function summarize(period: Period) {
     const start = period.start < from ? from : period.start;
     const range = { start, end: period.end };
-    const slots = deduplicate(schedule.sessions.filter(s => inside(s.date, range)), s => s.sourceId);
     return {
       ...range, ...totals(schedule, range),
       weeks: weeks.filter(w => overlap(w, range)).map(w => w.number),
       meets: deduplicate(schedule.meets.filter(e => inside(e.date, range)), e => e.id),
-      dives: slots.length && slots.every(s => s.volume != null)
-        ? slots.reduce((sum, s) => sum + (s.volume ?? 0), 0) : null
+      dives: plannedVolume(schedule,range)
     };
   }
   function visible<T extends Period>(items: T[]) {

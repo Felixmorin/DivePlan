@@ -14,7 +14,7 @@ import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached,
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql");
 
 test("points, cibles, listes différentes et scores inconnus", () => {
   const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
@@ -1136,6 +1136,35 @@ test("annual plans on a populated disposable database", async t => {
       full = true;
     }
   });
+  await t.test("publication pins the authorized revision, locks writes and preserves history", async () => {
+    const { planId, groupId, requestId } = fresh();
+    const key = { planId, groupId };
+    await save({ ...key, requestId, action:"create", athleteId:"a", sections:model, goals:[] });
+    const edit = { ...key, expected:1, requestId:randomUUID(), structure:{ ...model.structure, name:"Été" } };
+    full = false;
+    try { await assert.rejects(api.manageAnnualSeason(key,1,"publish"), /FORBIDDEN/); }
+    finally { full = true; }
+    await assert.rejects(api.manageAnnualSeason({ ...key,groupId:"g2" },1,"publish"));
+    await api.manageAnnualSeason(key,1,"lock");
+    await assert.rejects(api.changeAnnualSeason(edit), /verrouillé/);
+    const first = await api.manageAnnualSeason(key,1,"publish");
+    assert.ok(first.locked);
+    assert.equal(first.publications.length,1);
+    await assert.rejects(api.manageAnnualSeason(key,1,"publish"));
+    await assert.rejects(api.changeAnnualSeason(edit), /verrouillé/);
+    await api.manageAnnualSeason(key,1,"unlock");
+    await api.changeAnnualSeason(edit);
+    await assert.rejects(api.readPublishedSeason(key,2));
+    await assert.rejects(api.manageAnnualSeason(key,1,"publish"));
+    const second = await api.manageAnnualSeason(key,2,"publish");
+    assert.equal(second.publications.length,2);
+    assert.ok(second.publications[0].author);
+    assert.ok((await api.manageAnnualSeason(key,2,"archive")).archived);
+    await assert.rejects(api.manageAnnualSeason(key,2,"unlock"));
+    assert.ok((await api.manageAnnualSeason(key,2,"restore")).locked);
+    assert.equal((await api.readPublishedSeason(key,1)).structure.name,model.structure.name);
+    assert.equal((await api.readPublishedSeason(key,2)).structure.name,"Été");
+  });
   await t.test("season editor checks goals, access, group confirmation and local overrides", async () => {
     const root = fresh();
     const attached = { athleteId:"a", planId:randomUUID(), effectiveFrom:model.structure.start };
@@ -1165,10 +1194,20 @@ test("annual plans on a populated disposable database", async t => {
       structure:{ ...model.structure, name:"Collectif" }, goals:[{ ...goal, id:"team-goal", evaluationId:undefined, kind:"OUTCOME" }] };
     const preview = (await api.changeAnnualSeason(collective)).preview!;
     assert.equal(preview.impacts[0].custom.join(),"structure");
+    await api.manageAnnualSeason(child,2,"lock");
+    await assert.rejects(api.changeAnnualSeason(collective,preview.confirmation),/verrouillé/);
+    assert.equal((await read(owner)).revision,1);
+    await api.manageAnnualSeason(child,2,"unlock");
     assert.equal((await read(owner)).revision,1);
     await assert.rejects(api.changeAnnualSeason({ ...collective, goals:[] },preview.confirmation), /Conflit/);
     assert.equal((await api.changeAnnualSeason(collective,preview.confirmation)).saved?.revision,2);
     const linked = await read(child);
+    await api.manageAnnualSeason(owner,2,"publish");
+    await api.manageAnnualSeason(child,linked.revision,"publish");
+    const pinned = await api.readPublishedSeason(child,linked.revision);
+    assert.equal(pinned.templateRevision,2);
+    assert.deepEqual(pinned.structure.blocks,custom.blocks);
+    await api.manageAnnualSeason(child,linked.revision,"unlock");
     assert.deepEqual(linked.data.structure.blocks,custom.blocks);
     assert.deepEqual((await read(owner)).data.structure.blocks,model.structure.blocks);
     assert.deepEqual(linked.data.competitions,model.competitions);
