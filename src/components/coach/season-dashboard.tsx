@@ -1,5 +1,5 @@
 import { available, totals } from "@/lib/annual-plan/preparation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Activity, ArrowRight, BarChart3, CalendarDays, ClipboardList, ExternalLink, Layers, Target, TriangleAlert, Trophy, Truck } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { planHref } from "@/lib/annual-plan/navigation";
@@ -56,27 +56,34 @@ export function DashboardHeader({view,show,tab,select}:{tab:number;select:(i:num
   </>;
 }
 
-export function SelectedBlock({view,block,show,selection}:{block:SeasonBlock;selection?:Panel} & Props) {
+export function SelectedBlock({view,block,show,selection,children}:{block:SeasonBlock;selection?:Panel;children:ReactNode} & Props) {
+  const [managing, setManaging] = useState(false);
   const goals = objectives(view,block);
   const phase = block.phases.find(p => p.id === selection?.phaseId);
   const selected = phase ?? block;
   const achieved = goals.filter(g => g.status === "ACHIEVED").length;
-  return <div className={css.selected} aria-live="polite">
-    <div><small>{phase ? "Sous-phase sélectionnée" : "Bloc sélectionné"}</small>
-      <b>{phase?.name ?? blockName(view,block)}</b>
-      {range(selected,false)} ({duration(selected.start,selected.end)})</div>
-    <div><Target/><b>Objectifs du bloc ({goals.length})</b>
-      {achieved > 0 && <span>{achieved} atteint{achieved > 1 && "s"}</span>}
-      {goals.slice(0,3).map(g => <button key={g.id} onClick={() => show({kind:"goals",goalId:g.id})}>
-        {g.title} · {number.format(g.target)} {g.unit}</button>)}
-      {!goals.length && <button onClick={() => show({kind:"edit",blockId:block.id})}>{block.objective || "Aucun objectif associé"}</button>}
+  return <>
+    <div className={css.selected} aria-live="polite">
+      <div><small>{phase ? "Sous-phase sélectionnée" : "Bloc sélectionné"}</small>
+        <b>{phase?.name ?? blockName(view,block)}</b>
+        {range(selected,false)} ({duration(selected.start,selected.end)})</div>
+      <div><Target/><b>Objectifs du bloc ({goals.length})</b>
+        {achieved > 0 && <span>{achieved} atteint{achieved > 1 && "s"}</span>}
+        {goals.slice(0,3).map(g => <button key={g.id} onClick={() => show({kind:"goals",goalId:g.id})}>
+          {g.title} · {number.format(g.target)} {g.unit}</button>)}
+        {!goals.length && <button onClick={() => show({kind:"edit",blockId:block.id})}>{block.objective || "Aucun objectif associé"}</button>}
+      </div>
+      <div>
+        <button onClick={() => show({kind:"edit",blockId:block.id,phaseId:phase?.id})}>{view.locked ? "Consulter" : "Modifier"}</button>
+        <button type="button" aria-expanded={managing} onClick={() => setManaging(!managing)}>
+          {managing ? "Fermer les détails" : "Gérer les blocs"}
+        </button>
+        <Link href={planHref(view.plan,"week",selected.weeks[0],block.id)}>Voir les semaines</Link>
+        <Link href={planHref(view.plan,"block",selected.weeks[0],block.id)}><ExternalLink/>Ouvrir le bloc</Link>
+      </div>
     </div>
-    <div>
-      <button onClick={() => show({kind:"edit",blockId:block.id,phaseId:phase?.id})}>{view.locked ? "Consulter" : "Modifier"}</button>
-      <Link href={planHref(view.plan,"week",selected.weeks[0],block.id)}>Voir les semaines</Link>
-      <Link href={planHref(view.plan,"block",selected.weeks[0],block.id)}><ExternalLink/>Ouvrir le bloc</Link>
-    </div>
-  </div>;
+    {managing && children}
+  </>;
 }
 
 export function Checks({view,show,blocked,review,unavailable}:Props & { blocked:boolean; review:()=>void; unavailable:boolean }) {

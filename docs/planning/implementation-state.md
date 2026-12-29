@@ -296,3 +296,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - configuration/{training.tsx,wizard.module.css} et annual-plan/preparation.ts. Repos remplace les deux créneaux et leur matériel par un jour avec rest=true et durées à zéro. Ajouter un entraînement rouvre une ligne vierge. Les anciens horaires sont compatibles.
 - 15 tests de configuration avec actions simulées, dont la relecture d’une journée de repos et la génération des créneaux, et 34 tests sur PGlite réussis. Chrome isolé à 390, 768 et 1440 px, retrait de deux séances, totaux, conservation du lendemain et nouvelle saisie vérifiés. TypeScript, ESLint ciblé et git diff --check réussis. Parcours coach connecté à vérifier. Étape suivante 32.
+
+## Étape 32 — Allègement de la vue Saison
+
+- annual-season.tsx, season-dashboard.tsx et leurs modules CSS. Suppression du panneau repliable commun et de ses raccourcis. Les outils d’édition et le tableau des blocs s’ouvrent depuis « Gérer les blocs » sur le bloc sélectionné. La préparation apparaît dans Logistique avec le filtre par athlète.
+- 34 tests du plan annuel réussis, TypeScript, ESLint ciblé et git diff --check réussis. Ouverture et fermeture vérifiées dans Chrome en composant isolé à 390, 768 et 1440 px. Parcours coach connecté à vérifier. Étape suivante 33.

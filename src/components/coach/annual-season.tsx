@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
-import { Highlights, GoalsAndResults } from "./season-summary";
+import { GoalsAndResults } from "./season-summary";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Check, Download, Plus, Trash2, Users } from "lucide-react";
@@ -115,7 +115,6 @@ export function SeasonView(props: Props) {
 
   const { locked } = editor;
   const [modal, display] = useState<Modal>();
-  const [inspecting, inspect] = useState(false);
   const deletePlan = useRef<(() => void) | null>(null);
   const moreOptions = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<"add"|"more">();
@@ -164,8 +163,12 @@ export function SeasonView(props: Props) {
     const free = available(props)[0];
     show({kind:"edit",add:true,start:free?.start,end:free?.end});
   }
-  const model = options.find(o => o.planId === plan.templateId);
-  const { planned } = season;
+  const preparation = season.structure.preparation;
+  const meets = tab === 3 ? preparation?.meets.flatMap(meet => {
+    const entry = meet.entries.find(e => e.athleteId === plan.athleteId);
+    if (plan.athleteId && meet.entries.length && !entry) return [];
+    return [{ ...meet, priority: entry?.priority ?? meet.priority }];
+  }) ?? [] : [];
   function edit(b: SeasonBlock, phase?: Phase) {
     show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
   }
@@ -237,44 +240,25 @@ export function SeasonView(props: Props) {
     {(tab === 0 || tab === 2) && <Timeline view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} edit={edit} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
     {tab === 0 && <>
-      {selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}/>}
+      {selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}>
+        {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
+        <Inspector key={selected.id + "-" + season.revision + "-" + open}
+          view={props} editor={editor} block={selected} edit={() => edit(selected)}/>
+        <Overview view={view} edit={edit} editor={editor}/>
+      </SelectedBlock>}
       <Checks view={view} show={show} blocked={!published && blockedRevision === season.revision}
         review={() => display("publish")} unavailable={unavailable}/>
     </>}
     {tab === 1 && <GoalsAndResults view={props} locked={!open || pending} show={show}/>}
     {tab === 4 && <Reports view={view} show={show}/>}
-    <details className={styles.tools} key={tab} open={tab === 3 || inspecting} onToggle={e => inspect(e.currentTarget.open)}>
-      <summary>Préparation, détails et suivi des blocs</summary>
-      {season.structure.preparation && <div>
-        <p>{season.structure.preparation.facilities.join(" · ")}</p>
-        {season.structure.preparation.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
-        {season.structure.preparation.meets.map((m,i) => {
-          const entry = m.entries.find(e => e.athleteId === plan.athleteId);
-          if (plan.athleteId && m.entries.length && !entry) return null;
-          return <p key={i}>{entry?.priority ?? m.priority} · {m.name} · {m.start} – {m.end}</p>;
-        })}
-      </div>}
-      {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
-      <Inspector key={(selected?.id ?? "") + "-" + season.revision + "-" + open}
-        view={props} editor={editor} block={selected} edit={() => selected && edit(selected)}/>
-      <Highlights view={view}/>
-    <Overview view={view} edit={edit} editor={editor}/>
-    <footer className={styles.foot}>
-      <div>
-        {model && <Link href={planHref(model,"season",state.week.number,state.block?.id)}>
-          Modèle · {model.label} · {season.inherited.includes("structure") ? "Blocs hérités" : "Blocs personnalisés"}</Link>}
-        {plan.athleteId && <Link href={planHref(plan,"season",state.week.number,state.block?.id) + "&constraints=1"}>Contraintes et absences</Link>}
-        <button type="button" onClick={() => show({kind:"tracking"})}>Initial, ajusté et réalisé</button>
-        <Link href={planHref(plan,"week",state.week.number,state.block?.id)}>Ouvrir S{state.week.number}</Link>
-      </div>
-      <p>Prévisions · Une journée par date, une séance mixte dans chaque discipline. Le tiret indique une donnée manquante.
-        Les blocs comptent les semaines touchées.</p>
-      {!!planned.unknown && <p>Disciplines incomplètes pour {planned.unknown} créneau(x). Totaux partiels.</p>}
-      {!!season.missing && <p>{season.missing} séance(s) inaccessible(s).</p>}
-      {!planned.days && <p>Aucune séance prévue pour la période sélectionnée.</p>}
-      <button type="button" onClick={() => show({kind:"edit"})}>Modifier le plan</button>
-    </footer>
-    </details>
+    {tab === 3 && <section className={styles.logistics}>
+      <h2>Logistique</h2>
+      {!!preparation?.facilities.length && <p>{preparation.facilities.join(" · ")}</p>}
+      {preparation?.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
+      {meets.map((m,i) => <p key={i}>{m.priority} · {m.name} · {m.start} – {m.end}</p>)}
+      {!preparation?.facilities.length && !preparation?.breaks.length && !meets.length &&
+        <p>Aucune installation, interruption ou compétition prévue.</p>}
+    </section>}
     </div>
     {panel && <PlanningEditorPanel key={sequence} panel={panel} view={props} guardRef={guard} navigate={navigate}
       busy={pending} committed={remember} unlock={() => toggle()} preview={setDraft}/>}

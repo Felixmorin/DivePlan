@@ -152,7 +152,7 @@
 .selected div:nth-child(2) b { font-size:16px; margin-right:10px }
 .selected div:nth-child(2) button { display:block; text-align:left; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .selected div:nth-child(2) button::before { content:"•"; color:var(--green); margin-right:9px }
-.selected div:last-child { display:flex; gap:14px; color:var(--teal); font-weight:600; align-items:center }
+.selected div:last-child { display:flex; flex-wrap:wrap; gap:8px 14px; color:var(--teal); font-weight:600; align-items:center }
 .selected div:last-child a:last-child { padding:9px 15px; border:1px solid var(--green); border-radius:8px }
 .selected :is(button,a):hover { text-decoration:underline }
 .alerts { align-items:start }
