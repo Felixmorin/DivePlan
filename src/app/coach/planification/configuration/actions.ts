@@ -1,6 +1,6 @@
 "use server";
 
-import { preparationContext, configurationSource, configureAnnualPlan, deleteAnnualPlan } from "@/lib/annual-plan/service";
+import { preparationAssessments, preparationContext, preparationSchedule, configurationSource, configureAnnualPlan, deleteAnnualPlan } from "@/lib/annual-plan/service";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
@@ -56,6 +56,14 @@ export async function confirmDeletion(target: Target, confirmation: string) {
     if (deleted.athleteId) params.set("athlete", deleted.athleteId);
     return route + "/configuration?" + params;
   });
+}
+
+export async function loadAssessments(groupId: string, reference?: string) {
+  return result(() => preparationAssessments(groupId, reference));
+}
+
+export async function loadSchedule(groupId: string, start: string, end: string, reference?: string) {
+  return result(() => preparationSchedule(groupId, start, end, reference));
 }
 
 export async function loadPreparation(groupId: string, start: string, end: string, reference?: string) {

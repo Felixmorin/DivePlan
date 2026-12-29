@@ -541,6 +541,33 @@ export async function readPublishedSeason(input: unknown, revision: number) {
   });
 }
 
+type CalendarEvent = Awaited<ReturnType<typeof meetCalendar>>[number];
+
+function seasonCompetition(event: CalendarEvent, start: string, end: string) {
+  return event.shared && event.visibleAtReference && event.type === "COMPETITION" &&
+    !event.cancelled && event.date >= start && event.end <= end;
+}
+
+// Calendar additions are live. Keep the initial revision, publications and
+// explicit athlete selections independent of subsequent calendar changes.
+async function annualCalendar(tx: Tx, scope: Scope, row: Stored, data: Sections) {
+  const { start, end, preparation } = data.structure;
+  const from = row.effectiveFrom > start ? row.effectiveFrom : start;
+  const calendar = await meetCalendar(tx, scope, row.athleteId, from, end, preparation?.reference);
+  const selected = new Set(data.competitions);
+  const excluded = new Set(preparation?.excludedMeetIds);
+  for (const meet of preparation?.meets ?? []) {
+    if (meet.eventId && meet.entries.length && row.athleteId && !meet.entries.some(e => e.athleteId === row.athleteId))
+      excluded.add(meet.eventId);
+  }
+  const custom = row.templateId && row.sections.competitions !== undefined;
+  const meets = calendar.filter(e => {
+    if (selected.has(e.id)) return !e.cancelled && e.type === "COMPETITION" && e.date >= from && e.date <= end;
+    return !custom && !excluded.has(e.id) && seasonCompetition(e, from, end);
+  });
+  return { calendar, meets };
+}
+
 export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
@@ -556,7 +583,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const types = await sessionTypes(tx, ids, athleteId);
     const completed = new Map<string, string>();
     const absences: string[] = [];
-    function schedule(sections: Sections, matches: typeof plan.matches, lookup: typeof check) {
+    function schedule(sections: Sections, matches: typeof plan.matches, meets: Season["meets"]) {
       const sessions: Session[] = [];
       for (const [index, slot] of sections.slots.entries()) {
         const match = matches[index];
@@ -565,15 +592,15 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
         sessions.push({ sourceId: match.sessionId, date: slot.date, volume: slot.volume, pool: !!kind && kind.pool, dryland: !!kind && kind.dryland,
           unknown: !kind || (!kind.pool && !kind.dryland) });
       }
-      const meets = lookup.competitions(sections.competitions).filter(e => inside(e.date, sections.structure))
-        .sort((a, b) => a.date.localeCompare(b.date));
       return { sessions, meets };
     }
     const events = athleteId ? await history(tx, planId) : [];
     const adjustedData = events.length ? { ...data, slots: adjusted(applicable(plan), adjustment(events)) } : data;
     const bySlot = new Map(plan.matches.map(m => [m.slotId, m]));
-    const current = schedule(adjustedData, adjustedData.slots.map(s => bySlot.get(s.id)!), check);
-    const initial = schedule(original, initialMatches, initialCheck);
+    const { meets } = await annualCalendar(tx, scope, row, data);
+    const current = schedule(adjustedData, adjustedData.slots.map(s => bySlot.get(s.id)!), meets);
+    const initial = schedule(original, initialMatches, initialCheck.competitions(original.competitions)
+      .filter(e => inside(e.date, original.structure)));
     for (const [i, m] of plan.matches.entries()) {
       if (m.state === "ABSENT") absences.push(data.slots[i].date);
       if (m.sessionId && m.date && m.state === "COMPLETED" && inside(m.date, period)) completed.set(m.sessionId, m.date);
@@ -593,7 +620,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
       volumes:weeks.map(w => ({
         week:w.start, volume:weeklyVolumes.get(w.start) ?? plannedVolume(current,w)
       })),
-      competitionIds:data.competitions,
+      competitionIds:meets.map(m => m.id),
       plannedWeeks: weeks.filter(w => data.volumes.some(v => v.week === w.start) || data.strength.some(s => s.week === w.start)
         || current.sessions.some(s => inside(s.date,w))).map(w => w.start),
       structure: data.structure, personalGoals: plan.goals, revision, checkedAt, planned: annual, blocks, absences,
@@ -620,7 +647,7 @@ export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
-    const { check, plan } = await snapshot(tx, scope, row);
+    const { plan } = await snapshot(tx, scope, row);
     const { data, effectiveFrom: from, revision, checkedAt } = plan;
     const { blocks, block, week } = navigation(data.structure, from, params);
     const structure = { ...data.structure, blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
@@ -635,8 +662,9 @@ export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption
     const stale = staleRules(plan, events).length;
     const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
     const results = await simulationResults(tx, completed, athleteId);
+    const { meets } = await annualCalendar(tx, scope, row, data);
     const summary = blockMetrics(selected, plan, original, events, facts,
-      check.competitions(data.competitions), [...plan.goals, ...data.commonGoals], !!athleteId, week.number);
+      meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number);
     return { structure, from, metrics: { ...summary, stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
   });
 }
@@ -1012,34 +1040,64 @@ export async function configurationRoster() {
   });
 }
 
-export async function preparationContext(groupId: string, start: string, end: string, reference?: string) {
+function checkPreparationPeriod(groupId: string, start: string, end: string, reference?: string) {
   if (typeof groupId !== "string" || !groupId || groupId.length > 128 || (reference && reference > toMontrealDateInputValue()) || ![start, end, reference ?? start].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) ||
       start > end || Date.parse(end) - Date.parse(start) > 6998 * 86400000) throw denied();
+}
+
+export async function preparationContext(groupId: string, start: string, end: string, reference?: string) {
+  checkPreparationPeriod(groupId, start, end, reference);
   return run(groupId, false, async (tx, scope) => {
-    const calendar = await meetCalendar(tx, scope, null, start, end);
-    const visibleAt = reference && calendar.length ? new Set((await tx.query<{ id:string }>(`
-      SELECT id FROM "PlanningEvent" WHERE "clubId"=$1 AND id=ANY($2::text[])
-        AND "createdAt" < (($3::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')`,
-      [scope.clubId, calendar.map(e => e.id), reference, APP_TIME_ZONE])).rows.map(r => r.id)) : null;
-    const meets = calendar.filter(e => (!visibleAt || visibleAt.has(e.id)) && e.type === "COMPETITION" && !e.cancelled && e.date >= start && e.end <= end)
+    const calendar = await meetCalendar(tx, scope, null, start, end, reference);
+    const meets = calendar.filter(e => seasonCompetition(e, start, end))
       .map(({ id, title, date, end }) => ({ id, title, date, end }));
-    const schedule = await tx.query<{ date: string; title: string; duration: number }>(`
-      SELECT to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $3,'YYYY-MM-DD') AS date, e.title,
-        coalesce(e.duration,extract(epoch from (e."endsAt"-e."startsAt"))::int/60) AS duration
-      FROM "PlanningEvent" e WHERE e."clubId"=$1 AND e."groupId"=$2 AND e."athleteId" IS NULL
-        AND e.type='TRAINING_SCHEDULE' AND e."cancelledAt" IS NULL
-        AND e."startsAt" >= ($4::date::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
-        AND e."startsAt" < (($5::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
-        AND ($6::date IS NULL OR e."createdAt" < (($6::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC'))
-      ORDER BY e."startsAt",e.id LIMIT 5000`, [scope.clubId, groupId, APP_TIME_ZONE, start, end, reference ?? null]);
+    return { meets };
+  });
+}
+
+export async function preparationSchedule(groupId: string, start: string, end: string, reference?: string) {
+  checkPreparationPeriod(groupId, start, end, reference);
+  return run(groupId, false, async (tx, scope) => {
+    const schedule = await tx.query<{ date: string; title: string; duration: number | null }>(`
+      SELECT to_char(training.start_time AT TIME ZONE 'UTC' AT TIME ZONE $3,'YYYY-MM-DD') AS date,
+        training.title, training.duration
+      FROM (
+        SELECT e.id, e."startsAt" AS start_time, e.title,
+          coalesce(e.duration,extract(epoch from (e."endsAt"-e."startsAt"))::int/60) AS duration,
+          e."createdAt" AS created
+        FROM "PlanningEvent" e
+        WHERE e."clubId"=$1 AND e."groupId"=$2 AND e."athleteId" IS NULL
+          AND e.type='TRAINING_SCHEDULE' AND e."cancelledAt" IS NULL
+          AND NOT EXISTS (SELECT 1 FROM "TrainingSession" s WHERE s."planningEventId"=e.id)
+        UNION ALL
+        SELECT s.id, s.date, s.title, s.duration, e."createdAt"
+        FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
+        LEFT JOIN "PlanningEvent" e ON e.id=s."planningEventId"
+        WHERE w."clubId"=$1 AND w."groupId"=$2 AND s."coachId"=$7
+          AND s.status <> 'CANCELLED' AND s."calendarHiddenAt" IS NULL
+          AND (s."planningEventId" IS NULL OR (e."clubId"=$1 AND (e."groupId"=$2 OR e."groupId" IS NULL)
+            AND e."athleteId" IS NULL AND e."cancelledAt" IS NULL AND e.type='TRAINING_SCHEDULE'))
+      ) training
+      WHERE training.start_time >= ($4::date::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
+        AND training.start_time < (($5::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC')
+        AND ($6::date IS NULL OR training.created < (($6::date+1)::timestamp AT TIME ZONE $3 AT TIME ZONE 'UTC'))
+      ORDER BY training.start_time,training.id LIMIT 5000`, [scope.clubId, groupId, APP_TIME_ZONE, start, end, reference ?? null, scope.coachId]);
+    return schedule.rows;
+  });
+}
+
+export async function preparationAssessments(groupId: string, reference = toMontrealDateInputValue()) {
+  if (typeof groupId !== "string" || !groupId || groupId.length > 128 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(reference) || reference > toMontrealDateInputValue()) throw denied();
+  return run(groupId, false, async (tx, scope) => {
     const assessments = await tx.query<{ id: string; date: string; rating: number; dive: string }>(`
       SELECT DISTINCT ON (a.id) a.id, e."diveCode" AS dive, e.rating,
         to_char(e."evaluatedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS date
       FROM "Athlete" a JOIN "AthleteCompetitionDiveEvaluation" e ON e."athleteId"=a.id AND e."coachId"=$3
       WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active
         AND e."evaluatedAt" < (($5::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')
-      ORDER BY a.id,e."evaluatedAt" DESC,e.id`, [scope.clubId, groupId, scope.coachId, APP_TIME_ZONE, reference ?? toMontrealDateInputValue()]);
-    return { meets, schedule: schedule.rows, assessments: assessments.rows };
+      ORDER BY a.id,e."evaluatedAt" DESC,e.id`, [scope.clubId, groupId, scope.coachId, APP_TIME_ZONE, reference]);
+    return assessments.rows;
   });
 }
 
@@ -1278,14 +1336,15 @@ export async function readAnnualCompetitions({ groupId, planId, athleteId }: Pla
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
     const { plan } = await snapshot(tx, scope, row);
-    const { structure, competitions } = plan.data;
+    const { structure } = plan.data;
     const from = plan.effectiveFrom;
     const { block } = navigation(structure, from, params);
-    const calendar = await meetCalendar(tx, scope, athleteId, from, structure.end);
+    const { calendar, meets } = await annualCalendar(tx, scope, row, plan.data);
+    const planned = new Set(meets.map(m => m.id));
     const events = calendar.filter(e => block
       ? e.date <= block.end && e.end >= block.start
       : !structure.blocks.some(b => b.start <= e.date && b.end >= e.date))
-      .map(e => ({ ...e, planned: competitions.includes(e.id) }));
+      .map(e => ({ ...e, planned: planned.has(e.id) }));
     const selected = events.find(e => e.id === params.meet) ?? events[0];
     const detail = selected?.type === "COMPETITION" && athleteId
       ? await competitionDetail(tx, scope, athleteId, selected) : null;
@@ -1314,7 +1373,7 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
-    const { plan, check } = await snapshot(tx, scope, row);
+    const { plan } = await snapshot(tx, scope, row);
     const { data, revision, checkedAt, effectiveFrom: from } = plan;
     const { week, blocks } = navigation(data.structure, from, params);
     const structure = { ...data.structure, blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
@@ -1326,7 +1385,7 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
       m.state !== "CANCELLED" ? [m.sessionId] : []));
     const facts = await blockFacts(tx, scope, athleteId, [...ids]);
     const factsById = new Map(facts.map(f => [f.id, f]));
-    const meets = check.competitions(data.competitions).sort((a, b) => a.date.localeCompare(b.date));
+    const { meets } = await annualCalendar(tx, scope, row, data);
     const summary = blockMetrics({ id: "week", name: "", ...range, phases: [] }, plan, first, events,
       facts, [], [], !!athleteId, week.number);
     const total = summary.total;

@@ -170,6 +170,7 @@ test("annual plans on a populated disposable database", async t => {
     "20261005130000_actual_dive_name_corrections", "20260902210000_planning_events",
     "20260911170000_link_sessions_to_planning_events", "20260923150000_athlete_session_absences",
     "20260928120000_competition_dive_confidence", "20261013160000_cancel_training_sessions",
+    "20261013170000_hide_cancelled_training_from_calendars",
     "20261021130000_remove_training_session_focus"]) {
     await db.exec(sql("prisma/migrations/" + dir + "/migration.sql"));
   }
@@ -969,6 +970,55 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await read(ref)).matches[0].state, "COMPLETED");
   });
 
+  await t.test("calendrier du groupe : séances liées ou autonomes, portée et compétitions de saison", async () => {
+    await db.exec(`
+      INSERT INTO "PlanningEvent"(id,"clubId","groupId","athleteId",type,title,"startsAt",duration) VALUES
+        ('standalone','club','g',NULL,'TRAINING_SCHEDULE','À sec','2027-01-02 01:00',45),
+        ('cancel','club','g',NULL,'TRAINING_SCHEDULE','Annulé','2027-01-02 15:00',90),
+        ('other-group','club','g2',NULL,'TRAINING_SCHEDULE','Autre','2027-01-02 16:00',80),
+        ('solo','club',NULL,'a','TRAINING_SCHEDULE','Individuel','2027-01-03 15:00',30),
+        ('club-meet','club',NULL,NULL,'COMPETITION','Coupe','2027-01-04 15:00',120),
+        ('other-meet','club','g2',NULL,'COMPETITION','Autre','2027-01-04 15:00',60),
+        ('cancel-meet','club','g',NULL,'COMPETITION','Annulée','2027-01-04 15:00',60);
+      UPDATE "PlanningEvent" SET "cancelledAt"=now() WHERE id IN ('cancel','cancel-meet');
+      INSERT INTO "TrainingSession"(id,date,title,duration,"weekId","coachId",status)
+        VALUES ('free','2027-01-03 12:00','Piscine',75,'w','c','READY'),
+               ('cancelled','2027-01-03 14:00','Annulée',120,'w','c','CANCELLED');
+    `);
+    try {
+      const context = await api.preparationContext("g","2026-12-31","2027-01-12");
+      const schedule = await api.preparationSchedule("g","2026-12-31","2027-01-12");
+      await assert.rejects(api.preparationSchedule("g2","2026-12-31","2027-01-12"), /inaccessible/);
+      assert.deepEqual(Array.from(schedule, e => [e.date,e.duration]),
+        [["2026-12-31",60],["2027-01-01",45],["2027-01-03",75]]);
+      const typical = preparationTools.typicalWeek(schedule)!;
+      assert.equal(typical.monday,"2026-12-28");
+      assert.equal(typical.week[3].water,60);
+      assert.equal(typical.week[4].dry,45);
+      assert.equal(typical.week[6].water,75);
+      assert.deepEqual(Array.from(context.meets, e => e.id), ["club-meet","meet"]);
+      const prep = preparationTools.importCompetitions(preparationTools.emptyPreparation(),context.meets);
+      prep.meets[0].priority = "A";
+      assert.equal(preparationTools.importCompetitions(prep,context.meets),prep);
+      assert.equal(prep.meets[0].priority,"A");
+      const moved = preparationTools.importCompetitions(prep,[{ ...context.meets[0], date:"2027-01-05", end:"2027-01-05" }]);
+      assert.equal(moved.meets.length,1);
+      assert.equal(moved.meets[0].start,"2027-01-05");
+      assert.equal(moved.meets[0].priority,"A");
+      assert.equal(preparationTools.importCompetitions({ ...prep, excludedMeetIds:["club-meet"], meets:[] },context.meets).meets.length,1);
+      const team = (await api.listAnnualPlans()).find(p => !p.athleteId && p.start === model.structure.start)!;
+      const season = (await api.readAnnualSeason(team)).season;
+      assert.equal(season.meets.filter(e => e.id === "club-meet").length,1);
+      assert.equal(season.meets.some(e => e.id === "other-meet" || e.id === "cancel-meet"),false);
+      assert.equal((await api.readAnnualCompetitions(team,{block:"block"})).competition.events.find(e => e.id === "club-meet")?.planned,true);
+      await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=now() WHERE id='club-meet'`);
+      assert.equal((await api.readAnnualSeason(team)).season.competitionIds.includes("club-meet"),false);
+    } finally {
+      await db.exec(`DELETE FROM "TrainingSession" WHERE id IN ('free','cancelled');
+        DELETE FROM "PlanningEvent" WHERE id IN ('standalone','cancel','other-group','solo','club-meet','other-meet','cancel-meet')`);
+    }
+  });
+
   await t.test("configuration, duplication, permissions, atomic enrolment and retries", async () => {
     const setup = api.configureAnnualPlan;
     const season = { ...model.structure, start: "2030-01-01", end: "2030-02-01", blocks: [] };
@@ -990,11 +1040,19 @@ test("annual plans on a populated disposable database", async t => {
     preparation.week[0].water = 90;
     preparation.meets.push({ name:"Coupe", priority:"A", start:season.end, end:season.end,
       entries:[{ athleteId:"z", priority:"B" }] });
-    const complete = { ...one, structure:{ ...season, preparation } };
+    await db.exec(`INSERT INTO "PlanningEvent"(id,"clubId","groupId",type,title,"startsAt")
+      VALUES ('auto-cup','club','g','COMPETITION','Coupe du groupe','2030-01-14 18:00'),
+             ('excluded-cup','club','g','COMPETITION','Coupe retirée','2030-01-15 18:00')`);
+    preparation.excludedMeetIds = ["excluded-cup"];
+    const imported = preparationTools.importCompetitions(preparation,(await api.preparationContext("g",season.start,season.end)).meets);
+    const complete = { ...one, structure:{ ...season, preparation:imported } };
     await assert.rejects(setup(complete), /compétition/);
     preparation.meets[0].entries[0].athleteId = "a";
     const individual = await publishConfig(complete);
     const created = await read({ groupId:"g",planId:individual.planId });
+    assert.deepEqual(Array.from(created.data.competitions),["auto-cup"]);
+    const option = (await api.listAnnualPlans()).find(p => p.planId === individual.planId)!;
+    assert.deepEqual(Array.from((await api.readAnnualSeason(option)).season.competitionIds),["auto-cup"]);
     assert.equal(created.data.structure.preparation?.week[0].water,90);
     assert.equal(created.data.structure.draft,true);
     assert.equal(created.data.slots[0].duration,90);

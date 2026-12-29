@@ -13,13 +13,13 @@ export function Panel({ title, children }: { title: string; children: ReactNode 
     </dialog></>;
 }
 
-export function Portrait({ draft, patch, context, label, people, selected, inspect: setSelected }: Inputs & { selected: string; inspect: (id: string) => void }) {
+export function Portrait({ draft, patch, assessments, label, people, selected, inspect: setSelected }: Inputs & { assessments?: Awaited<ReturnType<typeof import("@/lib/annual-plan/service").preparationAssessments>>; selected: string; inspect: (id: string) => void }) {
   const member = draft.participants.find(m => m.athleteId === selected) ?? draft.participants[0];
   if (selected && !draft.participants.some(m => m.athleteId === selected) && people.some(p => p.athleteId === selected))
     return <><h2>Portrait initial</h2><p>{label(selected)}</p><p>Cochez cet athlète pour compléter son portrait.</p>
       <button className="link" onClick={() => setSelected("")}>Revenir à la sélection</button></>;
   if (!member) return <><h2>Portrait initial</h2><p>Sélectionnez un athlète pour consulter son portrait.</p></>;
-  const assessment = context?.assessments.find(a => a.id === member.athleteId);
+  const assessment = assessments?.find(a => a.id === member.athleteId);
   const fields = { category: "Catégorie", technical: "Priorités techniques", physical: "Capacités physiques",
     dives: "Répertoire de plongeons", strengths: "Forces principales", needs: "Besoins de développement",
     limits: "Contraintes et limitations", objectives: "Objectifs initiaux" };
@@ -31,7 +31,7 @@ export function Portrait({ draft, patch, context, label, people, selected, inspe
     <dl>
       {!draft.structure.preparation?.reference && <div><dt>Niveau sportif actuel</dt><dd>{people.find(p => p.athleteId === member.athleteId)?.level || "—"}</dd></div>}
       {Object.entries(fields).map(([k,name]) => <div key={k}><dt>{name}</dt><dd>{values[k as keyof typeof values] || "—"}</dd></div>)}
-      <div><dt>Dernière évaluation technique</dt><dd>{!context ? "Données indisponibles" : assessment ? assessment.date + " · " + assessment.dive + " · " + assessment.rating : "Aucune à la date de référence"}</dd></div>
+      <div><dt>Dernière évaluation technique</dt><dd>{!assessments ? "Données indisponibles" : assessment ? assessment.date + " · " + assessment.dive + " · " + assessment.rating : "Aucune à la date de référence"}</dd></div>
     </dl>
     <Panel title="Compléter le portrait">
       <p>{label(member.athleteId)} · {draft.structure.preparation?.reference ?? "Aujourd’hui"}</p>
@@ -56,13 +56,17 @@ export function Calendar({ draft, prep, change, context, label }: Inputs) {
   const [index, setIndex] = useState<number>();
   const available = context?.meets.filter(e => !meets.some(m => m.eventId === e.id));
   function add(name: string, date: string, finish: string, eventId?: string) {
-    change({ meets: [...meets, { name, start: date, end: finish, priority: "B", eventId, entries: [] }] });
+    change({ excludedMeetIds: prep.excludedMeetIds?.filter(id => id !== eventId), meets: [...meets, { name, start: date, end: finish, priority: "B", eventId, entries: [] }] });
     setIndex(meets.length);
   }
   return <>
     <h2>Calendrier compétitif</h2>
     {meets.map((m,i) => {
-      const update = (v: Partial<Meet>) => change({ meets: meets.map(a => a === m ? { ...m, ...v } : a) });
+      const update = (v: Partial<Meet>) => change({
+        meets: meets.map(a => a === m ? { ...m, ...v } : a),
+        excludedMeetIds: m.eventId && "eventId" in v && !v.eventId
+          ? [...(prep.excludedMeetIds ?? []), m.eventId] : prep.excludedMeetIds
+      });
       return <details key={i} open={index === i} onToggle={e => {
         if (e.currentTarget.open) setIndex(i);
         else if (index === i) setIndex(undefined);
@@ -83,10 +87,12 @@ export function Calendar({ draft, prep, change, context, label }: Inputs) {
             onChange={() => update({ entries: entry ? rest : [...rest,{ athleteId, priority: m.priority }] })}/> {label(athleteId)}</label>
             {entry && <Priority value={entry.priority} set={priority => update({ entries: [...rest, { athleteId, priority }] })}/>}</div>;
         })}
-        <button className="link" onClick={() => { change({ meets: meets.filter(o => o !== m) }); setIndex(undefined); }}>Supprimer</button>
+        <button className="link" onClick={() => { change({ meets: meets.filter(o => o !== m),
+          excludedMeetIds: m.eventId ? [...(prep.excludedMeetIds ?? []), m.eventId] : prep.excludedMeetIds }); setIndex(undefined); }}>Supprimer</button>
       </details>;
     })}
     <button className="link" onClick={() => add("", start, start)}>+ Ajouter une compétition</button>
+    {context && meets.some(m => m.eventId) && <p>Les compétitions du calendrier sont ajoutées automatiquement avec la priorité B par défaut.</p>}
     <label className="field">Importer du calendrier<select value="" disabled={!available?.length} onChange={e => {
       const item = available?.find(m => m.id === e.target.value);
       if (item) add(item.title, item.date, item.end, item.id);

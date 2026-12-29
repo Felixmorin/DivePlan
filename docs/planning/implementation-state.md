@@ -263,3 +263,9 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - `season-timeline.tsx` et `season-dashboard.module.css` : retour aux séparateurs mensuels discrets de l’en-tête et à la grille hebdomadaire complète derrière les segments.
 - Rendu React isolé sur 2 et 53 semaines : nombre de séparateurs hebdomadaires vérifié. git diff --check réussi. Prochaine étape proposée 26.
+
+## Étape 26 — Calendrier du groupe et plan annuel
+
+- `configuration/{actions.ts,wizard.tsx,training.tsx,objectives.tsx}` et `annual-plan/{service.ts,preparation.ts}` séparent le portrait, les compétitions et l’horaire. Le bouton relit les événements du groupe et les séances de ses semaines aux dates locales de la saison. Une séance liée remplace son événement. La semaine la plus fréquente est retenue, puis la plus récente en cas d’égalité. Les titres orientent la répartition à sec et en piscine.
+- L’étape Objectifs et compétitions intègre les compétitions actives du groupe et du club comprises dans la saison, priorité B modifiable. Les choix et exclusions sont conservés dans le brouillon. `competition-data.ts` et `service.ts` alimentent aussi les vues courantes Saison, Bloc, Semaine et Compétitions à la lecture. Les publications restent versionnées. Aucune migration.
+- `src/lib/annual-plan.test.ts` avec PostgreSQL isolé, 34 tests réussis. Portée, annulation, séance liée, semaine locale, réimport, exclusion, création et calendrier actualisé. TypeScript et ESLint ciblé réussis. Clic d’import simulé avec action locale, reprise après échec, répartition et annulation du remplacement vérifiées. À vérifier en session coach authentifiée. Prochaine étape proposée 27.

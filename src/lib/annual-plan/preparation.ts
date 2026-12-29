@@ -18,6 +18,7 @@ export const preparation = z.strictObject({
   week: z.array(day).length(7),
   facilities: z.array(z.string().min(1).max(100)).max(40),
   breaks: z.array(z.strictObject({ name: text, start: date, end: date, reduced: day.optional() })).max(100),
+  excludedMeetIds: z.array(key).max(500).optional(),
   meets: z.array(z.strictObject({
     name: text, start: date, end: date, priority, eventId: key.optional(),
     entries: z.array(z.strictObject({ athleteId: key, priority })).max(250)
@@ -26,6 +27,62 @@ export const preparation = z.strictObject({
 export type Preparation = z.infer<typeof preparation>;
 export const emptyWeek = () => Array.from({ length: 7 }, () => ({ dry: 0, water: 0 }));
 export const emptyPreparation = (): Preparation => ({ week: emptyWeek(), breaks: [], facilities: [], meets: [] });
+
+type CalendarTraining = { date: string; title: string; duration: number | null };
+
+// The wizard stores a single Monday–Sunday pattern. Prefer the most frequent
+// pattern, then the latest occurrence when multiple patterns are tied.
+export function typicalWeek(schedule: CalendarTraining[]) {
+  const weeks = new Map<string, Preparation["week"]>();
+  for (const entry of schedule) {
+    if (!entry.duration || entry.duration < 1) continue;
+    const date = new Date(entry.date);
+    const index = (date.getUTCDay() + 6) % 7;
+    date.setUTCDate(date.getUTCDate() - index);
+    const monday = date.toISOString().slice(0, 10);
+    const week = weeks.get(monday) ?? emptyWeek();
+    const dry = /\bsec\b|muscu|trampo|dryland|à sec|au sol|préparation physique/i.test(entry.title);
+    week[index][dry ? "dry" : "water"] += entry.duration;
+    weeks.set(monday, week);
+  }
+  const patterns = new Map<string, number>();
+  let best;
+  let count = 0;
+  for (const [monday, week] of weeks) {
+    const key = JSON.stringify(week);
+    const occurrences = (patterns.get(key) ?? 0) + 1;
+    patterns.set(key, occurrences);
+    if (occurrences > count || (occurrences === count && (!best || monday > best.monday))) {
+      best = { monday, week };
+      count = occurrences;
+    }
+  }
+  return best;
+}
+
+type CalendarMeet = { id: string; title: string; date: string; end: string };
+
+export function importCompetitions(prep: Preparation, calendar: CalendarMeet[]) {
+  const remaining = new Map(calendar.map(event => [event.id, event]));
+  const meets: Preparation["meets"] = [];
+  for (const meet of prep.meets) {
+    if (!meet.eventId) {
+      meets.push(meet);
+      continue;
+    }
+    const event = remaining.get(meet.eventId);
+    if (!event) continue;
+    remaining.delete(event.id);
+    meets.push(meet.start === event.date && meet.end === event.end
+      ? meet : { ...meet, start: event.date, end: event.end });
+  }
+  for (const id of prep.excludedMeetIds ?? []) remaining.delete(id);
+  for (const event of remaining.values()) {
+    meets.push({ eventId: event.id, name: event.title, start: event.date, end: event.end, priority: "B", entries: [] });
+  }
+  if (meets.length === prep.meets.length && meets.every((m, i) => m === prep.meets[i])) return prep;
+  return { ...prep, meets };
+}
 
 export function totals(week: Preparation["week"]) {
   const dry = week.reduce((sum, d) => sum + d.dry, 0);

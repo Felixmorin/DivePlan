@@ -6,16 +6,18 @@ import type { CompetitionCommand, Round, Dive } from "./competition";
 
 type Meet = {
   id: string; title: string; location: string | null; date: string; end: string;
-  duration: number | null; type: "COMPETITION" | "CAMP"; cancelled: boolean; upcoming: boolean;
+  duration: number | null; type: "COMPETITION" | "CAMP"; cancelled: boolean; upcoming: boolean; shared: boolean; visibleAtReference: boolean;
 };
 type Entry = Pick<CompetitionCommand, "discipline" | "apparatus" | "height"> & { id: string };
 type Listing = { id: string; name: string; height: string; dives: Dive[] };
 type Replay = { key: string; date: string; height: number; points: number; reference: string };
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
-export async function meetCalendar(tx: Tx, scope: Scope, athleteId: string | null, start: string, end: string) {
+export async function meetCalendar(tx: Tx, scope: Scope, athleteId: string | null, start: string, end: string, reference?: string) {
   const { rows } = await tx.query<Meet>(`
-    SELECT e.id,e.title,e.location,e.type,e.duration,e."cancelledAt" IS NOT NULL AS cancelled,
+    SELECT e.id,e.title,e.location,e.type,e.duration,e."athleteId" IS NULL AS shared,
+      ($7::date IS NULL OR e."createdAt" < (($7::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')) AS "visibleAtReference",
+      e."cancelledAt" IS NOT NULL AS cancelled,
       e."startsAt" > (clock_timestamp() AT TIME ZONE 'UTC') AS upcoming,
       to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS date,
       to_char(coalesce(e."endsAt", e."startsAt" + coalesce(e.duration,0)*interval '1 minute')
@@ -28,7 +30,7 @@ export async function meetCalendar(tx: Tx, scope: Scope, athleteId: string | nul
         >= ($5::date::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')
       AND e."startsAt" < (($6::date + 1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')
     ORDER BY e."startsAt",e.id FOR SHARE OF e`,
-    [scope.clubId, scope.groupId, athleteId, APP_TIME_ZONE, start, end]);
+    [scope.clubId, scope.groupId, athleteId, APP_TIME_ZONE, start, end, reference ?? null]);
   return rows;
 }
 

@@ -1,9 +1,9 @@
 import type { Props } from "./draft";
 import { useState } from "react";
-import { emptyWeek, totals, type Preparation } from "@/lib/annual-plan/preparation";
+import { typicalWeek, totals, type Preparation } from "@/lib/annual-plan/preparation";
 import type { Configuration } from "@/lib/annual-plan/contracts";
 import type { preparationContext } from "@/lib/annual-plan/service";
-import { iso } from "./periods";
+import { loadSchedule } from "./actions";
 
 export type Context = Awaited<ReturnType<typeof preparationContext>>;
 export type Inputs = { draft: Configuration; prep: Preparation; change: (values: Partial<Preparation>) => void;
@@ -19,34 +19,22 @@ function Duration({ label, value, set }: { label: string; value: number; set: (m
     value={value || ""} placeholder="—" onChange={e => set(Math.min(360, Math.max(0, Math.round(Number(e.target.value)))))}/>;
 }
 
-export function Schedule({ prep, change, context }: Inputs) {
+export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: () => Promise<void>) => void }) {
   const { week } = prep;
   const total = totals(week);
   const [message, setMessage] = useState("");
-  function importWeek() {
-    const weeks = new Map<string, Preparation["week"]>();
-    for (const entry of context?.schedule ?? []) {
-      if (!entry.duration || entry.duration < 1) continue;
-      const index = (new Date(entry.date).getUTCDay() + 6) % 7;
-      const monday = iso(entry.date, -index);
-      const values = weeks.get(monday) ?? emptyWeek();
-      const field = /sec|muscul|trampo|dryland/i.test(entry.title) ? "dry" : "water";
-      values[index][field] += entry.duration;
-      weeks.set(monday, values);
-    }
-    const counts = new Map<string, number>();
-    const choices = [...weeks].reverse();
-    for (const [, value] of choices) {
-      const key = JSON.stringify(value);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const best = choices.sort((a,b) => counts.get(JSON.stringify(b[1]))! - counts.get(JSON.stringify(a[1]))!)[0];
+  async function importWeek() {
+    setMessage("Lecture de l’horaire du groupe…");
+    const { start, end } = draft.structure;
+    const result = await loadSchedule(draft.groupId, start, end, prep.reference).catch(() => undefined);
+    if (!result?.value) return setMessage("Impossible de lire l’horaire du groupe. Réessayez.");
+    const best = typicalWeek(result.value);
     if (!best) return setMessage("Aucun horaire de groupe avec durée pour cette période.");
-    if (best[1].some(d => d.dry > 360 || d.water > 360)) return setMessage("Vérifiez les durées dans le calendrier.");
-    if (window.confirm("Reprendre la semaine du " + best[0] + " et remplacer l’horaire saisi ?")) {
-      change({ week: best[1] });
-      setMessage("Semaine du " + best[0] + " importée. Vérifiez la répartition à sec et en piscine.");
-    }
+    if (best.week.some(d => d.dry > 360 || d.water > 360)) return setMessage("Vérifiez les durées dans le calendrier.");
+    if (!total.minutes || window.confirm("Reprendre la semaine du " + best.monday + " et remplacer l’horaire saisi ?")) {
+      change({ week: best.week });
+      setMessage("Semaine du " + best.monday + " importée. Vérifiez la répartition à sec et en piscine.");
+    } else setMessage("Importation annulée.");
   }
   return <>
     <h2>Horaire hebdomadaire</h2>
@@ -61,7 +49,7 @@ export function Schedule({ prep, change, context }: Inputs) {
       </div>)}
       <b>{total.days} j · {hours(total.minutes)}</b><b>{hours(total.dry)}</b><b>{hours(total.water)}</b>
     </div>
-    <button className="link" disabled={!context} onClick={importWeek}>Importer l’horaire du groupe</button>
+    <button className="link" onClick={() => run(importWeek)}>Importer l’horaire du groupe</button>
     <p role="status">{message}</p>
     {total.days > 0 && <div className="pair">
       <label className="field">Début à sec<input type="time" value={prep.dryStart ?? "06:00"}

@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, FilePlus, Layers, User } from "lucide-react";
 import { useToast } from "@/components/ui/toast-provider";
 import { configuration, overrides, seasonWeeks, type Configuration } from "@/lib/annual-plan/contracts";
 import { route } from "@/lib/annual-plan/navigation";
-import type { configureAnnualPlan } from "@/lib/annual-plan/service";
-import { emptyPreparation, preparationError, trainingSlots, type Preparation } from "@/lib/annual-plan/preparation";
+import type { configureAnnualPlan, preparationAssessments } from "@/lib/annual-plan/service";
+import { importCompetitions, emptyPreparation, preparationError, trainingSlots, type Preparation } from "@/lib/annual-plan/preparation";
 import { Schedule, Facilities, type Context } from "./training";
 import { Portrait, Objectives, Calendar } from "./objectives";
 import { Summary, Checks, Timeline, propose, warnings } from "./planning";
 import { days, iso } from "./periods";
-import { loadPreparation, createPlan, review, selectSource } from "./actions";
+import { loadAssessments, loadPreparation, createPlan, review, selectSource } from "./actions";
 import { AnnualPlanWizardLayout, Choice } from "./layout-parts";
 import { PlanDatePicker, SeasonPeriodPreview } from "./dates";
 import { Blocks, type Removal } from "./blocks";
@@ -60,22 +60,22 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   const imports = session.imports ?? { blocks: true, schedule: false, goals: false, facilities: false };
   const prep = structure.preparation ?? emptyPreparation();
   const reference = prep.reference;
-  const lookup = JSON.stringify([groupId, from, end, reference]);
-  const context = loaded?.key === lookup ? loaded.data : undefined;
-  useEffect(() => {
-    if (!from || !end || from > end || days(from,end) > 6999 || reference && (reference < from || reference > end)) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      loadPreparation(groupId,from,end,reference).then(r => {
-        if (active) setLoaded({ key: lookup, data: r.value });
-      }).catch(() => { if (active) setLoaded({ key: lookup }); });
-    }, 200);
-    return () => { active = false; clearTimeout(timer); };
-  }, [groupId,from,end,reference,lookup]);
-  function change(values: Partial<Preparation>) {
-    patch({ structure: { ...structure, preparation: { ...prep, ...values } }, ...(values.week && { importSchedule: false }) });
-  }
   const linking = source === "link";
+  const [attempt, retry] = useState(0);
+  const [portrait, setPortrait] = useState<{ groupId: string; reference?: string; data?: Awaited<ReturnType<typeof preparationAssessments>> }>();
+  const assessments = portrait?.groupId === groupId && portrait.reference === reference ? portrait.data : undefined;
+  useEffect(() => {
+    if (step !== 1) return;
+    let active = true;
+    loadAssessments(groupId, reference).then(result => {
+      if (active) setPortrait({ groupId, reference, data: result.value });
+    }).catch(() => { if (active) setPortrait({ groupId, reference }); });
+    return () => { active = false; };
+  }, [groupId, reference, step]);
+
+  const calendarStep = !linking && (step === 3 || step === 4);
+  const lookup = JSON.stringify([groupId, from, end, reference, attempt]);
+  const context = loaded?.key === lookup ? loaded.data : undefined;
   const owner = group ? null : participants[0]?.athleteId;
   const groups = new Map(roster.map(r => [r.groupId, r.name]));
   const people = roster.filter(r => r.groupId === groupId && r.athleteId);
@@ -91,6 +91,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   const eligible = people.filter(p => !conflict(plans, draft, p.athleteId!));
   const active = options.find(o => o.planId === season);
   const back = active ? route + "?season=" + active.planId : route;
+  const loadingCalendar = calendarStep && loaded?.key !== lookup;
   const busy = pending || published;
   const collective = preview?.impacts.some(p => p.revision > 1);
   const label = (id: string | null) => id ? people.find(p => p.athleteId === id)?.label : groups.get(groupId);
@@ -132,6 +133,24 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     setPreview(undefined);
     setConfirmed(false);
   }
+
+  function change(values: Partial<Preparation>) {
+    patch({ structure: { ...structure, preparation: { ...prep, ...values } }, ...(values.week && { importSchedule: false }) });
+  }
+  const onCalendar = useEffectEvent((data: Context) => {
+    const updated = importCompetitions(prep, data.meets);
+    if (updated !== prep) change({ meets: updated.meets });
+  });
+  useEffect(() => {
+    if (!calendarStep) return;
+    let active = true;
+    loadPreparation(groupId, from, end, reference).then(result => {
+      if (!active) return;
+      setLoaded({ key: lookup, data: result.value });
+      if (result.value) onCalendar(result.value);
+    }).catch(() => { if (active) setLoaded({ key: lookup }); });
+    return () => { active = false; };
+  }, [groupId,from,end,reference,lookup,calendarStep]);
 
   function navigate(target: number, next = session) {
     if (step !== target) {
@@ -248,6 +267,11 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     if (step === 0 && target > 1) target = 1;
     const issue = validateStep(target);
     if (issue) return setError(issue);
+    if (!linking && step < 3 && target >= 3) {
+      setLoaded(undefined);
+      return navigate(3);
+    }
+    if (loadingCalendar) return;
     if (target === 5) return verify();
     if (step === 0 && target === 1 && group && !manual) {
       const date = linking && today > from && today <= end ? today : from;
@@ -358,6 +382,9 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     </details>
   </>;
   const inputs = { draft, prep, patch, change, label: (id: string) => label(id), context, people };
+  const calendarStatus = loadingCalendar ? <p role="status">Chargement du calendrier…</p> :
+    loaded?.key === lookup && !context && <p role="alert">Calendrier indisponible. Saisie manuelle possible.{" "}
+      <button className="link" onClick={() => retry(n => n + 1)}>Réessayer</button></p>;
   let left, right;
   if (step === 0) {
     left = <>
@@ -409,7 +436,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       }}/>;
 
     right = <>
-      <Portrait {...inputs} selected={currentAthlete} inspect={inspect}/>
+      <Portrait {...inputs} assessments={assessments} selected={currentAthlete} inspect={inspect}/>
     {group ? <>
       <AssignmentModeSelector manual={manual} total={people.length} choose={value => {
         const next = eligible.map(p => participants.find(m => m.athleteId === p.athleteId) ?? participant(p.athleteId!, from));
@@ -421,10 +448,10 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       {!linking && <button type="button" className="link" onClick={() => go(0)}>Choisir un modèle de groupe</button>}</>}
     </>;
   } else if (step === 2) {
-    left = linking ? <><h2>Horaire du modèle</h2><p>Les séances suivent les réglages de rattachement de chaque athlète.</p></> : <><Schedule {...inputs}/>{loaded?.key === lookup && !context && <p role="alert">Calendrier indisponible. Saisie manuelle possible.</p>}</>;
+    left = linking ? <><h2>Horaire du modèle</h2><p>Les séances suivent les réglages de rattachement de chaque athlète.</p></> : <Schedule {...inputs} run={start}/>;
     right = linking ? <p>{prep.facilities.join(" · ") || "Installations héritées"}</p> : <Facilities {...inputs}/>;
   } else if (step === 3) {
-    left = linking ? <><h2>Calendrier du modèle</h2>{prep.meets.map((m,i) => <p key={i}>{m.start} · {m.name}</p>)}</> : <Calendar {...inputs}/>;
+    left = linking ? <><h2>Calendrier du modèle</h2>{prep.meets.map((m,i) => <p key={i}>{m.start} · {m.name}</p>)}</> : <><Calendar {...inputs}/>{calendarStatus}</>;
     right = <Objectives {...inputs}/>;
   } else if (step === 4) {
     left = <>
@@ -462,7 +489,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
   return <AnnualPlanWizardLayout step={step} subtitle={summary} left={left} right={right} go={go}
     reached={reached} back={() => step ? go(step - 1) : exit()} exit={exit}
     next={() => step === 5 ? commit() : go(step + 1)}
-    busy={busy} disabled={step === 5 && (!preview || (!!collective && !confirmed))}
+    busy={busy} disabled={loadingCalendar || step === 5 && (!preview || (!!collective && !confirmed))}
     reverse={reverse} error={error}
     status={published ? <><Check/>Plan annuel créé</> : removed ? <>{removed.phase ? "Phase supprimée." : "Bloc supprimé."}
       <button type="button" className="link" onClick={restoreRemoved}>Annuler</button></> :
