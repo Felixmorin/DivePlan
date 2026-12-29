@@ -247,7 +247,7 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
       <div className={css.axis} style={{minWidth:164 + Math.max(365,days/7*size)}}>
         <div className={css.grid} data-weekly={!volumeOnly} aria-hidden>
           {labels.map(day => <i key={day} style={{left:coordinate(day)*100+"%"}}/>)}
-          {!volumeOnly && season.weekly.slice(1).filter(w => !w.start.endsWith("-01")).map(w =>
+          {!volumeOnly && season.weekly.slice(1).map(w =>
             <i key={"week-"+w.key} className={css.weekLine} style={{left:coordinate(w.start)*100+"%"}}/>
           )}
           {cursor != null && <time style={{left:cursor+"%"}}><b style={{transform:"translateX(-"+cursor+"%)"}}>{date(today,false)}</b></time>}

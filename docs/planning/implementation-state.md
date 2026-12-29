@@ -258,3 +258,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - `season-timeline.tsx` et `season-dashboard.module.css` : traits mensuels de 1 px plus foncés que les séparateurs hebdomadaires jusqu’au graphique, derrière les segments. Un seul trait quand le mois et la semaine commencent ensemble.
 - Rendu React isolé sur 2 et 53 semaines : 3 et 62 positions distinctes, sans doublon. ESLint ciblé et git diff --check réussis. Prochaine étape suggérée 25.
+
+## Étape 25 — Retour à la grille hebdomadaire
+
+- `season-timeline.tsx` et `season-dashboard.module.css` : retour aux séparateurs mensuels discrets de l’en-tête et à la grille hebdomadaire complète derrière les segments.
+- Rendu React isolé sur 2 et 53 semaines : nombre de séparateurs hebdomadaires vérifié. git diff --check réussi. Prochaine étape proposée 26.

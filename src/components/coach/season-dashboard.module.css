@@ -60,13 +60,12 @@
 .months { height:var(--month-height) }
 .months span,.weeks span { position:absolute; text-align:center; inset-block:0; align-content:center; font-weight:650; text-transform:capitalize; overflow:hidden; white-space:nowrap }
 .grid { position:absolute; inset:0 0 28px var(--stub); pointer-events:none }
-.grid i,.grid time { position:absolute; inset-block:0; width:1px }
-.grid i { background:#bdcbd9 }
-.grid[data-weekly=true] i { bottom:10px }
-.grid .weekLine { top:var(--month-height); background:rgb(39 73 106 / 14%) }
+.grid i,.grid time { position:absolute; top:0; bottom:0; width:1px; background:#dfe7ef }
+.grid[data-weekly=true] i:not(.weekLine) { height:var(--month-height) }
+.grid .weekLine { top:var(--month-height); bottom:10px; background:rgb(39 73 106 / 14%) }
 .grid time { background:#fa382f; width:2px; top:0; z-index:5 }
 .grid time b { position:absolute; top:0; padding:2px 6px; color:white; background:#df2f27; white-space:nowrap; font-size:12px; border-radius:5px }
-.weekNumbers { height:30px; background:rgb(39 73 106 / 3%); font-size:12px; font-variant-numeric:tabular-nums }
+.weekNumbers { height:30px; background:#f8fafc; font-size:12px; font-variant-numeric:tabular-nums }
 .weekNumbers button {
   position:absolute; inset-block:0; container-type:inline-size;
   text-align:center; font-weight:550; scroll-margin-inline:4px; white-space:nowrap;
