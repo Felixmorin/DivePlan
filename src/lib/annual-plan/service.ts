@@ -1,5 +1,5 @@
 import "server-only";
-import { trainingSlots, preparationError, checkSelection } from "./preparation";
+import { totals as trainingTotals, trainingSlots, preparationError, checkSelection } from "./preparation";
 import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
 import { APP_TIME_ZONE, parseMontrealDateTimeInput, toMontrealDateInputValue } from "../timezone";
@@ -1221,7 +1221,7 @@ async function configure(tx: Tx, scope: Scope, c: Configuration) {
             throw new Error("Référence de compétition modifiée.");
         }
       }
-      if (prep.week.some(d => d.water || d.dry)) {
+      if (trainingTotals(prep.week).days) {
         data.slots = trainingSlots(prep, c.structure);
       } else if (prep.breaks.length) {
         data.slots = data.slots.filter(slot => !prep.breaks.some(b => !b.reduced && slot.date >= b.start && slot.date <= b.end));

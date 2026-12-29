@@ -7,8 +7,8 @@ import { useToast } from "@/components/ui/toast-provider";
 import { configuration, overrides, seasonWeeks, type Configuration } from "@/lib/annual-plan/contracts";
 import { route } from "@/lib/annual-plan/navigation";
 import type { configureAnnualPlan, preparationAssessments } from "@/lib/annual-plan/service";
-import { importCompetitions, emptyPreparation, preparationError, trainingSlots, type Preparation } from "@/lib/annual-plan/preparation";
-import { Schedule, Facilities, type Context } from "./training";
+import { importCompetitions, emptyPreparation, preparationError, totals, trainingSlots, type Preparation } from "@/lib/annual-plan/preparation";
+import { Schedule, Interruptions, type Context } from "./training";
 import { Portrait, Objectives, Calendar } from "./objectives";
 import { Summary, Checks, Timeline, propose, warnings } from "./planning";
 import { days, iso } from "./periods";
@@ -241,7 +241,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       const problem = preparationError({ ...prep, meets: target < 4 ? [] : prep.meets }, structure);
       if (problem) return problem;
     }
-    if (target === 3 && !linking && prep.week.some(d => d.dry || d.water)) {
+    if (target === 3 && !linking && totals(prep.week).days) {
       try { trainingSlots(prep, structure); }
       catch (e) { return e instanceof Error ? e.message : "Horaire invalide."; }
     }
@@ -451,7 +451,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
     </>;
   } else if (step === 2) {
     left = linking ? <><h2>Horaire du modèle</h2><p>Les séances suivent les réglages de rattachement de chaque athlète.</p></> : <Schedule {...inputs} run={start}/>;
-    right = linking ? <p>{prep.facilities.join(" · ") || "Installations héritées"}</p> : <Facilities {...inputs}/>;
+    right = linking ? <p>{prep.facilities.join(" · ") || "Installations héritées"}</p> : <Interruptions {...inputs}/>;
   } else if (step === 3) {
     left = linking ? <><h2>Calendrier du modèle</h2>{prep.meets.map((m,i) => <p key={i}>{m.start} · {m.name}</p>)}</> : <><Calendar {...inputs}/>{calendarStatus}</>;
     right = <Objectives {...inputs}/>;

@@ -411,18 +411,27 @@
 .wizard :global(.sidePanel)::backdrop { background:rgb(7 29 54 / .25) }
 .wizard :global(.sidePanel) > button { margin-top:18px }
 .wizard textarea { border:1px solid var(--edge); border-radius:8px; padding:10px; font:inherit; width:100% }
-.wizard :global(.training) { margin-top:16px; display:grid; grid-template-columns:minmax(78px,1fr) repeat(2,minmax(0,1.2fr)); text-align:center; align-items:center; gap:10px 6px; padding-bottom:14px; border-bottom:1px solid var(--line) }
-.wizard :global(.trainingDay) { display:contents }
-.wizard :global(.trainingDay) > button { justify-content:start; flex-wrap:wrap; gap:4px; text-align:left }
-.wizard :global(.trainingDay) small { color:var(--muted); font-weight:400 }
-.wizard :global(.trainingSession) { display:grid; min-width:0; gap:5px }
-.wizard :global(.training) :global(.sessionGear) { grid-column:1/-1; text-align:left; margin:0 0 6px; border-bottom:1px solid var(--line); padding-bottom:10px }
+.wizard :global(.training) { margin-top:20px; text-align:center; --schedule-cols:minmax(126px,1.35fr) minmax(124px,1.3fr) repeat(2,minmax(0,1fr)) }
+.wizard :is(:global(.trainingHead),:global(.trainingSession),:global(.trainingTotal)) {
+  display:grid; grid-template-columns:var(--schedule-cols); align-items:center; gap:6px 10px;
+}
+.wizard :global(.trainingHead) { color:var(--muted); font-size:15px; padding:0 0 8px }
+.wizard :global(.trainingHead) strong:first-child { text-align:left }
+.wizard :global(.trainingDay) { border-top:1px solid var(--line); padding:10px 0 }
+.wizard :global(.trainingName) { display:flex; align-items:center; justify-content:space-between; gap:4px; text-align:left }
+.wizard :global(.trainingName) button { font-size:23px; min-width:36px; border-radius:8px }
+.wizard :global(.trainingName) button:hover { background:#fff6f3 }
+.wizard :global(.trainingSession) + :global(.trainingSession) { margin-top:10px; border-top:1px dashed var(--line); padding-top:10px }
+.wizard :global(.training) :global(.sessionGear) { grid-column:1/-1; text-align:left; margin:0 }
 .wizard :global(.sessionGear) summary { font-size:15px; color:var(--link); padding:6px 0 }
 .wizard :global(.sessionGear) :global(.field) { margin:10px 0; color:var(--text) }
 .wizard :global(.sessionGear) :global(.chips) { margin:8px 0; gap:6px }
-.wizard :global(.trainingSession) input { text-align:center; height:44px; min-width:0; padding:2px }
+.wizard :global(.sessionGear) :global(.gearPlus) { font-size:22px; min-width:44px; height:44px; padding:0; color:var(--link); border-color:var(--accent) }
+.wizard :global(.trainingSession) > input { text-align:center; height:44px; min-width:0; padding:2px }
 .wizard :global(.trainingSession) input[type=time] { font-size:16px; background:var(--surface) }
 .wizard :global(.trainingSession) input[type=time]::-webkit-calendar-picker-indicator { margin:0; padding:0 }
+.wizard :global(.trainingTotal) { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:14px 0 }
+.wizard :global(.trainingTotal) b:first-child { grid-column:span 2; text-align:left }
 .wizard :global(.subheading) { margin-top:34px }
 .wizard :global(.pair) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
 .wizard :global(.lineItem) { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-bottom:1px solid var(--line); flex-wrap:wrap }
@@ -435,7 +444,13 @@
 .wizard :global(.warning) { color:#995107 }
 @container (min-width:741px) {
   .wizard :global(.columns):not([data-step="4"]) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
-  .wizard :global(.columns)[data-step="1"] { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) }
+  .wizard :global(.columns):is([data-step="1"],[data-step="2"]) { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) }
+}
+@container (max-width:1040px) {
+  .wizard :global(.training) { --schedule-cols:minmax(116px,1.45fr) repeat(2,minmax(0,1fr)); font-size:14px }
+  .wizard :global(.trainingHead) strong:first-child { display:none }
+  .wizard :global(.trainingName) { grid-column:1/-1 }
+  .wizard :global(.trainingTotal) b:first-child { grid-column:auto }
 }
 @container (min-width:741px) and (max-width:1180px) {
   .wizard ol { font-size:13px; gap:5px }
@@ -447,8 +462,6 @@
   .wizard :global(.sidePanel) { width:100vw; height:85dvh; margin:auto 0 0; border-radius:18px 18px 0 0; padding:20px }
   .wizard :global(.pair) { grid-template-columns:minmax(0,1fr) }
   .wizard :global(.suggest) { float:none; margin:0 0 10px }
-  .wizard :global(.training) { font-size:14px; gap:6px }
-  .wizard :global(.trainingDay) small { display:block; width:100% }
   .wizard button { min-height:44px }
   .wizard footer button { white-space:normal }
   .wizard ol { gap:4px }

@@ -194,5 +194,39 @@ test("l’import distingue les heures de début et privilégie le motif récurre
     { ...session, date: "2024-01-15", time: "08:30" }
   ])!;
   assert.equal(best.monday, "2024-01-08");
-  assert.equal(best.week[0].waterStart, "17:30");
+  assert.equal(best.week[0].start, "17:30");
+});
+
+test("deux séances mixtes par jour, matériel individuel, totaux et plafonds quotidiens", () => {
+  const p = emptyPreparation();
+  p.week[0] = { dry: 30, water: 60, start: "06:30", equipment: "1 m, Fosse partagée", custom: ["Fosse partagée"],
+    second: { dry: 20, water: 75, start: "16:15", equipment: "3 m" } };
+  p.week[1] = { dry: 0, water: 0, start: "07:00", second: { dry: 0, water: 60, start: "18:00" } };
+  p.breaks.push({ name: "Camp", start: "2024-01-08", end: "2024-01-08", reduced: { dry: 40, water: 80 } });
+  const restored = preparation.parse(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(restored.week[0].custom, ["Fosse partagée"]);
+  assert.deepEqual(totals(restored.week), { days: 2, dry: 50, water: 195, minutes: 245 });
+  const slots = trainingSlots(restored, structure);
+  assert.equal(new Set(slots.map(s => s.id)).size, slots.length);
+  assert.deepEqual(slots.slice(0,5).map(s => [s.date, s.position, s.time, s.duration, s.equipment]), [
+    ["2024-01-01", "P1", "06:30", 90, ["1 m", "Fosse partagée"]],
+    ["2024-01-01", "P2", "16:15", 95, ["3 m"]],
+    ["2024-01-02", "P1", "18:00", 60, undefined],
+    ["2024-01-08", "P1", "06:30", 90, ["1 m", "Fosse partagée"]],
+    ["2024-01-08", "P2", "16:15", 30, ["3 m"]]
+  ]);
+  assert.match(slots[0].content, /30 min.*60 min/);
+  restored.week[0].second!.start = "07:59";
+  assert.throws(() => trainingSlots(restored, structure), /conflit/);
+  restored.week[0].second!.start = "08:00";
+  assert.equal(trainingSlots(restored, structure)[1].time, "08:00");
+});
+
+test("deux entraînements de piscine importés restent distincts", () => {
+  const one = { date: "2024-01-01", title: "Piscine", duration: 60, time: "17:00" };
+  const two = { ...one, time: "07:30" };
+  const pattern = typicalWeek([one, two])!;
+  assert.equal(pattern.week[0].start, "07:30");
+  assert.equal(pattern.week[0].second?.start, "17:00");
+  assert.equal(totals(pattern.week).minutes, 120);
 });

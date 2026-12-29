@@ -280,3 +280,9 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - Dans configuration/{objectives.tsx,training.tsx,wizard.tsx}, retrait du paragraphe sur la priorité B et du sélecteur « Importer du calendrier ». L’ajout automatique et la saisie manuelle restent actifs. La suppression d’une compétition importée reste mémorisée dans le brouillon.
 - Vérifications réussies sur le rendu React avec et sans compétition, 12 tests de configuration avec actions simulées, TypeScript et ESLint ciblé. Parcours authentifié à vérifier. Prochaine étape proposée 29.
+
+## Étape 29 — Deux entraînements quotidiens et contraintes par séance
+
+- configuration/{training.tsx,wizard.tsx,wizard.module.css} : début à Montréal, minutes à sec, minutes en piscine. Le + du jour ajoute une seconde ligne, × la retire. Le + après les choix de matériel crée une contrainte propre à la séance. Retrait du bloc global, conservation des interruptions.
+- annual-plan/{preparation.ts,service.ts} : start, equipment et custom dans le jour, second facultatif. Les anciennes heures distinctes sont reprises sur deux lignes. Chaque ligne active produit un créneau chronologique P1 ou P2, avec la durée cumulée et le détail des deux activités. Les plafonds des interruptions s’appliquent par jour, séance la plus tôt d’abord. L’import distingue deux séances et signale une semaine type qui en dépasserait deux par jour. Aucune migration.
+- 14 tests de configuration avec actions simulées et 34 tests du plan annuel sur base PGlite jetable réussis, dont enregistrement et relecture des deux créneaux. TypeScript sans émission, ESLint ciblé et git diff --check réussis. Chrome isolé à 390, 768 et 1440 px : ajout de contrainte, deux séances, horaires indépendants, retrait de la seconde et largeur vérifiés. Parcours authentifié à vérifier. Étape suivante proposée 30.

@@ -995,8 +995,8 @@ test("annual plans on a populated disposable database", async t => {
       assert.equal(typical.monday,"2026-12-28");
       assert.equal(typical.week[3].water,60);
       assert.equal(typical.week[4].dry,45);
-      assert.equal(typical.week[4].dryStart,"20:00");
-      assert.equal(typical.week[6].waterStart,"07:00");
+      assert.equal(typical.week[4].start,"20:00");
+      assert.equal(typical.week[6].start,"07:00");
       assert.equal(typical.week[6].water,75);
       assert.deepEqual(Array.from(context.meets, e => e.id), ["club-meet","meet"]);
       const prep = preparationTools.importCompetitions(preparationTools.emptyPreparation(),context.meets);
@@ -1039,7 +1039,7 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(context.meets.length,0);
     const { emptyPreparation } = preparationTools;
     const preparation = emptyPreparation();
-    preparation.week[0] = { dry: 0, water: 90, waterStart: "17:45", waterEquipment: "Tremplin 1 m, 3 m fermé" };
+    preparation.week[0] = { dry: 15, water: 90, start: "06:45", second: { dry: 0, water: 75, start: "17:45", equipment: "Plateforme partagée", custom: ["Plateforme partagée"] }, equipment: "Tremplin 1 m, 3 m fermé" };
     preparation.meets.push({ name:"Coupe", priority:"A", start:season.end, end:season.end,
       entries:[{ athleteId:"z", priority:"B" }] });
     await db.exec(`INSERT INTO "PlanningEvent"(id,"clubId","groupId",type,title,"startsAt")
@@ -1057,8 +1057,13 @@ test("annual plans on a populated disposable database", async t => {
     assert.deepEqual(Array.from((await api.readAnnualSeason(option)).season.competitionIds),["auto-cup"]);
     assert.equal(created.data.structure.preparation?.week[0].water,90);
     assert.equal(created.data.structure.draft,true);
-    assert.equal(created.data.slots[0].duration,90);
-    assert.equal(created.data.slots[0].time,"17:45");
+    assert.equal(created.data.slots[0].duration,105);
+    assert.equal(created.data.slots[0].time,"06:45");
+    assert.equal(created.data.slots[1].time,"17:45");
+    assert.equal(created.data.slots[1].position,"P2");
+    assert.equal(created.data.slots[1].date,created.data.slots[0].date);
+    assert.equal(created.data.structure.preparation?.week[0].second?.custom?.[0],"Plateforme partagée");
+    assert.equal(created.data.slots[1].equipment?.[0],"Plateforme partagée");
     assert.deepEqual(Array.from(created.data.slots[0].equipment ?? []), ["Tremplin 1 m","3 m fermé"]);
     assert.equal(created.data.slots[0].volume,null);
     assert.equal((await read({ groupId: "g", planId: individual.planId })).athleteId, "a");
