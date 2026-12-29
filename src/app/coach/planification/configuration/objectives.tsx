@@ -50,13 +50,12 @@ function Priority({ value, set }: { value: Meet["priority"]; set: (v: Meet["prio
   </select>;
 }
 
-export function Calendar({ draft, prep, change, context, label }: Inputs) {
+export function Calendar({ draft, prep, change, label }: Inputs) {
   const { meets } = prep;
   const { start, end } = draft.structure;
   const [index, setIndex] = useState<number>();
-  const available = context?.meets.filter(e => !meets.some(m => m.eventId === e.id));
-  function add(name: string, date: string, finish: string, eventId?: string) {
-    change({ excludedMeetIds: prep.excludedMeetIds?.filter(id => id !== eventId), meets: [...meets, { name, start: date, end: finish, priority: "B", eventId, entries: [] }] });
+  function add() {
+    change({ meets: [...meets, { name: "", start, end: start, priority: "B", entries: [] }] });
     setIndex(meets.length);
   }
   return <>
@@ -91,13 +90,7 @@ export function Calendar({ draft, prep, change, context, label }: Inputs) {
           excludedMeetIds: m.eventId ? [...(prep.excludedMeetIds ?? []), m.eventId] : prep.excludedMeetIds }); setIndex(undefined); }}>Supprimer</button>
       </details>;
     })}
-    <button className="link" onClick={() => add("", start, start)}>+ Ajouter une compétition</button>
-    {context && meets.some(m => m.eventId) && <p>Les compétitions du calendrier sont ajoutées automatiquement avec la priorité B par défaut.</p>}
-    <label className="field">Importer du calendrier<select value="" disabled={!available?.length} onChange={e => {
-      const item = available?.find(m => m.id === e.target.value);
-      if (item) add(item.title, item.date, item.end, item.id);
-    }}><option value="">{available?.length ? "Choisir une compétition" : "Aucune compétition disponible"}</option>
-      {available?.map(m => <option key={m.id} value={m.id}>{m.title} · {m.date}</option>)}</select></label>
+    <button className="link" onClick={add}>+ Ajouter une compétition</button>
   </>;
 }
 

@@ -211,6 +211,8 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
         const target = kind === "link" ? base : { ...structure, weekStartsOn: base.weekStartsOn,
           blocks: imports.blocks ? copyBlocks(base, from) : [],
           preparation: { ...emptyPreparation(), week: imports.schedule ? base.preparation?.week ?? emptyPreparation().week : emptyPreparation().week,
+            dryStart: imports.schedule ? base.preparation?.dryStart : undefined,
+            waterStart: imports.schedule ? base.preparation?.waterStart : undefined,
             facilities: imports.facilities ? base.preparation?.facilities ?? [] : [] } };
         apply(target, { planId, revision }, kind !== "link" && imports.goals ? result.value.objectives.map(g => ({
           ...g, id: crypto.randomUUID(), baseline: null, status: "PLANNED", due: iso(from, days(base.start, g.due)-1)
@@ -381,7 +383,7 @@ function AnnualPlanWizard({ roster, options, season, today, session, storage, su
       </select></label>
     </details>
   </>;
-  const inputs = { draft, prep, patch, change, label: (id: string) => label(id), context, people };
+  const inputs = { draft, prep, patch, change, label: (id: string) => label(id), people };
   const calendarStatus = loadingCalendar ? <p role="status">Chargement du calendrier…</p> :
     loaded?.key === lookup && !context && <p role="alert">Calendrier indisponible. Saisie manuelle possible.{" "}
       <button className="link" onClick={() => retry(n => n + 1)}>Réessayer</button></p>;

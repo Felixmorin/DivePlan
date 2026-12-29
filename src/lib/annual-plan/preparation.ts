@@ -4,7 +4,13 @@ import type { Configuration, Sections } from "./contracts";
 const date = z.iso.date();
 const text = z.string().max(1000).regex(/^[^\0]*$/);
 const minutes = z.int().min(0).max(360);
-const day = z.strictObject({ dry: minutes, water: minutes });
+const durations = z.strictObject({ dry: minutes, water: minutes });
+const time = z.iso.time({ precision: -1 });
+const material = z.string().max(200).regex(/^[^\0]*$/);
+const day = durations.extend({
+  dryStart: time.optional(), waterStart: time.optional(),
+  dryEquipment: material.optional(), waterEquipment: material.optional()
+});
 const priority = z.enum(["A", "B", "C"]);
 const key = z.string().regex(/^[\w.-]{1,128}$/);
 export const portrait = z.strictObject({
@@ -13,11 +19,11 @@ export const portrait = z.strictObject({
 });
 export const preparation = z.strictObject({
   reference: date.optional(),
-  dryStart: z.iso.time({ precision: -1 }).optional(),
-  waterStart: z.iso.time({ precision: -1 }).optional(),
+  dryStart: time.optional(),
+  waterStart: time.optional(),
   week: z.array(day).length(7),
   facilities: z.array(z.string().min(1).max(100)).max(40),
-  breaks: z.array(z.strictObject({ name: text, start: date, end: date, reduced: day.optional() })).max(100),
+  breaks: z.array(z.strictObject({ name: text, start: date, end: date, reduced: durations.optional() })).max(100),
   excludedMeetIds: z.array(key).max(500).optional(),
   meets: z.array(z.strictObject({
     name: text, start: date, end: date, priority, eventId: key.optional(),
@@ -25,10 +31,10 @@ export const preparation = z.strictObject({
   })).max(500)
 });
 export type Preparation = z.infer<typeof preparation>;
-export const emptyWeek = () => Array.from({ length: 7 }, () => ({ dry: 0, water: 0 }));
+export const emptyWeek = (): Preparation["week"] => Array.from({ length: 7 }, () => ({ dry: 0, water: 0 }));
 export const emptyPreparation = (): Preparation => ({ week: emptyWeek(), breaks: [], facilities: [], meets: [] });
 
-type CalendarTraining = { date: string; title: string; duration: number | null };
+type CalendarTraining = { date: string; time: string; title: string; duration: number | null };
 
 // The wizard stores a single Monday–Sunday pattern. Prefer the most frequent
 // pattern, then the latest occurrence when multiple patterns are tied.
@@ -42,6 +48,9 @@ export function typicalWeek(schedule: CalendarTraining[]) {
     const monday = date.toISOString().slice(0, 10);
     const week = weeks.get(monday) ?? emptyWeek();
     const dry = /\bsec\b|muscu|trampo|dryland|à sec|au sol|préparation physique/i.test(entry.title);
+    const start = dry ? "dryStart" : "waterStart";
+    const current = week[index][start];
+    if (!current || entry.time < current) week[index][start] = entry.time;
     week[index][dry ? "dry" : "water"] += entry.duration;
     weeks.set(monday, week);
   }
@@ -90,10 +99,18 @@ export function totals(week: Preparation["week"]) {
   return { dry, water, minutes: dry + water, days: week.filter(d => d.water || d.dry).length };
 }
 
+export function startTime(p: Preparation, day: Preparation["week"][number], kind: "dry" | "water") {
+  return kind === "dry" ? day.dryStart ?? p.dryStart ?? "06:00" : day.waterStart ?? p.waterStart ?? "08:00";
+}
+
+export function equipmentList(value = "") {
+  return value.split(",").map(item => item.trim()).filter(Boolean);
+}
+
 export function available(p: Preparation, date: string) {
   const regular = p.week[(new Date(date).getUTCDay() + 6) % 7];
   return p.breaks.reduce((day, b) => date < b.start || date > b.end ? day : ({
-    dry: Math.min(day.dry, b.reduced?.dry ?? 0), water: Math.min(day.water, b.reduced?.water ?? 0)
+    ...day, dry: Math.min(day.dry, b.reduced?.dry ?? 0), water: Math.min(day.water, b.reduced?.water ?? 0)
   }), regular);
 }
 
@@ -108,18 +125,26 @@ export function preparationError(p: Preparation, { start, end }: Sections["struc
 // Sessions are planned time only. No repetition counts or training sources are inferred.
 export function trainingSlots(p: Preparation, season: Sections["structure"]): Sections["slots"] {
   const slots: Sections["slots"] = [];
-  const dryTime = p.dryStart ?? "06:00";
-  const waterTime = p.waterStart ?? "08:00";
   const minutes = (value: string) => Number(value.slice(0,2)) * 60 + Number(value.slice(3));
   for (let day = Date.parse(season.start); day <= Date.parse(season.end); day += 86400000) {
     const date = new Date(day).toISOString().slice(0, 10);
-    const { dry, water } = available(p, date);
+    const pattern = available(p, date);
+    const { dry, water } = pattern;
+    const dryTime = startTime(p, pattern, "dry");
+    const waterTime = startTime(p, pattern, "water");
     if (minutes(dryTime) + dry > 1440 || minutes(waterTime) + water > 1440 ||
         (dry && water && minutes(dryTime) + dry > minutes(waterTime) && minutes(waterTime) + water > minutes(dryTime)))
       throw new Error("Créneau en conflit le " + date + ". Ajustez les heures de début.");
-    if (dry) slots.push({ id: "dry-" + date, date, position: "P1", time: dryTime, duration: dry, content: "À sec", volume: null });
-    if (water) slots.push({ id: "pool-" + date, date, position: dry ? "P2" : "P1", time: waterTime,
-      duration: water, content: "Piscine", volume: null });
+    const sessions = [
+      { id: "dry-" + date, time: dryTime, duration: dry, content: "À sec", material: pattern.dryEquipment },
+      { id: "pool-" + date, time: waterTime, duration: water, content: "Piscine", material: pattern.waterEquipment }
+    ].filter(s => s.duration).sort((a, b) => a.time.localeCompare(b.time));
+    for (const [index, { material, ...session }] of sessions.entries()) {
+      const equipment = equipmentList(material);
+      if (equipment.length > 12) throw new Error("Limitez le matériel à 12 éléments par entraînement le " + date + ".");
+      slots.push({ ...session, date, position: index ? "P2" : "P1", volume: null,
+        ...(equipment.length ? { equipment } : {}) });
+    }
     if (slots.length > 2000) throw new Error("Créneau en excès, réduisez la période.");
   }
   return slots;

@@ -1,15 +1,20 @@
 import type { Props } from "./draft";
 import { useState } from "react";
-import { typicalWeek, totals, type Preparation } from "@/lib/annual-plan/preparation";
+import { equipmentList, startTime, typicalWeek, totals, type Preparation } from "@/lib/annual-plan/preparation";
 import type { Configuration } from "@/lib/annual-plan/contracts";
 import type { preparationContext } from "@/lib/annual-plan/service";
 import { loadSchedule } from "./actions";
 
 export type Context = Awaited<ReturnType<typeof preparationContext>>;
 export type Inputs = { draft: Configuration; prep: Preparation; change: (values: Partial<Preparation>) => void;
-  patch: (values: Partial<Configuration>) => void; people: Props["roster"]; context?: Context; label: (id: string) => string | undefined };
+  patch: (values: Partial<Configuration>) => void; people: Props["roster"]; label: (id: string) => string | undefined };
 
 const days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+const sessions = [
+  { kind: "dry", name: "À sec", start: "dryStart", gear: "dryEquipment" },
+  { kind: "water", name: "Piscine", start: "waterStart", gear: "waterEquipment" }
+] as const;
+
 export function hours(minutes: number) {
   return Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") : "");
 }
@@ -22,6 +27,7 @@ function Duration({ label, value, set }: { label: string; value: number; set: (m
 export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: () => Promise<void>) => void }) {
   const { week } = prep;
   const total = totals(week);
+  const choices = prep.facilities.filter(f => !f.includes(","));
   const [message, setMessage] = useState("");
   async function importWeek() {
     setMessage("Lecture de l’horaire du groupe…");
@@ -32,31 +38,60 @@ export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: ()
     if (!best) return setMessage("Aucun horaire de groupe avec durée pour cette période.");
     if (best.week.some(d => d.dry > 360 || d.water > 360)) return setMessage("Vérifiez les durées dans le calendrier.");
     if (!total.minutes || window.confirm("Reprendre la semaine du " + best.monday + " et remplacer l’horaire saisi ?")) {
-      change({ week: best.week });
+      change({ week: best.week.map((day, i) => ({
+        ...day, dryEquipment: week[i].dryEquipment, waterEquipment: week[i].waterEquipment
+      })) });
       setMessage("Semaine du " + best.monday + " importée. Vérifiez la répartition à sec et en piscine.");
     } else setMessage("Importation annulée.");
   }
   return <>
     <h2>Horaire hebdomadaire</h2>
-    <p>Durées en minutes</p>
+    <p>Indiquez la durée en minutes, puis l’heure de début à Montréal. Laissez la durée vide les jours de repos.</p>
     <div className="training">
       <strong>Jour</strong><strong>À sec</strong><strong>Piscine</strong>
-      {week.map((d, i) => <div className="trainingDay" key={i}>
-        <button title="Mettre au repos" onClick={() => change({ week: week.map((v, n) => i === n ? { dry: 0, water: 0 } : v) })}>
-          {days[i]}{!d.dry && !d.water && <small>Repos</small>}</button>
-        {(["dry","water"] as const).map(k => <Duration key={k} label={days[i] + (k === "dry" ? " à sec" : " en piscine")}
-          value={d[k]} set={v => change({ week: week.map((a,n) => i === n ? { ...d, [k]: v } : a) })}/>)}
-      </div>)}
+      {week.map((day, i) => {
+        function setDay(next: typeof day) {
+          change({ week: week.map((item, index) => index === i ? next : item) });
+        }
+        const active = sessions.filter(s => day[s.kind]);
+        const hasGear = active.some(s => day[s.gear]?.trim());
+        return <div className="trainingDay" key={i}>
+          <button title="Mettre au repos" aria-label={days[i] + " · Mettre au repos"}
+            onClick={() => setDay({ dry: 0, water: 0 })}>
+            {days[i]}{!active.length && <small>Repos</small>}
+          </button>
+          {sessions.map(({ kind, name, start }) => <div className="trainingSession" key={kind}>
+            <Duration label={days[i] + " · " + name} value={day[kind]} set={v => setDay({ ...day, [kind]: v })}/>
+            {day[kind] > 0 && <input type="time" aria-label={days[i] + " · " + name + " · Heure de début"}
+              value={startTime(prep, day, kind)} onChange={e => setDay({ ...day, [start]: e.target.value || undefined })}/>}
+          </div>)}
+          {active.length > 0 && <details className="sessionGear">
+            <summary>Matériel du {days[i].toLowerCase()}{hasGear && " ✓"}</summary>
+            {active.map(({ kind, name, gear }) => {
+              const selected = equipmentList(day[gear]);
+              return <div key={kind}>
+                <label className="field">{name} · Matériel et restrictions
+                  <input maxLength={200} value={day[gear] ?? ""} placeholder={kind === "dry" ? "Ex. un seul trampoline" : "Ex. 1 m seulement, 3 m fermé"}
+                    onChange={e => setDay({ ...day, [gear]: e.target.value })}/>
+                </label>
+                {selected.length > 12 && <p role="alert">Limitez la liste à 12 éléments séparés par des virgules.</p>}
+                {choices.length > 0 && <div className="chips" role="group" aria-label={days[i] + " · " + name + " · Installations"}>
+                  {choices.map(f => {
+                    const pressed = selected.includes(f);
+                    const next = (pressed ? selected.filter(item => item !== f) : [...selected, f]).join(", ");
+                    return <button key={f} type="button" aria-pressed={pressed} disabled={next.length > 200 || (!pressed && selected.length >= 12)}
+                      onClick={() => setDay({ ...day, [gear]: next })}>{f}</button>;
+                  })}
+                </div>}
+              </div>;
+            })}
+          </details>}
+        </div>;
+      })}
       <b>{total.days} j · {hours(total.minutes)}</b><b>{hours(total.dry)}</b><b>{hours(total.water)}</b>
     </div>
     <button className="link" onClick={() => run(importWeek)}>Importer l’horaire du groupe</button>
     <p role="status">{message}</p>
-    {total.days > 0 && <div className="pair">
-      <label className="field">Début à sec<input type="time" value={prep.dryStart ?? "06:00"}
-        onChange={e => change({ dryStart: e.target.value || undefined })}/></label>
-      <label className="field">Début en piscine<input type="time" value={prep.waterStart ?? "08:00"}
-        onChange={e => change({ waterStart: e.target.value || undefined })}/></label>
-    </div>}
   </>;
 }
 
@@ -67,6 +102,7 @@ export function Facilities({ draft, prep, change }: Inputs) {
   const { facilities, breaks } = prep;
   return <>
     <h2>Contraintes et installations</h2>
+    <p>Les installations sélectionnées sont proposées dans « Matériel » pour chaque entraînement.</p>
     <div className="chips">{[...new Set([...options, ...facilities])].map(f =>
       <button key={f} aria-pressed={facilities.includes(f)} onClick={() => change({
         facilities: facilities.includes(f) ? facilities.filter(x => x !== f) : [...facilities, f]

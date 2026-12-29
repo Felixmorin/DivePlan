@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptyPreparation, trainingSlots, totals, checkSelection } from "./preparation";
+import { preparation, typicalWeek, emptyPreparation, trainingSlots, totals, checkSelection } from "./preparation";
 import { configuration } from "./contracts";
 import { initial, newSession, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
 import { copyBlocks, days, gaps, months, structureError } from "../../app/coach/planification/configuration/periods";
@@ -161,4 +161,38 @@ test("invalid times and double entries are rejected", () => {
   p.meets.push({ name:"Finale", start, end, priority:"A", entries:[entry,entry] });
   const draft = initial("team","a").draft;
   assert.throws(() => checkSelection({ ...draft, structure:{ ...structure, preparation:p } }));
+});
+
+test("horaires et matériel par séance, jours réduits et anciens réglages", () => {
+  const p = emptyPreparation();
+  p.waterStart = "07:30";
+  p.week[0] = { dry: 40, water: 60, dryStart: "17:00", waterStart: "15:30",
+    dryEquipment: "Un trampoline", waterEquipment: "1 m, 3 m fermé" };
+  p.week[1] = { dry: 0, water: 90, waterStart: "18:15", waterEquipment: "Plateforme" };
+  p.week[2].water = 45;
+  p.breaks.push({ name: "Camp", start: "2024-01-01", end: "2024-01-01", reduced: { dry: 0, water: 30 } });
+  const slots = trainingSlots(preparation.parse(JSON.parse(JSON.stringify(p))), structure);
+  assert.deepEqual(slots.slice(0,5).map(s => [s.date,s.position,s.time,s.duration,s.equipment]), [
+    ["2024-01-01","P1","15:30",30,["1 m","3 m fermé"]],
+    ["2024-01-02","P1","18:15",90,["Plateforme"]],
+    ["2024-01-03","P1","07:30",45,undefined],
+    ["2024-01-08","P1","15:30",60,["1 m","3 m fermé"]],
+    ["2024-01-08","P2","17:00",40,["Un trampoline"]]
+  ]);
+  p.week[0].dryStart = "16:00";
+  assert.throws(() => trainingSlots(p, structure), /conflit le 2024-01-08/);
+  p.week[0].dryStart = "23:45";
+  assert.throws(() => trainingSlots(p, structure), /conflit/);
+  p.week[0].dryStart = "25:00";
+  assert.equal(preparation.safeParse(p).success, false);
+});
+
+test("l’import distingue les heures de début et privilégie le motif récurrent", () => {
+  const session = { title: "Piscine", duration: 60, time: "17:30" };
+  const best = typicalWeek([
+    { ...session, date: "2024-01-01" }, { ...session, date: "2024-01-08" },
+    { ...session, date: "2024-01-15", time: "08:30" }
+  ])!;
+  assert.equal(best.monday, "2024-01-08");
+  assert.equal(best.week[0].waterStart, "17:30");
 });

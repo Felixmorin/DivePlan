@@ -1058,8 +1058,9 @@ export async function preparationContext(groupId: string, start: string, end: st
 export async function preparationSchedule(groupId: string, start: string, end: string, reference?: string) {
   checkPreparationPeriod(groupId, start, end, reference);
   return run(groupId, false, async (tx, scope) => {
-    const schedule = await tx.query<{ date: string; title: string; duration: number | null }>(`
+    const schedule = await tx.query<{ date: string; time: string; title: string; duration: number | null }>(`
       SELECT to_char(training.start_time AT TIME ZONE 'UTC' AT TIME ZONE $3,'YYYY-MM-DD') AS date,
+        to_char(training.start_time AT TIME ZONE 'UTC' AT TIME ZONE $3,'HH24:MI') AS time,
         training.title, training.duration
       FROM (
         SELECT e.id, e."startsAt" AS start_time, e.title,
