@@ -422,7 +422,13 @@
 .wizard :global(.trainingName) button { font-size:23px; min-width:36px; border-radius:8px }
 .wizard :global(.trainingName) button:hover { background:#fff6f3 }
 .wizard :global(.trainingSession) + :global(.trainingSession) { margin-top:10px; border-top:1px dashed var(--line); padding-top:10px }
-.wizard :global(.training) :global(.sessionGear) { grid-column:1/-1; text-align:left; margin:0 }
+.wizard :global(.restDay), .wizard :global(.sessionTools) { display:flex; align-items:center; gap:12px; text-align:left }
+.wizard :global(.restDay) { min-height:64px; flex-wrap:wrap }
+.wizard :global(.restDay) span { background:var(--surface); color:var(--muted); padding:4px 10px; border-radius:12px }
+.wizard :global(.restDay) button { margin-left:auto }
+.wizard :global(.sessionTools) { grid-column:1/-1; align-items:flex-start; font-size:15px }
+.wizard :global(.sessionTools) > button { min-width:58px }
+.wizard :global(.training) :global(.sessionGear) { flex:1; min-width:0; margin:0 }
 .wizard :global(.sessionGear) summary { font-size:15px; color:var(--link); padding:6px 0 }
 .wizard :global(.sessionGear) :global(.field) { margin:10px 0; color:var(--text) }
 .wizard :global(.sessionGear) :global(.chips) { margin:8px 0; gap:6px }

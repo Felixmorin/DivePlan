@@ -291,3 +291,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - Dans src/lib/annual-plan/preparation.ts, typicalWeek et sa variable de sélection sont typées TypicalWeek | undefined (monday et week). La variable du formulaire configuration/training.tsx reprend la signature avec ReturnType. TypeScript 6.0.3 inférait auparavant undefined seul.
 - npm run build a validé TypeScript puis signalé l’absence de DATABASE_URL. La relance avec une URL locale de test temporaire a réussi (20 pages statiques générées). tsc --noEmit --incremental false, ESLint ciblé et 48 tests réussis (34 sur PGlite et 14 de configuration avec actions simulées). Prochaine étape proposée 31, validation dans l’environnement de déploiement.
+
+## Étape 31 — Jour de repos dans l’horaire hebdomadaire
+
+- configuration/{training.tsx,wizard.module.css} et annual-plan/preparation.ts. Repos remplace les deux créneaux et leur matériel par un jour avec rest=true et durées à zéro. Ajouter un entraînement rouvre une ligne vierge. Les anciens horaires sont compatibles.
+- 15 tests de configuration avec actions simulées, dont la relecture d’une journée de repos et la génération des créneaux, et 34 tests sur PGlite réussis. Chrome isolé à 390, 768 et 1440 px, retrait de deux séances, totaux, conservation du lendemain et nouvelle saisie vérifiés. TypeScript, ESLint ciblé et git diff --check réussis. Parcours coach connecté à vérifier. Étape suivante 32.

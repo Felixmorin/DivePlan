@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { preparation, typicalWeek, emptyPreparation, trainingSlots, totals, checkSelection } from "./preparation";
+import { preparation, typicalWeek, emptyPreparation, trainingRows, trainingSlots, totals, checkSelection } from "./preparation";
 import { configuration } from "./contracts";
 import { initial, newSession, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
 import { copyBlocks, days, gaps, months, structureError } from "../../app/coach/planification/configuration/periods";
@@ -229,4 +229,18 @@ test("deux entraînements de piscine importés restent distincts", () => {
   assert.equal(pattern.week[0].start, "07:30");
   assert.equal(pattern.week[0].second?.start, "17:00");
   assert.equal(totals(pattern.week).minutes, 120);
+});
+
+test("un jour de repos reste vide après relecture et seule la séance du lendemain est générée", () => {
+  const p = emptyPreparation();
+  p.week[0] = { rest: true, dry: 0, water: 0 };
+  p.week[1] = { start: "16:00", dry: 30, water: 60 };
+  const saved = preparation.parse(JSON.parse(JSON.stringify(p)));
+  assert.equal(saved.week[0].rest, true);
+  assert.deepEqual(trainingRows(saved, saved.week[0]), []);
+  assert.deepEqual(totals(saved.week), { days: 1, dry: 30, water: 60, minutes: 90 });
+  const slots = trainingSlots(saved, { ...structure, start: "2024-01-01", end: "2024-01-09" });
+  assert.deepEqual(slots.map(s => s.date), ["2024-01-02", "2024-01-09"]);
+  saved.week[0].water = 90;
+  assert.equal(preparation.safeParse(saved).success, false);
 });

@@ -15,7 +15,7 @@ export type Training = z.infer<typeof session>;
 
 // Days created before the shared start time recorded one start per activity.
 const day = session.extend({
-  start: time.optional(), second: session.optional(),
+  start: time.optional(), second: session.optional(), rest: z.literal(true).optional(),
   dryStart: time.optional(), waterStart: time.optional(),
   dryEquipment: material.optional(), waterEquipment: material.optional()
 });
@@ -29,7 +29,10 @@ export const preparation = z.strictObject({
   reference: date.optional(),
   dryStart: time.optional(),
   waterStart: time.optional(),
-  week: z.array(day.refine(d => !d.second || !!d.start, "Début du premier entraînement requis.")).length(7),
+  week: z.array(day
+    .refine(d => !d.second || !!d.start, "Début du premier entraînement requis.")
+    .refine(d => !d.rest || (!d.dry && !d.water && !d.start && !d.second && !d.dryStart && !d.waterStart),
+      "Un jour de repos ne peut pas contenir d’entraînement.")).length(7),
   facilities: z.array(z.string().min(1).max(100)).max(40),
   breaks: z.array(z.strictObject({ name: text, start: date, end: date, reduced: durations.optional() })).max(100),
   excludedMeetIds: z.array(key).max(500).optional(),

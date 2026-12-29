@@ -97,15 +97,25 @@ export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: ()
   }
   return <>
     <h2>Horaire hebdomadaire</h2>
-    <p>Heure de début à Montréal et durées en minutes. Laissez les durées vides pour un jour de repos.</p>
+    <p>Heure de début à Montréal et durées en minutes. Le bouton Repos retire tous les entraînements du jour.</p>
     <div className="training">
       <div className="trainingHead"><strong>Jour</strong><strong>Début</strong><strong>À sec</strong><strong>Piscine</strong></div>
       {week.map((day, i) => {
-        const rows = trainingRows(prep, day);
-        if (!rows.length) rows.push({ dry: 0, water: 0, start: prep.dryStart ?? "06:00" });
-        function save(first: Training, second?: Training) {
-          change({ week: week.map((item, index) => index === i ? { ...first, second } : item) });
+        function replaceDay(next: typeof day) {
+          change({ week: week.map((item, index) => index === i ? next : item) });
         }
+        function save(first: Training, second?: Training) {
+          replaceDay({ ...first, second });
+        }
+        const empty = { dry: 0, water: 0, start: prep.dryStart ?? "06:00" };
+        if (day.rest) return <div className="trainingDay restDay" key={i}>
+          <strong>{days[i]}</strong>
+          <span>Repos</span>
+          <button type="button" className="link" aria-label={"Ajouter un entraînement · " + days[i]}
+            onClick={() => save(empty)}>+ Ajouter un entraînement</button>
+        </div>;
+        const rows = trainingRows(prep, day);
+        if (!rows.length) rows.push(empty);
         return <div className="trainingDay" key={i}>
           {rows.map((row, index) => {
             const label = days[i] + (index ? " · 2" : " · 1");
@@ -123,8 +133,12 @@ export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: ()
                 onChange={e => e.target.value && update({ ...row, start: e.target.value })}/>
               <Duration label={label + " · À sec"} value={row.dry} set={dry => update({ ...row, dry })}/>
               <Duration label={label + " · Piscine"} value={row.water} set={water => update({ ...row, water })}/>
-              <Equipment label={days[i] + (rows.length > 1 ? " · " + row.start : "")}
-                row={row} facilities={choices} update={update}/>
+              <div className="sessionTools">
+                <Equipment label={days[i] + (rows.length > 1 ? " · " + row.start : "")}
+                  row={row} facilities={choices} update={update}/>
+                {!index && <button type="button" className="link" aria-label={"Mettre au repos · " + days[i]}
+                  onClick={() => replaceDay({ rest: true, dry: 0, water: 0 })}>Repos</button>}
+              </div>
             </div>;
           })}
         </div>;
