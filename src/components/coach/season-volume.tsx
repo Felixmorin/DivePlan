@@ -1,0 +1,90 @@
+import { useState } from "react";
+import type { VolumeWeek } from "@/lib/annual-plan/weekly-volume";
+import type { Period } from "@/lib/annual-plan/season";
+import { number, range } from "./season-format";
+import css from "./season-dashboard.module.css";
+
+const units = { hours:"Heures", dives:"Plongeons", sessions:"Séances" };
+type Unit = keyof typeof units;
+type Series = "initial" | "current" | "actual";
+
+export function WeeklyVolume({ rows, position, today, group, open, track }: {
+  rows:VolumeWeek[]; position:(p:Period)=>React.CSSProperties; today:string; group:boolean;
+  open:(week:string)=>void; track:()=>void;
+}) {
+  const [unit, setUnit] = useState<Unit>("hours");
+  const [focus, setFocus] = useState<number>();
+  const changed = rows.some(w => w.initial[unit] !== w.current[unit]);
+  const maximum = Math.max(1,...rows.flatMap(w => [w.initial[unit] ?? 0,w.current[unit] ?? 0,w.actual[unit] ?? 0]));
+  const step = Math.ceil(maximum / 4);
+  const y = (value:number) => 100 - value * 100 / (4 * step);
+  const centers = rows.map(w => {
+    const box = position(w);
+    return parseFloat(String(box.left)) + parseFloat(String(box.width))/2;
+  });
+  function invalid(w:VolumeWeek) {
+    return w.partial || (w.start <= today && today <= w.end && w.actual[unit] != null) || (unit === "dives" && w.incompleteDives);
+  }
+  function hint(w:VolumeWeek) {
+    const { initial, current, actual } = w;
+    const recorded = actual[unit];
+    const target = current[unit];
+    const delta = recorded != null && target != null && w.end < today && !invalid(w) ? recorded - target : null;
+    const value = (n:number|null) => n == null ? "Non renseigné" : number.format(n);
+    return ["S" + w.number + " · " + range(w,false) + (w.start <= today && w.end >= today ? " · En cours" : ""),
+      "Initial · " + value(initial[unit]), "Ajusté · " + value(target),
+      "Réalisé · " + (w.start > today ? "À venir" : value(recorded)) + (invalid(w) ? " (partiel)" : ""),
+      "Écart sur ajusté · " + (delta == null ? "—" : (delta > 0 ? "+" : "") + value(delta))].join("\n");
+  }
+  function curve(key: Series) {
+    const nodes = [];
+    let line = "";
+    let start = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const value = rows[i][key][unit];
+      if (value == null) continue;
+      if (!line) start = centers[i];
+      line += (line ? " L" : "M") + centers[i] + " " + y(value);
+      if (rows[i+1]?.[key][unit] != null) continue;
+      nodes.push(<g key={i}>
+        {key === "actual" && <path d={line + " V100 H" + start + " Z"} fill="#16bba022"/>}
+        <path d={line} fill="none" vectorEffect="non-scaling-stroke" stroke="currentColor"
+          strokeWidth={key === "actual" ? 2.5 : 2} strokeDasharray={key === "actual" ? undefined : key === "current" ? "7 5" : "3 4"}/>
+      </g>);
+      line = "";
+    }
+    return <div className={css.series} data-series={key} aria-hidden>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">{nodes}</svg>
+      {rows.map((w,i) => {
+        const v = w[key][unit];
+        return v != null && (key === "actual" || (rows[i-1]?.[key][unit] == null && rows[i+1]?.[key][unit] == null))
+          ? <i key={w.key} data-partial={key === "actual" && invalid(w)} style={{left:centers[i]+"%",top:y(v)+"%"}}/> : null;
+      })}
+    </div>;
+  }
+  const empty = rows.every(w => w.initial[unit] == null && w.current[unit] == null && w.actual[unit] == null);
+  return <>
+    <div className={css.legend}>
+      <button onClick={track} title="Heures calculées avec la durée des séances terminées. Les cercles creux signalent un relevé partiel.">Volume hebdomadaire</button>
+      <select aria-label="Unité du volume hebdomadaire" value={unit} onChange={e => setUnit(e.target.value as Unit)}>
+        {Object.entries(units).map(([key,name]) => <option key={key} value={key}>{name}</option>)}
+      </select>
+      <small>{group ? unit === "dives" ? "Moyenne par séance et par athlète" : "Groupe · par créneau" : "Individuel"}</small>
+      <span>Réalisé</span><span>{changed ? "Ajusté" : "Planifié"}</span>{changed && <span>Initial</span>}
+    </div>
+    <div className={css.plot}>
+      {[0,1,2,3,4].map(i => <div className={css.tick} key={i} style={{top:y(i*step)+"%"}}><small>{i*step}</small></div>)}
+      {changed && curve("initial")}{curve("current")}{curve("actual")}
+      {empty && <div className={css.empty}>Volume à renseigner</div>}
+      {rows.map((w,i) => <button key={w.key} style={position(w)} aria-label={units[unit]+" · "+hint(w)} onClick={() => open(w.key)}
+        onFocus={() => setFocus(i)} onBlur={() => setFocus(undefined)}
+        onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(undefined)}
+        onKeyDown={e => { if (e.key === "Escape") setFocus(undefined); }}>
+        <small>{invalid(w) && "◐"}{w.start <= today && today <= w.end && "S"+w.number}</small>
+      </button>)}
+      {focus != null && <output style={{left:Math.max(0,Math.min(100,centers[focus]))+"%",transform:"translateX(-"+centers[focus]+"%)"}}>
+        {hint(rows[focus])}
+      </output>}
+    </div>
+  </>;
+}

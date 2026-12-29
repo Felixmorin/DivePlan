@@ -102,7 +102,7 @@ function Summary({ review, submit, choices, busy }: {
   </>;
 }
 
-export function GroupPublication({ view, close }: { view:View; close:()=>void }) {
+export function GroupPublication({ view, close }: { view:View; close:(blocked?:boolean)=>void }) {
   const { plan, season } = view;
   const ref = useRef<HTMLDialogElement>(null);
   const [review,setReview] = useState<Review>();
@@ -154,11 +154,11 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
   }
   const blocked = !!review && !review.canPublish;
   return <dialog ref={ref} className={styles.groupDialog} aria-labelledby="release-title" aria-busy={busy}
-    onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+    onCancel={e => { e.preventDefault(); if (!busy) close(blocked); }}>
     <header>
       <Send size={23} aria-hidden="true"/>
       <div><h2 id="release-title">Publier les modifications</h2>{plan.label} · {season.structure.name}</div>
-      <button disabled={busy} aria-label="Fermer" onClick={close}><X size={18}/></button>
+      <button disabled={busy} aria-label="Fermer" onClick={() => close(blocked)}><X size={18}/></button>
     </header>
     <section className={styles.review} tabIndex={0} aria-label="Aperçu de publication">
       {!review && !error && <p role="status">Analyse des plans liés…</p>}
@@ -168,7 +168,7 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
     <footer>
       <span role="status" data-blocked={blocked || !!error}>{error ? "Analyse à reprendre" : busy || !review ? "Vérification…" :
         blocked ? "Publication bloquée" : "Prêt à publier"}</span>
-      <button autoFocus disabled={busy} onClick={close}>Annuler</button>
+      <button autoFocus disabled={busy} onClick={() => close(blocked)}>Annuler</button>
       <button className={styles.publish} disabled={busy || !!error || !review?.canPublish}
         onClick={() => submit(choices,review?.confirmation)}>{publishing ? "Publication…" : "Publier"}</button>
     </footer>

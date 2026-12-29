@@ -1,3 +1,4 @@
+import { todayAt } from "./season-summary";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { undoDraft, saveSeason, updatePublication } from "@/app/coach/planification/season-actions";
@@ -28,7 +29,9 @@ export function useDraftNotice() {
 export function useSeasonEditor({ plan,season,state }: View) {
   const recorded = useDraftNotice();
   const [panel, show] = useState<Panel>();
-  const [active, select] = useState(state.block?.id);
+  const today = todayAt(season.checkedAt);
+  const current = season.blocks.find(b => b.start <= today && today <= b.end);
+  const [active, select] = useState(current?.id ?? state.block?.id);
   const open = !season.locked && !season.archived;
   const [pending, transition] = useTransition();
   const [preview, setPreview] = useState<Structure>();
@@ -65,7 +68,7 @@ export function useSeasonEditor({ plan,season,state }: View) {
 
   function commit(next: Structure, id?: string, action: "edit" | "undo" | "redo" = "edit") {
     setPreview(undefined);
-    if (locked || next === structure) return;
+    if (locked || next === structure || JSON.stringify(next) === JSON.stringify(structure)) return;
     try {
       const weeks = checkStructure(season,next,state.weeks);
       if (plan.athleteId && weeks.length && !window.confirm("Semaines déjà planifiées · " + weeks.map(n => "S" + n).join(", ") +
@@ -74,6 +77,13 @@ export function useSeasonEditor({ plan,season,state }: View) {
       warn((e as Error).message);
       return;
     }
+    const previous = new Map(structure.blocks.map(b => [b.id,b]));
+    const neighbors = id ? next.blocks.filter(block => {
+      const old = previous.get(block.id);
+      return block.id !== id && old && (old.start !== block.start || old.end !== block.end);
+    }) : [];
+    if (neighbors.length && !window.confirm("Ajuster aussi les blocs voisins ?\n" +
+      neighbors.map(b => b.name + " · " + b.start + " – " + b.end).join("\n"))) return;
     const data = { planId:plan.planId, groupId:plan.groupId, expected:revision, requestId:crypto.randomUUID(), structure:next };
     function saved(version: number) {
       setHistory({

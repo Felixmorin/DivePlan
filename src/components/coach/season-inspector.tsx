@@ -49,7 +49,7 @@ export function Inspector({ view, editor, block, edit }: {
     if (!draft || !original || !editable) return;
     const next = resize(structure,original,{ start:draft.start, end:draft.end });
     next.blocks = next.blocks.map(b => b.id === draft.id ? draft : b);
-    if (!splitting) return commit(next);
+    if (!splitting) return commit(next,draft.id);
     try {
       const id = crypto.randomUUID();
       commit(split(next,draft,String(new FormData(form).get("boundary")),id),id);

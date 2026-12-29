@@ -6,7 +6,7 @@ import { inside, overlap, type Meet, type Period } from "./season";
 
 type Block = Sections["structure"]["blocks"][number];
 type Fact = {
-  id: string; date: string; people: number; done: number; absent: number;
+  id: string; date: string; minutes: number; people: number; done: number; absent: number;
   pool: number; dryland: number; dives: number | null; recorded: number; complete: number;
   responses: number; points: number; test: boolean; coveredDives: number | null;
 };
@@ -17,7 +17,7 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
   if (!ids.length) return [];
   const { rows } = await tx.query<Fact>(`
     WITH assigned AS (
-      SELECT s.id, to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $6,'YYYY-MM-DD') AS date,
+      SELECT s.id, s.duration AS minutes, to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $6,'YYYY-MM-DD') AS date,
         a.id AS athlete, bool_or(b.type='POOL') AS pool, bool_or(b.type='DRYLAND') AS dryland,
         bool_or(b.type='DRYLAND' AND concat_ws(' ',s.title,b.title) ~* '\\m(tests?|testing)\\M') AS test,
         count(DISTINCT d.id)::int AS expected, count(DISTINCT d.id) FILTER (WHERE log.id IS NOT NULL)::int AS logged
@@ -31,7 +31,7 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
       LEFT JOIN "AthleteDiveLog" log ON log."poolDiveId"=d.id AND log."sessionId"=s.id AND log."athleteId"=a.id
       WHERE s.id=ANY($1::text[]) AND w."clubId"=$2 AND w."groupId"=$3 AND s."coachId"=$4
         AND ($5::text IS NULL OR a.id=$5)
-      GROUP BY s.id,a.id
+      GROUP BY s.id,s.duration,a.id
     ), logs AS (
       SELECT r."sessionId",r."athleteId",sum(r."repetitionsCompleted") AS dives
       FROM "AthleteDiveRepetition" r JOIN assigned a ON a.id=r."sessionId" AND a.athlete=r."athleteId"
@@ -46,7 +46,7 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
       LEFT JOIN "AthleteSessionAbsence" x ON x."sessionId"=a.id AND x."athleteId"=a.athlete
       LEFT JOIN logs l ON l."sessionId"=a.id AND l."athleteId"=a.athlete
     )
-    SELECT id,date,count(*)::int AS people,count(*) FILTER (WHERE done)::int AS done,
+    SELECT id,date,max(minutes)::int AS minutes,count(*)::int AS people,count(*) FILTER (WHERE done)::int AS done,
       count(*) FILTER (WHERE absent)::int AS absent,
       count(*) FILTER (WHERE done AND pool)::int AS pool,
       count(*) FILTER (WHERE done AND dryland)::int AS dryland,

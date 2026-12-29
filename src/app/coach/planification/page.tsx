@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualConstraints } from "@/components/coach/annual-constraints";
 import { readAnnualCompetitions, readAnnualWeek, readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
-import { navigation, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
+import { navigation, seasonSections, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
 export default async function PlanificationPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -46,7 +46,10 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);
   const meet = "competition" in view && view.competition.selected;
-  const href = planHref(plan, tab, week.number, block?.id) + (meet ? "&meet=" + encodeURIComponent(meet.id) : "") + (testing && block ? "&tests=1" : "");
+  let href = planHref(plan, tab, week.number, block?.id) + (meet ? "&meet=" + encodeURIComponent(meet.id) : "") + (testing && block ? "&tests=1" : "");
+  if (tab === "season" && typeof params.section === "string" &&
+      seasonSections.slice(1).includes(params.section))
+    href += "&section=" + params.section;
   const canonical = new URLSearchParams(href.split("?")[1]);
   if (Object.keys(params).length !== canonical.size ||
       Array.from(canonical).some(([key, value]) => params[key] !== value)) {

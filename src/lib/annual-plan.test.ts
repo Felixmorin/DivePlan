@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
+import { weeklyVolume } from "./annual-plan/weekly-volume";
 import { breakdown } from "./annual-plan/season";
 import * as preparationTools from "./annual-plan/preparation";
 import * as contracts from "./annual-plan/contracts";
@@ -80,6 +81,35 @@ const goal: contracts.Goals[number] = {
   status: "ACHIEVED", evidence: "Vidéo", due: "2027-01-08", blockId: "block", week: "2027-01-04", evaluationId: "eval"
 };
 const fresh = () => ({ groupId: "g", planId: randomUUID(), requestId: randomUUID() });
+
+test("weekly volume respects partial dates, baseline, missing results, group counts and future weeks", () => {
+  const first = model.slots[0];
+  const second = { ...first,id:"later",date:"2027-01-04",volume:null };
+  const data = { ...model,slots:[first,second],volumes:[] };
+  const weeks = contracts.seasonWeeks(data.structure);
+  const plan = {
+    data,weeks,effectiveFrom:"2026-12-31",
+    matches:[{state:"COMPLETED",sessionId:"s"},{state:"COMPLETED",sessionId:"later"}]
+  };
+  const fact = {
+    id:"s", date:first.date, minutes:75, people:3, done:2, absent:0, pool:2, dryland:0,
+    dives:12, recorded:2, complete:2, responses:0, points:0, test:false, coveredDives:12
+  };
+  const adjusted = [{ ...first,duration:30 },second];
+  const [one,two,three] = weeklyVolume(plan,model,adjusted,[fact,{...fact,id:"later",date:second.date}],"2027-01-01");
+  assert.equal(one.start,plan.effectiveFrom);
+  assert.equal(one.initial.hours,1);
+  assert.equal(one.current.hours,0.5);
+  assert.equal(one.actual.hours,1.25);
+  assert.equal(one.actual.sessions,1);
+  assert.equal(one.actual.dives,6);
+  assert.equal(one.partial,true);
+  assert.equal(two.actual.hours,null);
+  assert.equal(two.current.dives,null);
+  assert.equal(three.current.sessions,null);
+  assert.equal(three.actual.sessions,null);
+  assert.equal(weeklyVolume(plan,model,[],[],"2027-01-01")[0].current.hours,0);
+});
 
 test("season deduplication counts a linked session only once and preserves separate unlinked slots", () => {
   const start = "2040-02-29";
@@ -196,6 +226,7 @@ test("annual plans on a populated disposable database", async t => {
   modules["./week"] = await import("./annual-plan/week");
   modules["../timezone"] = await import("./timezone");
   modules["./publication-merge"] = await import("./annual-plan/publication-merge");
+  modules["./weekly-volume"] = await import("./annual-plan/weekly-volume");
   modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
@@ -394,6 +425,12 @@ test("annual plans on a populated disposable database", async t => {
         VALUES ('score','sim',0,'c',7);
     `);
     const individual = (await api.readAnnualSeason(athlete)).season;
+    assert.equal(individual.weekly[0].initial.hours, 1);
+    assert.equal(individual.weekly[0].current.hours, 1);
+    assert.equal(individual.weekly[0].current.dives, 0);
+    assert.equal(individual.weekly[1].current.dives, 50);
+    assert.equal(individual.weekly[1].current.hours, null);
+    assert.equal(individual.weekly[2].actual.sessions, null);
     assert.equal(individual.planned.days, 1);
     assert.equal(individual.planned.pool, 1);
     assert.equal(individual.planned.dives, 0);

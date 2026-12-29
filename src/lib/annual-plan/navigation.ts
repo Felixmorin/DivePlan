@@ -1,5 +1,7 @@
 import { seasonWeeks, type Sections } from "./contracts";
 
+export const seasonSections = ["annual","development","load","logistics","reports"];
+
 export const tabs = {
   season: "Saison",
   block: "Métriques bloc",

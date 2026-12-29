@@ -1,20 +1,22 @@
 "use client";
 
+import { DashboardHeader, SelectedBlock, Checks, Reports } from "./season-dashboard";
+
 import { useEffect, useRef, useState } from "react";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
-import { Lock, LockOpen, Send, MoreHorizontal, ArrowRight, Pencil } from "lucide-react";
+import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
 import { Highlights, GoalsAndResults } from "./season-summary";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Check, Download, Plus, Users } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { useToast } from "@/components/ui/toast-provider";
 
 import { seasonWeeks } from "@/lib/annual-plan/contracts";
-import { planHref, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
+import { planHref, seasonSections, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
-import { date, download, range } from "./season-format";
+import { download, range } from "./season-format";
 import { Timeline, type Phase, type View } from "./season-timeline";
 import { Overview } from "./season-overview";
 import { PlanningEditorPanel } from "./planning-editor-panel";
@@ -86,7 +88,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
 
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
-        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : id === "season" ? "Saison active" : title}</Link>)}
+        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
     </nav>
     </header>
   </>;
@@ -96,7 +98,21 @@ export function SeasonView(props: Props) {
   const { plan, options, season, state } = props;
   const { panel, show:setPanel, selected, open, toggle, pending, editor, undo, redo, preview, remember } = useSeasonEditor(props);
   const { notify } = useToast();
-  const view = props;
+  const view = { ...props,locked:editor.locked };
+  const params = useSearchParams();
+  const tab = Math.max(0,seasonSections.indexOf(params.get("section") ?? ""));
+  function switchTab(i:number) {
+    if (tab === i) return;
+    const visit = () => {
+      const url = new URL(location.href);
+      if (i) url.searchParams.set("section",seasonSections[i]);
+      else url.searchParams.delete("section");
+      window.history.pushState(null,"",url);
+    };
+    if (guard.current) guard.current(visit);
+    else visit();
+  }
+
   const { locked } = editor;
   const [modal, display] = useState<Modal>();
   const [inspecting, inspect] = useState(false);
@@ -115,7 +131,9 @@ export function SeasonView(props: Props) {
   },[]);
   const guard = useRef<((action:()=>void)=>void) | null>(null);
   const [draft,setDraft] = useState<typeof preview>();
+  const [blockedRevision,markBlocked] = useState<number>();
   const [selection,setSelection] = useState<Panel>();
+  const inspectBlock = selection?.kind === "edit" && selection.blockId === selected?.id ? selection : undefined;
   const [sequence,bump] = useState(0);
   function navigate(next?:Panel) {
     setDraft(undefined);
@@ -159,11 +177,14 @@ export function SeasonView(props: Props) {
     <Toolbar view={props} show={show} request={action => guard.current ? guard.current(action) : action()}/>
     <div className={styles.titleLine} aria-busy={pending}>
       <h1>Plan de saison</h1>
-      <span className={styles.badge} data-official={published} data-draft={!!official && !published}>{status}</span>
+      {(!published || season.archived) && <span className={styles.badge} data-official={published} data-draft={!published && !season.archived}>{status}</span>}
+      {!plan.athleteId && !published && !season.archived && <span className={styles.affected}>
+        {season.affected} {season.affected === 1 ? "athlète concerné" : "athlètes concernés"} à la prochaine publication
+      </span>}
       <div className={styles.actions} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(undefined); }}
         onKeyDown={e => { if (e.key === "Escape") setMenu(undefined); }}>
-        <button disabled={unavailable} aria-pressed={!open} onClick={() => toggle()}>
-          {open ? <LockOpen/> : <Lock/>}{open ? "Déverrouillé" : "Verrouillé"}
+        <button title={open ? "Verrouiller" : "Déverrouiller"} aria-label={open ? "Verrouiller" : "Déverrouiller"} disabled={unavailable} aria-pressed={!open} onClick={() => toggle()}>
+          {open ? <LockOpen/> : <Lock/>}
         </button>
         <div>
           <button disabled={!open || pending} aria-expanded={menu === "add"} onClick={() => setMenu(menu === "add" ? undefined : "add")}><Plus/>Ajouter<ChevronDown/></button>
@@ -176,46 +197,40 @@ export function SeasonView(props: Props) {
             <button onClick={() => show({kind:"goals",add:true})}>Objectif</button>
           </div>}
         </div>
-        <button onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>
+        <button title="Modifier le plan" disabled={!open} onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>
         <button aria-label="Exporter au format CSV" title="Exporter le plan au format CSV" onClick={() => {
           try { download(view); notify("Votre plan est prêt"); }
           catch { notify("Export CSV impossible. Réessayez.","error"); }
         }}><Download/></button>
         {!published && !season.archived && <button className={styles.publish} disabled={unavailable}
-          onClick={() => display("publish")}><Send/>{official ? "Publier les modifications" : "Publier"}</button>}
+          onClick={() => display("publish")}><Send/>Publier</button>}
         <div>
           <button aria-label="Plus d’options" aria-expanded={menu === "more"} onClick={() => setMenu(menu === "more" ? undefined : "more")}><MoreHorizontal/></button>
           {menu === "more" && <div className={styles.dropdown} onClick={() => setMenu(undefined)}>
             <button disabled={!!panel} onClick={() => display("history")}>Historique des versions</button>
-            <button onClick={() => show({kind:"edit"})}>Modifier le plan</button>
+            <button onClick={() => show({kind:"edit"})}>{open ? "Modifier" : "Consulter"} le plan</button>
             <button disabled={pending || !!panel} onClick={() => toggle(true)}>{season.archived ? "Restaurer le plan" : "Archiver le plan"}</button>
             <button onClick={() => show({kind:"tracking"})}>Suivi de la saison</button>
           </div>}
         </div>
       </div>
     </div>
-    {!plan.athleteId && !published && !season.archived && <p className={styles.affected}>
-      {season.affected} {season.affected === 1 ? "athlète concerné" : "athlètes concernés"} à la prochaine publication
-    </p>}
-    {modal === "publish" && !plan.athleteId ? <GroupPublication view={props} close={() => display(undefined)}/> :
+    {modal === "publish" && !plan.athleteId ? <GroupPublication view={props} close={blocked => {
+      markBlocked(blocked ? season.revision : undefined);
+      display(undefined);
+    }}/> :
       modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
-    <Highlights view={view}/>
-    <Timeline view={props} edit={edit} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
-      track={() => show({kind:"tracking"})}/>
-    {selection && selection.kind !== "edit" ? <div className={styles.selection}>
-      <div><small>Élément sélectionné</small><b>{selection.kind === "competition" ?
-        season.meets.find(m => m.id === selection.meetId)?.title : selection.week && date(selection.week)}</b></div>
-      <button onClick={() => show(selection)}><Pencil/>Modifier {selection.kind === "competition" ?
-        "la compétition" : selection.kind === "week" ? "la semaine" : "le volume"}</button>
-    </div> : selected && <div className={styles.selection}>
-      <div><small>{selection?.phaseId ? "Sous-phase sélectionnée" : "Bloc sélectionné"}</small>
-        <b>{selected.phases.find(p => p.id === selection?.phaseId)?.name ?? selected.name}</b></div>
-      <div><b>Priorité du bloc</b>{selected.objective || season.goals.find(g => g.blockId === selected.id)?.title || "À définir"}</div>
-      <button onClick={() => show(selection ?? {kind:"edit",blockId:selected.id})}><Pencil/>Modifier {selection?.phaseId ? "la sous-phase" : "le bloc"}</button>
-      <Link href={planHref(plan,"week",selected.weeks[0],selected.id)}>Voir les semaines <ArrowRight/></Link>
-    </div>}
-    <GoalsAndResults view={props} locked={!open || pending} show={show}/>
-    <details className={styles.tools} open={inspecting} onToggle={e => inspect(e.currentTarget.open)}>
+    <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
+    {(tab === 0 || tab === 2) && <Timeline view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} edit={edit} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
+      track={() => show({kind:"tracking"})}/>}
+    {tab === 0 && <>
+      {selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}/>}
+      <Checks view={view} show={show} blocked={!published && blockedRevision === season.revision}
+        review={() => display("publish")} unavailable={unavailable}/>
+    </>}
+    {tab === 1 && <GoalsAndResults view={props} locked={!open || pending} show={show}/>}
+    {tab === 4 && <Reports view={view} show={show}/>}
+    <details className={styles.tools} key={tab} open={tab === 3 || inspecting} onToggle={e => inspect(e.currentTarget.open)}>
       <summary>Préparation, détails et suivi des blocs</summary>
       {season.structure.preparation && <div>
         <p>{season.structure.preparation.facilities.join(" · ")}</p>
@@ -229,7 +244,8 @@ export function SeasonView(props: Props) {
       {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
       <Inspector key={(selected?.id ?? "") + "-" + season.revision + "-" + open}
         view={props} editor={editor} block={selected} edit={() => selected && edit(selected)}/>
-    <Overview view={{ ...props,locked:false }} edit={edit} editor={editor}/>
+      <Highlights view={view}/>
+    <Overview view={view} edit={edit} editor={editor}/>
     <footer className={styles.foot}>
       <div>
         {model && <Link href={planHref(model,"season",state.week.number,state.block?.id)}>

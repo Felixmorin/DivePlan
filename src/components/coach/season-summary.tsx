@@ -1,3 +1,4 @@
+import { toMontrealDateInputValue } from "@/lib/timezone";
 import { useState } from "react";
 import { Target, ChartNoAxesCombined, Plus, CircleCheck, Circle, Layers, Trophy } from "lucide-react";
 import { date, labels, number } from "./season-format";
@@ -7,7 +8,7 @@ import Link from "@/components/ui/app-link";
 import styles from "./annual-season.module.css";
 
 export function todayAt(timestamp:string) {
-  return new Intl.DateTimeFormat("fr-CA",{timeZone:"America/Toronto",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(timestamp));
+  return toMontrealDateInputValue(new Date(timestamp));
 }
 
 export function Highlights({ view }: { view:View }) {
