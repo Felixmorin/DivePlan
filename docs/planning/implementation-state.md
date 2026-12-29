@@ -306,3 +306,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - planning-element-tooltip.tsx et son module CSS, season-timeline.tsx, season-volume.tsx, annual-season.tsx, annual-season.module.css et season-dashboard.module.css. Portail commun au survol et au focus, données du plan effectif, séances eau et S&C des blocs et phases, volume ajusté des semaines. Les événements de Logistique reprennent les entrées déjà filtrées.
 - TypeScript sans émission, ESLint ciblé et git diff --check réussis. 44 tests du plan, de navigation, de structure et de fusion réussis et 15 de configuration avec server-only simulé. Chrome isolé à 390, 768 et 1 440 px avec données de test, placement, sélection, masquage pendant le glissement, clavier, Échap et toucher vérifiés. Parcours coach connecté à vérifier. Étape suivante 34.
+
+## Étape 34 — Saison sans alerte
+
+- season-dashboard.tsx et season-dashboard.module.css affichent la section « À vérifier » uniquement en cas d’alerte ou de blocage.
+- ESLint ciblé et trois rendus React isolés réussis (aucune alerte, blocage, liaison indisponible). Étape suivante 35.

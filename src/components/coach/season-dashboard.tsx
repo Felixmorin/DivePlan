@@ -132,7 +132,7 @@ export function Checks({view,show,blocked,review,unavailable}:Props & { blocked:
     }
   }
   if (season.missing) alerts.push({category:"Séances",description:season.missing+" liaison(s) indisponible(s).",panel:{kind:"tracking"}});
-  if (!alerts.length && !blocked) return <p className={css.ok}>Aucun point à vérifier</p>;
+  if (!alerts.length && !blocked) return null;
   return <section className={css.alerts}>
     <h2><TriangleAlert/>À vérifier ({alerts.length + Number(blocked)})</h2>
     <div>

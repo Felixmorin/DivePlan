@@ -28,7 +28,7 @@
 .nav svg { width:21px; color:#334d69 }
 .nav button:hover,.reports > :hover { background:var(--mint) }
 .nav [aria-current] { font-weight:700; border-color:var(--green) }
-.nav [aria-current] svg,.selected :is(svg,small),.ok { color:var(--teal) }
+.nav [aria-current] svg,.selected :is(svg,small) { color:var(--teal) }
 .timeline { position:relative; margin-bottom:14px }
 .chartHeader,.chartHeader > div { display:flex; align-items:center; gap:5px }
 .chartHeader {
@@ -162,7 +162,6 @@
 .alerts button.blocking span { background:#ffe5df }
 .alerts small { margin-left:auto; color:var(--muted,#526682) }
 .alerts u { font-weight:650; color:var(--teal) }
-.ok { margin-bottom:14px }
 .reports > * { display:flex; align-items:center; justify-content:space-between; padding:14px; border-bottom:1px solid var(--line); width:100% }
 @container season (max-width:1050px) {
   .selected div:last-child { flex-wrap:wrap; max-width:178px; gap:7px }
