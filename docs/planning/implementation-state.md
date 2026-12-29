@@ -222,3 +222,18 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 - `use-season-editor.ts` et `season-inspector.tsx` demandent confirmation pour tout ajustement de frontière partagée. Le calendrier conserve les dates des compétitions. `season-publication.tsx` communique le résultat bloquant du dernier aperçu au tableau de saison. Les droits, l’enregistrement, la fusion et la validation de publication passent par les services existants.
 - `src/lib/annual-plan/{service,season,block,weekly-volume}.ts` exposent les volumes hebdomadaires de la révision 1, du plan courant ajusté et des séances terminées, dans le périmètre autorisé. Les heures utilisent la durée de chaque séance terminée, comptée une fois pour le groupe. Les plongeons du groupe additionnent les moyennes par séance des athlètes ayant un relevé. Les semaines sans donnée restent indéterminées. Aucun changement de schéma.
 - `src/lib/annual-plan.test.ts` couvre notamment la semaine partielle, le changement d’année, le groupe, le repos explicite, l’ajustement, les données absentes et le futur. 305 tests Node réussis avec tsx, dont 65 ciblés. TypeScript, ESLint ciblé et git diff --check réussis. Edge isolé avec plan de test et actions simulées, format bureau, tablette et largeur de contenu 390 px. Sélection, consultation verrouillée, unité, onglets et panneau de compétition vérifiés. Reste à vérifier la publication dans une session coach authentifiée. Prochaine étape proposée 18.
+
+## Étape 18 — Rangée des semaines
+
+- Dans `src/components/coach/season-timeline.tsx` et `season-dashboard.module.css`, les semaines numérotées précèdent les périodes. Le clic ouvre le panneau hebdomadaire existant. Les dates et la clé de semaine proviennent de la série du graphique, y compris pour un rattachement en cours de semaine.
+- TypeScript et ESLint ciblé réussis. Cinq tests de navigation et structure réussis. Rendu React isolé sur 2 et 53 semaines à cheval sur deux années, avec contrôle du nombre de boutons, du dernier numéro et du repère courant. Reste à vérifier en session coach. Prochaine étape proposée 19.
+
+## Étape 19 — Séparateurs hebdomadaires
+
+- Dans `season-timeline.tsx` et `season-dashboard.module.css`, chaque frontière entre semaines prolonge la grille de la rangée Semaines au bas du graphique de volume. Les traits de 1 px laissent passer les interactions.
+- TypeScript, ESLint ciblé et git diff --check réussis. Rendu React isolé avec vérification des positions de 1 et 52 séparateurs pour 2 et 53 semaines. Reste à vérifier en session coach. Prochaine étape proposée 20.
+
+## Étape 20 — Suppression accessible depuis la saison
+
+- `annual-season.tsx`, `annual-season.module.css` et `delete-annual-plan.tsx` : action « Supprimer le plan » dans « Plus d’options », avec indication de déverrouillage ou restauration. La commande ouvre le dialogue existant, hors du menu. Même prévisualisation des rattachements et même confirmation serveur. Aucun changement de données ni de schéma requis pour cette évolution.
+- TypeScript, ESLint ciblé et 52 tests Node du module réussis. Dans Edge isolé avec actions simulées, vérification du verrou, du groupe et de l’athlète lié, de l’annulation et de la confirmation avec redirection. Parcours en session coach à vérifier. Étape suivante proposée 21.

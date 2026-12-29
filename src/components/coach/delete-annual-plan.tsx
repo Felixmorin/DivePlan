@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarDays, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,11 @@ function initials(label: string) {
 
 type Preview = NonNullable<Awaited<ReturnType<typeof previewDeletion>>["value"]>;
 
-export function DeleteAnnualPlan({ plan, options }: { plan: PlanOption; options: PlanOption[] }) {
+export function DeleteAnnualPlan({ plan, options, triggerRef }: {
+  plan: PlanOption;
+  options: PlanOption[];
+  triggerRef?: Ref<() => void>;
+}) {
   const router = useRouter();
   const { notify } = useToast();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -52,6 +56,8 @@ export function DeleteAnnualPlan({ plan, options }: { plan: PlanOption; options:
     }
   }
 
+  useImperativeHandle(triggerRef, () => open);
+
   async function confirm() {
     if (!preview || submitting.current || !dialog.current?.open) return;
     submitting.current = true;
@@ -75,16 +81,16 @@ export function DeleteAnnualPlan({ plan, options }: { plan: PlanOption; options:
   }
 
   return <>
-    <Button type="button" variant="outline" onClick={open} disabled={busy}
+    {!triggerRef && <Button type="button" variant="outline" onClick={open} disabled={busy}
       className="border-red-200 text-red-800 hover:border-red-400 hover:bg-red-50 hover:text-red-900">
       <Trash2 size={17} aria-hidden/>Supprimer le plan
-    </Button>
+    </Button>}
     <dialog ref={dialog} aria-labelledby="delete-plan-title" aria-describedby="delete-plan-summary"
       onCancel={e => { if (submitting.current) e.preventDefault(); }}
       className={styles.dialog}>
       <header className={styles.heading}>
         <span><Trash2 aria-hidden/></span>
-        <h2 id="delete-plan-title">Supprimer ce plan annuel ?</h2>
+        <h2 id="delete-plan-title">Supprimer ce plan de saison ?</h2>
         <button type="button" aria-label="Fermer" disabled={busy} onClick={() => dialog.current?.close()}>
           <X aria-hidden/>
         </button>

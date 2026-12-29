@@ -9,7 +9,7 @@ import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
 import { Highlights, GoalsAndResults } from "./season-summary";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Check, Download, Plus, Users } from "lucide-react";
+import { ChevronDown, Check, Download, Plus, Trash2, Users } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { useToast } from "@/components/ui/toast-provider";
 
@@ -116,6 +116,8 @@ export function SeasonView(props: Props) {
   const { locked } = editor;
   const [modal, display] = useState<Modal>();
   const [inspecting, inspect] = useState(false);
+  const deletePlan = useRef<(() => void) | null>(null);
+  const moreOptions = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<"add"|"more">();
   const official = season.publications[0];
   const published = official?.revision === season.revision;
@@ -205,16 +207,27 @@ export function SeasonView(props: Props) {
         {!published && !season.archived && <button className={styles.publish} disabled={unavailable}
           onClick={() => display("publish")}><Send/>Publier</button>}
         <div>
-          <button aria-label="Plus d’options" aria-expanded={menu === "more"} onClick={() => setMenu(menu === "more" ? undefined : "more")}><MoreHorizontal/></button>
+          <button ref={moreOptions} aria-label="Plus d’options" aria-expanded={menu === "more"} onClick={() => setMenu(menu === "more" ? undefined : "more")}><MoreHorizontal/></button>
           {menu === "more" && <div className={styles.dropdown} onClick={() => setMenu(undefined)}>
             <button disabled={!!panel} onClick={() => display("history")}>Historique des versions</button>
             <button onClick={() => show({kind:"edit"})}>{open ? "Modifier" : "Consulter"} le plan</button>
             <button disabled={pending || !!panel} onClick={() => toggle(true)}>{season.archived ? "Restaurer le plan" : "Archiver le plan"}</button>
             <button onClick={() => show({kind:"tracking"})}>Suivi de la saison</button>
+            <button className={styles.deletePlan} disabled={locked || unavailable} aria-haspopup="dialog"
+              onClick={() => {
+                moreOptions.current?.focus();
+                deletePlan.current?.();
+              }}>
+              <Trash2/>Supprimer le plan
+            </button>
+            {!open && <small className={styles.deleteHint}>
+              {season.archived ? "Restaurez le plan pour le supprimer." : "Déverrouillez le plan pour le supprimer."}
+            </small>}
           </div>}
         </div>
       </div>
     </div>
+    {!locked && !unavailable && <DeleteAnnualPlan plan={plan} options={options} triggerRef={deletePlan}/>}
     {modal === "publish" && !plan.athleteId ? <GroupPublication view={props} close={blocked => {
       markBlocked(blocked ? season.revision : undefined);
       display(undefined);
@@ -260,7 +273,6 @@ export function SeasonView(props: Props) {
       {!!season.missing && <p>{season.missing} séance(s) inaccessible(s).</p>}
       {!planned.days && <p>Aucune séance prévue pour la période sélectionnée.</p>}
       <button type="button" onClick={() => show({kind:"edit"})}>Modifier le plan</button>
-      {!locked && <DeleteAnnualPlan plan={plan} options={options}/>}
     </footer>
     </details>
     </div>

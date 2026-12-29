@@ -188,7 +188,7 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
           title="Glisser pour ajuster la durée ou utiliser les flèches gauche et droite">Ⅱ</button>)}
     </div>;
   }
-  const size = zoom === "Mois" ? 218 : zoom === "Trimestre" ? 74 : 17;
+  const size = zoom === "Mois" ? 218 : zoom === "Trimestre" ? 74 : 20;
   const labels = months(season.planned.start,season.planned.end);
 
   const competitions = season.meets.filter(m => m.type !== "CAMP");
@@ -245,8 +245,11 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
     <div role="status" className={css.feedback}>{feedback}</div>
     <div className={css.scroll} ref={viewport} tabIndex={0} role="region" aria-label="Frise de la saison">
       <div className={css.axis} style={{minWidth:164 + Math.max(365,days/7*size)}}>
-        <div className={css.grid} aria-hidden>
+        <div className={css.grid} data-weekly={!volumeOnly} aria-hidden>
           {labels.map(day => <i key={day} style={{left:coordinate(day)*100+"%"}}/>)}
+          {!volumeOnly && season.weekly.slice(1).map(w =>
+            <i key={"week-"+w.key} className={css.weekLine} style={{left:coordinate(w.start)*100+"%"}}/>
+          )}
           {cursor != null && <time style={{left:cursor+"%"}}><b style={{transform:"translateX(-"+cursor+"%)"}}>{date(today,false)}</b></time>}
         </div>
         <strong/><div className={css.months} data-scale>
@@ -257,7 +260,19 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
           })}
         </div>
         {!volumeOnly && <>
-        <strong>Périodes</strong><div className={css.periods}>
+          <strong>Semaines</strong>
+          <div className={css.weekNumbers} role="group" aria-label="Semaines de la saison">
+            {season.weekly.map(w => (
+              <button key={w.key} type="button" style={position(w)}
+                title={"S"+w.number+" · "+range(w)} aria-label={"Semaine "+w.number+" · "+range(w)}
+                aria-current={inside(today,w) ? "date" : undefined}
+                aria-pressed={selection?.kind === "week" && selection.week === w.key}
+                onClick={() => show({kind:"week",week:w.key})}>
+                <span>{w.number}</span>
+              </button>
+            ))}
+          </div>
+          <strong>Périodes</strong><div className={css.periods}>
           {periods.map(p => <button key={p.blockId} style={position(p)} data-type={p.name}
             onClick={() => show({kind:"edit",blockId:p.blockId})} title={p.name+" · "+range(p)}>
             {p.name} <small>({weeks.filter(w => overlap(w,p)).length} sem.)</small>

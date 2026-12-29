@@ -644,6 +644,9 @@
 .dropdown { position:absolute; top:calc(100% + 5px); right:0; padding:5px; background:white; border:1px solid var(--border); box-shadow:0 5px 20px #09253b1a; width:max-content; border-radius:8px; z-index:12 }
 .actions .dropdown button { justify-content:start; width:100%; border:0 }
 .dropdown button:hover { background:var(--mint) }
+.actions .dropdown button.deletePlan { color:#b42318; border-top:1px solid var(--border); margin-top:4px; border-radius:0 0 5px 5px }
+.actions .dropdown button.deletePlan:enabled:hover { background:#fff0ef }
+.deleteHint { display:block; max-width:220px; padding:2px 12px 8px; color:var(--muted); font-size:12px }
 .summary,.selection,.cards,.tools,.season .timeline { margin-bottom:16px; border-radius:8px }
 .summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:12px 16px; background:linear-gradient(105deg,#e2f6f6,#e8f9f5) }
 .summary > div { display:flex; align-items:center; min-width:0; gap:20px; padding-inline:clamp(8px,2vw,36px) }

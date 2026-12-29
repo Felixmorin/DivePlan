@@ -45,6 +45,7 @@
 .feedback:not(:empty) { position:absolute; left:50%; top:43px; z-index:10; background:var(--ink,#0b2239); color:white; padding:6px 10px; border-radius:5px; pointer-events:none; transform:translateX(-50%) }
 .scroll { overflow-x:auto; scrollbar-width:thin; outline-offset:-3px; scroll-padding-inline-start:140px }
 .axis {
+  --month-height:38px;
   --stub:clamp(136px,9.4vw,158px);
   display:grid; grid-template-columns:var(--stub) minmax(0,1fr); position:relative;
   border:1px solid var(--line); border-top:0; border-radius:0 0 9px 9px; background:white;
@@ -54,14 +55,29 @@
   position:sticky; left:0; display:flex; align-items:center; background:white;
   border-right:1px solid var(--line); padding-inline:12px; z-index:6; font-weight:650;
 }
-.axis > :is(.months,.periods,.phases,.blocks,.events,.weeks),.plot { position:relative; min-width:0 }
+.axis > :is(.months,.weekNumbers,.periods,.phases,.blocks,.events,.weeks),.plot { position:relative; min-width:0 }
 .axis > :nth-child(n+4):not(.plot,.weeks,.legend) { border-top:1px solid var(--line) }
-.months { height:38px }
+.months { height:var(--month-height) }
 .months span,.weeks span { position:absolute; text-align:center; inset-block:0; align-content:center; font-weight:650; text-transform:capitalize; overflow:hidden; white-space:nowrap }
 .grid { position:absolute; inset:0 0 28px var(--stub); pointer-events:none }
 .grid i,.grid time { position:absolute; top:0; bottom:0; width:1px; background:#dfE7ef }
+.grid[data-weekly=true] i:not(.weekLine) { height:var(--month-height) }
+.grid .weekLine { top:var(--month-height); bottom:10px; z-index:1; background:rgb(39 73 106 / 14%) }
 .grid time { background:#fa382f; width:2px; top:0; z-index:5 }
 .grid time b { position:absolute; top:0; padding:2px 6px; color:white; background:#df2f27; white-space:nowrap; font-size:12px; border-radius:5px }
+.weekNumbers { height:30px; background:#f8fafc; font-size:12px; font-variant-numeric:tabular-nums }
+.weekNumbers button {
+  position:absolute; inset-block:0; container-type:inline-size;
+  text-align:center; font-weight:550; scroll-margin-inline:4px; white-space:nowrap;
+}
+.weekNumbers button[aria-current] { font-weight:750; color:#b42318; background:#ffebe9 }
+.weekNumbers button:is(:hover,:focus-visible,[aria-pressed=true]) { color:var(--teal); background:var(--mint) }
+@container (max-width:16px) {
+  .weekNumbers button span { font-size:10px }
+}
+@container (max-width:11px) {
+  .weekNumbers button span { display:none }
+}
 .periods { height:42px }
 .periods button,.gap { position:absolute; top:5px; height:31px; background:var(--soft,#f2f6fa); border-radius:8px;
   text-align:center; white-space:nowrap; overflow:hidden; border-inline:2px solid white; font-weight:650 }
