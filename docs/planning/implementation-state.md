@@ -311,3 +311,9 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - season-dashboard.tsx et season-dashboard.module.css affichent la section « À vérifier » uniquement en cas d’alerte ou de blocage.
 - ESLint ciblé et trois rendus React isolés réussis (aucune alerte, blocage, liaison indisponible). Étape suivante 35.
+
+## Étape 35 — Historique des athlètes dans la charge de la saison
+
+- src/lib/annual-plan/weekly-volume.ts, service.ts et season.ts. Lecture groupée des activités du club, du groupe et du coach autorisés. Season.history résume les mois depuis le 1er septembre ou le début du plan si antérieur, jusqu’à aujourd’hui ou la fin du plan si antérieure. Les semaines effectives intègrent séances et saisies hors plan, avec dédoublonnage des séances liées par identifiant. Les saisies manuelles apportent uniquement des plongeons. Les absences explicites sont comptabilisées à part.
+- annual-season.tsx, season-volume.tsx, season-dashboard.module.css et season-editor.tsx. Section Charge, totaux mensuels, durées des séances et volume enregistré. Pour le groupe, une séance compte une fois, les plongeons sont cumulés dans le tableau et moyennés par séance ou jour de saisie dans le graphique.
+- src/lib/annual-plan.test.ts, 34 tests réussis avec base jetable, dont isolation, dates locales, simulations, absences, volume manuel et dédoublonnage. Trois rendus React isolés réussis. TypeScript sans émission et ESLint ciblé réussis. Vérification avec les données réelles en session coach à faire. Étape suivante 36.

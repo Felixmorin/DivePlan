@@ -7,6 +7,7 @@ import { usePlanningTooltip } from "./planning-element-tooltip";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
+import { TrainingHistory } from "./season-volume";
 import { GoalsAndResults } from "./season-summary";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -241,6 +242,7 @@ export function SeasonView(props: Props) {
     <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
     {(tab === 0 || tab === 2) && <Timeline view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} edit={edit} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
+    {tab === 2 && <TrainingHistory history={season.history} group={!plan.athleteId}/>}
     {tab === 0 && <>
       {selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}>
         {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}

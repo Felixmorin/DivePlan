@@ -7,7 +7,7 @@ import { weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
 import { overlap, plannedVolume, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
 import type { CompetitionTurn } from "../competition-simulation";
-import { weeklyVolume } from "./weekly-volume";
+import { trainingHistory, summarizeHistory, weeklyVolume } from "./weekly-volume";
 import { blockFacts, blockMetrics } from "./block";
 import { navigation, type Params, type PlanOption } from "./navigation";
 import { createHash, randomUUID } from "node:crypto";
@@ -611,8 +611,11 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const weeklyVolumes = new Map(data.volumes.map(v => [v.week,v.volume]));
     const sourcesForVolume = [...new Set(plan.matches.flatMap(m => m.sessionId ? [m.sessionId] : []))];
     const facts = await blockFacts(tx, scope, athleteId, sourcesForVolume);
+    const today = toMontrealDateInputValue(new Date(checkedAt));
+    const activity = await trainingHistory(tx, scope, athleteId, data.structure, today);
     const season: Season = {
-      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, toMontrealDateInputValue(new Date(checkedAt))),
+      history: summarizeHistory(activity),
+      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows),
       ...await publicationState(tx, planId),
       affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes, strength:data.strength,

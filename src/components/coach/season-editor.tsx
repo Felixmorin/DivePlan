@@ -22,7 +22,8 @@ export function Tracking({ view }: { view: View }) {
   const { season, plan } = view;
   const { results, absences, initial, completed, planned } = season;
   return <div className={styles.tracking}>
-    <h3>Suivi des séances liées</h3>
+    <h3>Suivi des séances liées au plan</h3>
+      <p>Le graphique de charge inclut aussi les séances de l’historique et les plongeons saisis manuellement.</p>
       {Object.values(metrics).map((name, i) => <p key={name}>{name} · Initial {values(initial)[i]} · Ajusté {values(planned)[i]} · Réalisé {i === 3 ? "indisponible" : values(completed)[i]}</p>)}
       {absences.length > 0 && <p>Absences enregistrées · {absences.map(day => date(day)).join(", ")}</p>}
       {results.map((r, i) => <p key={i}>Simulation du {date(r.date)} · Score {r.score == null ? "incomplet" : number.format(r.score)} · DD total {r.difficulty == null ? "inconnu" : number.format(r.difficulty)}</p>)}

@@ -1,3 +1,13 @@
+.history { margin:16px 0; color:var(--ink); font-size:14px }
+.history h2 { font-size:18px; font-weight:650 }
+.history p { margin:6px 0 12px; color:var(--muted); font-size:13px }
+.historyTable { overflow-x:auto }
+.historyTable table { width:100%; border-collapse:collapse; white-space:nowrap }
+.historyTable :is(th,td) { text-align:right; padding:9px 12px; border-bottom:1px solid var(--line,#d3dfeb) }
+.historyTable th:first-child { text-align:left }
+.historyTable tbody th { font-weight:500 }
+.historyTable tfoot { background:#e8f9f5; font-weight:650 }
+
 .summary,.nav,.selected,.alerts,.reports,.timeline {
   --line:#d3dfeb;
   --teal:#007d70;

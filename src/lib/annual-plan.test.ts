@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
-import { weeklyVolume } from "./annual-plan/weekly-volume";
+import { trainingHistory, summarizeHistory, weeklyVolume } from "./annual-plan/weekly-volume";
 import { breakdown } from "./annual-plan/season";
 import * as preparationTools from "./annual-plan/preparation";
 import * as contracts from "./annual-plan/contracts";
@@ -97,6 +97,16 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   };
   const adjusted = [{ ...first,duration:30 },second];
   const [one,two,three] = weeklyVolume(plan,model,adjusted,[fact,{...fact,id:"later",date:second.date}],"2027-01-01");
+  const recorded = [
+    { date:first.date,id:"s",minutes:75,dives:12,average:6,absences:0,partial:false },
+    { date:first.date,id:"extra",minutes:45,dives:10,average:5,absences:0,partial:true },
+    { date:first.date,id:null,minutes:0,dives:4,average:4,absences:0,partial:false },
+    { date:"2026-12-30",id:"before",minutes:60,dives:100,average:100,absences:0,partial:false }
+  ];
+  const [combined] = weeklyVolume(plan,model,adjusted,[fact],"2027-01-01",recorded);
+  assert.deepEqual(combined.actual,{ sessions:2,hours:2,dives:15 });
+  const [manual] = weeklyVolume(plan,model,adjusted,[],"2027-01-01",[recorded[2]]);
+  assert.deepEqual(manual.actual,{ sessions:null,hours:null,dives:4 });
   assert.equal(one.start,plan.effectiveFrom);
   assert.equal(one.initial.hours,1);
   assert.equal(one.current.hours,0.5);
@@ -491,6 +501,35 @@ test("annual plans on a populated disposable database", async t => {
       INSERT INTO "CompetitionSimulationRepetition"("simulationId","turnIndex","athleteId","diveCode","diveName",height)
         VALUES ('sim',0,'a','101A','D1','ONE_METER');
     `);
+    await db.exec(`
+      INSERT INTO "AthleteManualDiveRepetition"(id,"athleteId","diveCode","diveName",height,"familyOverride","repetitionsCompleted",timestamp)
+      VALUES ('manual','a','101A','D1','ONE_METER','Avant',8,'2026-09-01 04:00'),
+        ('early','a','101A','D1','ONE_METER','Avant',90,'2026-09-01 03:59'),
+        ('other-club','z','101A','D1','ONE_METER','Avant',900,'2026-09-02 12:00'),
+        ('other-athlete','b','101A','D1','ONE_METER','Avant',4,'2026-09-01 16:00'),
+        ('later','a','101A','D1','ONE_METER','Avant',50,'2027-01-02 05:00');
+    `);
+    try {
+      const scope = { clubId:"club", groupId:"g", coachId:"c", userId:"uc" };
+      const readHistory = (id:string | null, coachId="c") =>
+        trainingHistory(db as unknown as sources.Tx,{...scope,coachId},id,model.structure,"2027-01-01");
+      const activities = await readHistory("a");
+      assert.equal(activities.start,"2026-09-01");
+      assert.deepEqual(summarizeHistory(activities).months,[
+        { month:"2026-09",sessions:0,minutes:0,dives:8,manual:8,absences:0 },
+        { month:"2026-12",sessions:1,minutes:60,dives:10,manual:0,absences:0 }
+      ]);
+      const groupHistory = await readHistory(null);
+      assert.deepEqual(groupHistory.rows.map(row => [row.dives,row.average]),[[12,6],[17,8.5]]);
+      assert.equal((await readHistory("z")).rows.length,0);
+      assert.equal((await readHistory("a","c2")).rows.length,0);
+      const manualOnly = await trainingHistory(db as unknown as sources.Tx,scope,"a",model.structure,"2026-09-01");
+      assert.equal(manualOnly.rows.length,1);
+      assert.equal(manualOnly.rows[0].id,null);
+      assert.equal(manualOnly.rows[0].dives,8);
+    } finally {
+      await db.exec('DELETE FROM "AthleteManualDiveRepetition" WHERE id IN (\'manual\',\'early\',\'other-club\',\'other-athlete\',\'later\')');
+    }
     const actual = await block(athlete);
     assert.equal(actual.total.dives, 10);
     assert.equal(actual.total.variance, 10);
@@ -500,6 +539,11 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(actual.total.responses, 1);
     await db.query(`INSERT INTO "AthleteSessionAbsence" ("athleteId","sessionId") VALUES ('a','s')`);
     try {
+      const missed = await trainingHistory(db as unknown as sources.Tx,
+        { clubId:"club", groupId:"g", coachId:"c", userId:"uc" },"a",model.structure,"2027-01-01");
+      assert.deepEqual(summarizeHistory(missed).months,[
+        { month:"2026-12",sessions:0,minutes:0,dives:0,manual:0,absences:1 }
+      ]);
       const absent = await block(athlete);
       assert.equal(absent.total.absences, 1);
       assert.equal(absent.total.sessions, 0);

@@ -7,6 +7,7 @@ export type Session = { sourceId?: string; date: string; pool: boolean; dryland:
 export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;
 export type Season = {
+  history: ReturnType<typeof import("./weekly-volume").summarizeHistory>;
   weekly: import("./weekly-volume").VolumeWeek[];
   affected: number;
   strength: Sections["strength"];
