@@ -77,7 +77,7 @@ export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: ()
     const { start, end } = draft.structure;
     const result = await loadSchedule(draft.groupId, start, end, prep.reference).catch(() => undefined);
     if (!result?.value) return setMessage("Impossible de lire l’horaire du groupe. Réessayez.");
-    let best;
+    let best: ReturnType<typeof typicalWeek>;
     try { best = typicalWeek(result.value); }
     catch (error) { return setMessage(error instanceof Error ? error.message : "Vérifiez le calendrier."); }
     if (!best) return setMessage("Aucun horaire de groupe avec durée pour cette période.");

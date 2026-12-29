@@ -44,9 +44,11 @@ export const emptyPreparation = (): Preparation => ({ week: emptyWeek(), breaks:
 
 type CalendarTraining = { date: string; time: string; title: string; duration: number | null };
 
+type TypicalWeek = { monday: string; week: Preparation["week"] };
+
 // The wizard stores a single Monday–Sunday pattern. Prefer the most frequent
 // pattern, then the latest occurrence when multiple patterns are tied.
-export function typicalWeek(schedule: CalendarTraining[]) {
+export function typicalWeek(schedule: CalendarTraining[]): TypicalWeek | undefined {
   const weeks = new Map<string, Preparation["week"]>();
   const overflow = new Map<string, string>();
   for (const entry of [...schedule].sort((a, b) => a.time.localeCompare(b.time))) {
@@ -65,7 +67,7 @@ export function typicalWeek(schedule: CalendarTraining[]) {
     weeks.set(monday, week);
   }
   const patterns = new Map<string, number>();
-  let best;
+  let best: TypicalWeek | undefined;
   let count = 0;
   for (const [monday, week] of weeks) {
     const key = JSON.stringify([week, overflow.has(monday)]);
