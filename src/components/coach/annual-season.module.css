@@ -868,36 +868,88 @@
 .titleLine .badge[data-draft=true] { color:#884707; background:#fff1cb }
 .titleLine .badge[data-official=true] { color:#126040; background:#dcf7e9 }
 .season .affected { font-size:14px; margin:-8px 0 16px; color:var(--muted) }
-dialog.publication.groupDialog {
-  box-sizing:border-box;
-  width:min(520px,calc(100vw - 24px)); max-height:85vh; padding:24px; border:1px solid var(--border);
-  border-radius:12px; font-size:14px; overflow:hidden;
+dialog.groupDialog {
+  box-sizing:border-box; width:min(560px,calc(100vw - 24px)); max-width:560px; max-height:85dvh;
+  padding:24px; border:1px solid var(--border); border-radius:12px; margin:auto;
+  background:white; color:var(--ink); box-shadow:0 16px 42px #0b223938;
+  font-size:14px; line-height:1.4; overflow:hidden; overflow-wrap:anywhere;
+  --teal:#007c6b; --panel:#f3f6f9;
 }
-dialog.groupDialog[open] { display:flex; flex-direction:column }
-.groupDialog header,.groupDialog footer { flex:none; gap:10px }
-.groupDialog header h2 { font-size:18px; font-weight:600; line-height:1.3 }
-.groupDialog header > svg { width:40px; height:40px; padding:8px }
-.groupDialog header div,.review { min-width:0; overflow-wrap:anywhere }
-.groupDialog footer button { height:32px; padding-inline:12px }
-@media (max-width:425px) {
-  .groupDialog footer button { flex:1 0 100% }
-  .groupDialog header > svg { width:30px; height:30px; padding:5px }
+dialog.groupDialog[open] { display:flex; flex-direction:column; gap:12px; animation:appear 180ms ease-out }
+dialog.groupDialog::backdrop { background:rgb(42 55 72 / 42%); animation:dim 180ms ease-out }
+.groupDialog :is(header,footer,.line,.rosterLine,summary,button) { display:flex; align-items:center; gap:10px }
+.groupDialog :is(header,footer) { flex:none }
+.groupDialog header { gap:14px; color:var(--muted); padding-bottom:4px }
+.groupDialog header > svg { background:#e5f7f3; color:var(--teal); padding:9px; width:42px; height:42px; border-radius:9px }
+.groupDialog svg { flex:none }
+.groupDialog header h2 { color:var(--ink); font-weight:600; font-size:18px; margin:0; line-height:1.4 }
+.groupDialog button { color:var(--teal); font-weight:600; font-size:14px; min-height:32px; gap:5px; cursor:pointer }
+.groupDialog button:hover { text-decoration:underline }
+.groupDialog header button { color:var(--muted); margin-left:auto; width:32px; justify-content:center; flex:none }
+.groupDialog button:disabled { opacity:.55; cursor:default }
+.groupDialog :is(p,summary,article) { margin:0 }
+.review { min-height:0; display:flex; flex-direction:column; gap:12px; overflow:auto; overscroll-behavior:contain }
+.review > * { flex:none; border-radius:10px; background:var(--panel) }
+.review > p { padding:12px }
+.review [role=alert] { color:#a73022 }
+.numbers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:13px 0; text-align:center; font-size:13px }
+.numbers span + span { border-left:1px solid #c7d4df }
+.numbers b { display:block; font-size:24px; line-height:1.2; font-weight:700; margin-bottom:2px }
+.numbers span:last-child,.line > svg,.athletes button:not(.issue button),.plannedRow button { color:var(--teal) }
+.review [data-blocked=true] { --teal:#ac5009 }
+.review .athletes { padding:16px; background:#eaf8f5 }
+.review .athletes[data-blocked=true] { background:#fff4e7 }
+.line > svg { width:25px; height:25px }
+.athletes .line { align-items:flex-start }
+.athletes .line > svg { width:29px; height:29px }
+.athletes .line strong { font-size:16px }
+.review strong { font-weight:650 }
+.review p { font-size:13px; margin-top:2px }
+.rosterLine { margin-top:12px; flex-wrap:wrap; padding-left:2px }
+.faces { display:flex; flex-wrap:wrap }
+.faces span {
+  display:grid; place-items:center; width:35px; height:35px; border:2px solid white; border-radius:50%;
+  background:#ccf2e9; color:#007363; font-size:12px; font-weight:650; margin-left:-2px;
 }
-.review { overflow:auto; overscroll-behavior:contain; padding:0 2px 16px }
-.numbers { display:grid; grid-template-columns:repeat(3,1fr); text-align:center; margin:4px 0 16px }
-.numbers span { color:var(--muted); font-size:13px; padding:0 4px }
-.numbers span + span { border-left:1px solid var(--border) }
-.numbers b { display:block; font-size:22px; color:var(--ink) }
-.review p.preserved { gap:8px; color:#14634b; background:var(--mint); padding:10px; border-radius:7px }
-.preserved svg { flex:none }
-.review article { padding:12px; background:#fff7e5; border-radius:8px; margin:10px 0 }
-.review article div,.review details,.review p { margin-top:8px }
-.review select { max-width:100%; font-size:14px; margin-top:8px; height:32px }
-.review summary { cursor:pointer; color:var(--green); font-weight:600; padding:6px 0 }
-.review .member { display:flex; gap:10px; padding:10px 0; border-top:1px solid var(--border) }
-.member > b { background:#e6edf4; border-radius:50%; flex:none; width:32px; height:32px; line-height:32px; text-align:center }
-.review .member p { font-size:13px; color:var(--muted); margin:2px 0 }
-.groupDialog [role=alert] { color:#a73022 }
-@media (prefers-reduced-motion: reduce) {
-  dialog.groupDialog[open] { animation:none }
+.faces span:nth-child(2n) { background:#d7e8ff; color:#1759a3 }
+.faces span:nth-child(3n) { background:#ece5ff; color:#6938ae }
+.faces span:nth-child(4n) { background:#ffe4ed; color:#ad174d }
+.faces span:nth-child(5n) { background:#ffefd6; color:#935207 }
+.rosterLine button { padding-left:14px; border-left:1px solid #c9dfe1 }
+.review article,.issue { margin-top:10px; padding-top:10px; border-top:1px solid #0b22391a }
+.issue button { flex-direction:column; align-items:start; gap:2px; margin-top:6px; background:white; width:100%;
+  border:1px solid var(--border); border-radius:6px; padding:8px; text-align:left; font-weight:400; font-size:13px }
+.plannedRow { padding:10px 14px }
+.plannedRow button { margin-left:auto }
+.review button[aria-expanded=true] svg,.changes[open] summary svg:last-child { transform:rotate(90deg) }
+.changes { padding:8px 14px }
+.changes summary { cursor:pointer; min-height:32px }
+.changes summary::-webkit-details-marker { display:none }
+.changes summary span { margin-left:auto; font-size:13px }
+.changes summary svg:first-child { color:var(--muted) }
+.changes[open] summary svg:last-child { transform:rotate(180deg) }
+.changes article > div { margin-top:6px }
+.groupDialog footer { border-top:1px solid var(--border); padding-top:14px; margin-top:4px; flex-wrap:wrap }
+.groupDialog footer span { display:flex; align-items:center; gap:7px; margin-right:auto; font-size:13px; color:var(--muted) }
+.groupDialog footer span::before { content:""; width:10px; height:10px; background:#16ae51; border-radius:50% }
+.groupDialog footer span[data-blocked=true]::before { background:#ea870e }
+.groupDialog footer button { display:inline-flex; height:32px; font-size:14px; font-weight:600; border:1px solid #cbd6e4; border-radius:6px; padding:0 16px; color:var(--ink); justify-content:center }
+.groupDialog footer button.publish { background:var(--accent); border-color:var(--accent); color:white; min-width:94px }
+@media(max-width:480px) {
+  .groupDialog .plannedRow .line { flex-wrap:wrap }
+  .groupDialog footer span { width:100% }
+  .groupDialog header > svg { width:34px; height:34px; padding:6px }
+  .groupDialog .review summary { flex-wrap:wrap }
+  .groupDialog .review summary span { margin-left:0 }
+  .groupDialog .review summary svg:last-child { margin-left:auto }
+  .groupDialog footer button { flex:1 }
+  .groupDialog header { gap:8px }
+  .numbers span { font-size:12px }
+  .groupDialog .numbers { padding-block:9px }
+  .groupDialog .review { gap:10px }
+  .changes summary,.line { gap:7px }
+  .review .athletes { padding:12px }
+}
+@media(prefers-reduced-motion:reduce) {
+  dialog.groupDialog[open],dialog.groupDialog::backdrop { animation:none }
 }

@@ -20,6 +20,7 @@ import {
   applyChanges, command, configuration, context, duplicateSchedule, effectiveSections, keys, publication, readInput, resolve, seasonUpdate, seasonWeeks, sections, unique, validate,
   type Command, type Configuration, type Goals, type Publication, type Section, type Sections
 } from "./contracts";
+import { rebase, fieldChanges } from "./publication-merge";
 import { sources, type Scope, type Tx } from "./sources";
 
 type Revision = {
@@ -231,21 +232,36 @@ async function publicationState(tx: Tx, planId: string) {
 }
 
 type Follower = Revision & {
+  published: Revision & { model: Sections };
   model: Sections; locked: boolean; archived: boolean; official: number | null; label: string
 };
 
 async function linkedPlans(tx: Tx, scope: Scope, planId: string) {
   const { rows } = await tx.query<Follower>(`
     SELECT ${projection},m.sections AS model,p.locked,p.archived,
-      (SELECT max(h.revision) FROM "AnnualPublication" h WHERE h."planId"=p.id) AS official,
+      jsonb_build_object('planId',p.id,'athleteId',p."athleteId",'revision',b.revision,
+        'templateId',b."templateId",'templateRevision',b."templateRevision",'model',bm.sections,
+        'sections',CASE WHEN h.revision IS NULL THEN '{}'::jsonb ELSE b.sections END,
+        'goals',CASE WHEN h.revision IS NULL THEN '[]'::jsonb ELSE b.goals END,
+        'effectiveFrom',to_char(b."effectiveFrom",'YYYY-MM-DD')) AS published,
+      h.revision AS official,
       concat_ws(' ',u."firstName",u."lastName") AS label
     FROM "AnnualPlan" p
     JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
     JOIN "AnnualPlanRevision" m ON m."planId"=r."templateId" AND m.revision=r."templateRevision"
+    LEFT JOIN LATERAL (SELECT max(revision) AS revision FROM "AnnualPublication" WHERE "planId"=p.id) h ON true
+    JOIN "AnnualPlanRevision" b ON b."planId"=p.id AND b.revision=coalesce(h.revision,
+      (SELECT min(x.revision) FROM "AnnualPlanRevision" x WHERE x."planId"=p.id AND x."templateId"=p."templateId"))
+    LEFT JOIN "AnnualPlanRevision" bm ON bm."planId"=b."templateId" AND bm.revision=b."templateRevision"
     JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=p."clubId" AND a."groupId"=p."groupId" AND a.active
     JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
     WHERE p."templateId"=$1 AND p."deletedAt" IS NULL AND p."clubId"=$2 AND p."groupId"=$3
     ORDER BY p.id FOR SHARE OF p,a,u`, [planId,scope.clubId,scope.groupId]);
+  for (const f of rows) {
+    f.model = sections.parse(f.model);
+    // A standalone publication predating attachment has no template.
+    f.published.model = sections.parse(f.published.model ?? f.published.sections);
+  }
   return rows;
 }
 
@@ -279,28 +295,22 @@ function differences(before: Sections | undefined, after: Sections) {
   return [...new Set([...old.keys(),...next.keys()])].flatMap(id => {
     const a = old.get(id);
     const b = next.get(id);
-    if (a?.value === b?.value || JSON.stringify(a?.value) === JSON.stringify(b?.value)) return [];
+    if (a?.value === b?.value) return [];
+    const fields = fieldChanges(a?.value,b?.value);
+    if (!fields.length) return [];
     const { section,label } = (b ?? a)!;
-    return [{ id, section, label, kind:!a ? "Ajout" : !b ? "Suppression" : "Modification" }];
+    return [{ id, section, label, fields, kind:!a ? "Ajout" : !b ? "Suppression" : "Modification" }];
   });
 }
 
 function impactOf(f: Follower, model: Sections) {
-  const previous = sections.parse(f.model);
-  const before = effectiveSections(resolve(f.sections,previous).data,f.effectiveFrom);
-  const from = !f.sections.structure && model.structure.start > f.effectiveFrom ? model.structure.start : f.effectiveFrom;
-  const after = effectiveSections(resolve(f.sections,model).data,from);
-  const changes = differences(before,after);
-  const custom = keys.filter(k => k in f.sections);
-  if (!custom.length) return { before,after,from,changes,custom,overlaps:[],
-    affected:!!(changes.length || !f.official), needsReview:!!(changes.length || !f.official) };
-  const local = elements(before);
-  const proposed = elements(effectiveSections(model,f.effectiveFrom));
-  const overlaps = differences(effectiveSections(previous,f.effectiveFrom),effectiveSections(model,f.effectiveFrom))
-    .filter(d => custom.includes(d.section) && hash(local.get(d.id)?.value ?? null) !== hash(proposed.get(d.id)?.value ?? null))
-    .map(d => ({ ...d, current:local.get(d.id)?.value ?? null, incoming:proposed.get(d.id)?.value ?? null }));
-  return { before, after, from, changes, custom, overlaps,
-    affected:!!(changes.length || !f.official), needsReview:!!(changes.length || overlaps.length || !f.official) };
+  if (!f.official) return true;
+  return [f.published,f].some(row => {
+    const before = effectiveSections(resolve(row.sections,row.model).data,row.effectiveFrom);
+    const from = row.sections.structure ? row.effectiveFrom : [row.effectiveFrom,model.structure.start].sort()[1];
+    const next = rebase(row.model,row.sections,model,row.goals,[],"preview",resolve(f.published.sections,f.published.model).data,row.effectiveFrom);
+    return next.issues.length || differences(before,effectiveSections(next.data,from)).length;
+  });
 }
 
 export type Decisions = Record<string,string[]>;
@@ -322,10 +332,11 @@ export async function publishGroupSeason(input: unknown, expected: number, decis
     const followers = await linkedPlans(tx,scope,planId);
     if (Object.keys(decisions).some(id => !followers.some(f => f.planId === id))) throw conflict();
     const fingerprints = [];
-    const check = await sources(tx,scope,[root,...followers]);
+    const check = await sources(tx,scope,[root,...followers,...followers.filter(f => f.official !== f.revision).map(f => f.published)]);
     validate(model,[],root.effectiveFrom);
     const matches = check(model,root,"write");
     const rows: Revision[] = [];
+    const drafts: Revision[] = [];
     const publications = [{ planId, revision:expected, competitions:check.competitions(model.competitions) }];
     const titles = new Map(publications[0].competitions.map(m => [m.id,m.title]));
     if (official) {
@@ -334,48 +345,72 @@ export async function publishGroupSeason(input: unknown, expected: number, decis
       for (const m of rows[0].competitions ?? []) if (!titles.has(m.id)) titles.set(m.id,m.title);
     }
     for (const item of changes) {
-      if (item.section === "competitions") item.label = titles.get(item.label) ?? item.label;
+      if (item.section !== "competitions") continue;
+      item.label = titles.get(item.label) ?? item.label;
+      for (const field of item.fields) {
+        field.before = titles.get(field.before) ?? field.before;
+        field.after = titles.get(field.after) ?? field.after;
+      }
     }
     const impacts = [];
     for (const f of followers) {
-      const impact = impactOf(f,model);
-      const { custom, overlaps, needsReview } = impact;
-      if (!needsReview) continue;
-      const local = { ...f.sections };
-      const inherit = decisions[f.planId] ?? [];
-      for (const key of inherit) {
-        if (!overlaps.some(o => o.section === key)) throw denied();
-        delete local[key as Section];
-      }
-      const from = inherit.includes("structure") && model.structure.start > f.effectiveFrom
-        ? model.structure.start : impact.from;
-      const row = { ...f, sections:local, effectiveFrom:from, templateRevision:expected, revision:f.revision+1 };
-      const { data } = resolve(local,model);
-      const previous = impact.before;
-      const next = inherit.length ? effectiveSections(data,from) : impact.after;
-      const updates = inherit.length ? differences(previous,next) : impact.changes;
-      for (const change of updates) {
-        if (change.section === "competitions") change.label = titles.get(change.label) ?? change.label;
-      }
-      const lost = previous.slots.filter(s => (s.sessionId || s.planningEventId) &&
-        !next.slots.some(n => n.id === s.id && n.sessionId === s.sessionId && n.planningEventId === s.planningEventId));
-      const applied = !!updates.length || !f.official || !!inherit.length;
+      const choices = decisions[f.planId] ?? [];
+      if (new Set(choices).size !== choices.length) throw denied();
+      const { published } = f;
+      const draft = f.revision !== published.revision || (!f.official && (f.goals.length > 0 || Object.keys(f.sections).length > 0));
+      const personalBase = resolve(published.sections,published.model).data;
+      const released = rebase(published.model,published.sections,model,published.goals,choices,"official",personalBase,published.effectiveFrom);
+      const working = draft ? rebase(f.model,f.sections,model,f.goals,choices,"draft",personalBase,f.effectiveFrom,released.issues) : released;
+      const issues = [...released.issues,...(draft ? working.issues : [])];
+      if (choices.some(c => !issues.some(i => i.decision && c === i.id+":"+i.decision))) throw denied();
+      const custom = keys.filter(k => k in working.sections);
+      const preserved = [...new Set([...released.preserved,...working.preserved,...working.goals.map(g => g.title)])];
       let problem: string | null = null;
-      if (applied) {
+      const updates:ReturnType<typeof differences> = [];
+      const batch:Revision[] = [];
+      let competitions: typeof publications[number]["competitions"] = [];
+      let applied = !f.official || issues.length > 0;
+      for (const [index,result] of (draft ? [released,working] : [released]).entries()) {
+        const source = index ? f : published;
+        const from = !result.sections.structure && model.structure.start > source.effectiveFrom
+          ? model.structure.start : source.effectiveFrom;
+        const before = effectiveSections(result.individual,source.effectiveFrom);
+        const next = effectiveSections(result.data,from);
+        const delta = differences(before,next);
+        if (delta.length || hash(result.goals) !== hash(source.goals)) applied = true;
+        if (!index) updates.push(...delta);
+        else {
+          const known = new Set(updates.map(u => u.id));
+          updates.push(...delta.filter(d => !known.has(d.id)));
+        }
+        const row: Revision = { ...source, goals:result.goals, sections:result.sections,
+          effectiveFrom:from, templateId:planId, templateRevision:expected, revision:f.revision+1+index };
         try {
-          if (f.locked || f.archived) throw new Error("Plan verrouillé ou archivé.");
-          if (f.official && f.official !== f.revision) throw new Error("Publiez d’abord le brouillon individuel.");
-          if (lost.length) throw new Error("Séance liée à conserver · "+lost.map(s => s.date+" "+s.time).join(", "));
-          validate(data,f.goals,from);
+          validate(result.data,row.goals,from);
           fingerprints.push(check(next,row,"write"));
-          rows.push(row);
-          publications.push({ planId:f.planId, revision:row.revision, competitions:check.competitions(next.competitions) });
+          batch.push(row);
+          if (!index) competitions = check.competitions(next.competitions);
         } catch (error) {
           problem = error instanceof Error ? error.message : "Conflit de plan.";
+          break;
         }
       }
-      impacts.push({ planId:f.planId, label:f.label, custom:custom.filter(k => !inherit.includes(k)),
-        overlaps, problem, applied, updates });
+      if (applied && (f.locked || f.archived)) problem = "Plan verrouillé ou archivé.";
+      if (!applied && !problem) continue;
+      if (applied && !problem) {
+        rows.push(batch[0]);
+        publications.push({ planId:f.planId,revision:batch[0].revision,competitions });
+        if (draft) drafts.push(batch[1]);
+      }
+      if (problem && !issues.some(i => !i.decision)) issues.push({ id:"validation", element:"Plan individuel", field:"Validation",
+        current:problem, incoming:model.structure.name, local:null, group:null,decision:null });
+      for (const item of updates) {
+        if (item.section === "competitions") item.label = titles.get(item.label) ?? item.label;
+      }
+      const unresolved = issues.filter(i => !i.decision);
+      const status = unresolved.length ? "CONFLICT" : custom.length || preserved.length ? "WARNING" : "SUCCESS";
+      impacts.push({ planId:f.planId, label:f.label, custom, preserved, draft, status, issues, unresolved,
+        problem, applied, updates });
     }
     const schedule = [model,...(baseline ? [baseline] : [])];
     const changedIds = new Set(changes.map(item => item.id));
@@ -394,16 +429,30 @@ export async function publishGroupSeason(input: unknown, expected: number, decis
       ...data.slots.filter(s => changedIds.has("slots:"+s.id)).map(s => ({ start:s.date,end:s.date }))
     ]);
     const planned = [...dates];
-    const weeks = seasonWeeks(model.structure).filter(w =>
+    const calendar = seasonWeeks(model.structure);
+    const weeks = calendar.filter(w =>
       planned.some(date => inside(date,w)) && (resized || periods.some(p => overlap(p,w)) ||
         changedIds.has("volumes:"+w.start) || changedIds.has("strength:"+w.start))
     ).map(w => w.number);
+    const affectedWeeks = weeks.map(n => calendar[n-1]);
+    const sessions = [...new Set(schedule.flatMap(data => data.slots
+      .filter(s => affectedWeeks.some(w => inside(s.date,w)))
+      .map(s => s.date+" · "+s.time+" · "+s.content)))].sort();
     const confirmation = hash([scope,planId,expected,official,state.locked,decisions,impacts,publications,matches,fingerprints,
       followers.map(f => [f.planId,f.revision,f.official,f.locked,f.archived])]);
-    const preview = { confirmation, impacts, changes, weeks, count:impacts.filter(i => i.applied).length };
+    const conflicts = impacts.reduce((n,i) => n+i.unresolved.length,0);
+    const compatible = impacts.filter(i => i.applied && !i.unresolved.length);
+    const preview = { confirmation, impacts, changes, weeks, count:impacts.filter(i => i.applied).length,
+      changeCount:changes.length, conflicts, canPublish:conflicts === 0,
+      compatibleDrafts:compatible.filter(i => i.draft).length,
+      preserved:impacts.reduce((n,i) => n+i.preserved.length,0), weekCount:weeks.length,
+      sessions };
     if (token !== undefined) {
-      if (token !== confirmation || impacts.some(i => i.problem)) throw conflict();
+      if (token !== confirmation || !preview.canPublish) throw conflict();
+      // Keep the original personal head immutable. Publish the rebased official
+      // snapshot first, then advance the working head without a publication.
       if (rows.length) await persist(tx,scope,rows,randomUUID(),confirmation);
+      if (drafts.length) await persist(tx,scope,drafts,randomUUID(),confirmation);
       await tx.query(`INSERT INTO "AnnualPublication" ("planId",revision,"coachId",competitions)
         SELECT "planId",revision,$2,competitions FROM jsonb_to_recordset($1::jsonb)
         AS x("planId" uuid,revision int,competitions jsonb)`, [JSON.stringify(publications),scope.coachId]);
@@ -504,7 +553,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const weeklyVolumes = new Map(data.volumes.map(v => [v.week,v.volume]));
     const season: Season = {
       ...await publicationState(tx, planId),
-      affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data).affected).length,
+      affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes,
       volumes:weeks.map(w => ({
         week:w.start, volume:weeklyVolumes.get(w.start) ?? plannedVolume(current,w)

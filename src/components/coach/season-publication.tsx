@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Users, Check, CircleAlert, Info, Send, X } from "lucide-react";
+import { AlertTriangle, ShieldCheck, ChevronRight, ChevronDown, CircleCheck, Layers, Check, CircleAlert, Info, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { sectionNames } from "./season-format";
 import { useDraftNotice } from "./use-season-editor";
@@ -12,12 +12,94 @@ import styles from "./annual-season.module.css";
 export type Modal = "history" | "publish" | "competition";
 
 type Review = NonNullable<Awaited<ReturnType<typeof reviewPublication>>["preview"]>;
+type Person = Review["impacts"][number];
 
-function describe(value: unknown): string {
-  if (value == null) return "Absent";
-  if (typeof value !== "object") return String(value);
-  return Object.entries(value).filter(([k]) => !["id","blockId"].includes(k))
-    .map(([k,v]) => (k === "volume" ? "Volume " : "") + describe(v)).join(" · ");
+function Avatars({ people }: { people:Person[] }) {
+  return <div className={styles.faces} aria-hidden="true">
+    {people.slice(0,6).map(p => <span key={p.planId} title={p.label}>
+      {p.label.split(" ").filter(Boolean).slice(0,2).map(n => n[0]).join("").toUpperCase()}
+    </span>)}
+    {people.length > 6 && <span>+{people.length-6}</span>}
+  </div>;
+}
+
+function Summary({ review, submit, choices, busy }: {
+  review:Review; busy:boolean; choices:Record<string,string[]>; submit:(next:Record<string,string[]>)=>void
+}) {
+  const [expanded,expand] = useState<"athletes"|"issues"|"weeks">();
+  const { impacts, count, changeCount, conflicts, compatibleDrafts, weekCount, canPublish } = review;
+  const people = impacts.filter(p => p.applied);
+  const blocked = impacts.filter(p => p.unresolved.length);
+  const visible = canPublish ? people : blocked;
+  const panel = canPublish ? "athletes" : "issues";
+  const total = compatibleDrafts || count;
+  const replacements = Object.values(choices).some(list => list.some(c => c.endsWith(":group")));
+  const plural = total === 1 ? "" : "s";
+  const modifications = changeCount === 1 ? "1 modification" : changeCount+" modifications";
+  return <>
+    <div className={styles.numbers} data-blocked={!canPublish}>
+      <span><b>{count}</b>{count === 1 ? "Athlète" : "Athlètes"}</span>
+      <span><b>{changeCount}</b>{changeCount === 1 ? "Modification" : "Modifications"}</span>
+      <span><b>{conflicts}</b>{conflicts === 1 ? "Conflit" : "Conflits"}</span>
+    </div>
+    <section className={styles.athletes} data-blocked={!canPublish}>
+      <div className={styles.line}>
+        {canPublish ? <ShieldCheck/> : <AlertTriangle/>}
+        <div><strong>{canPublish ? total+" "+(compatibleDrafts ? "brouillon"+plural+" individuel"+plural : "plan"+plural+" individuel"+plural)+" compatible"+plural :
+          conflicts+(conflicts === 1 ? " conflit à résoudre" : " conflits à résoudre")}</strong>
+          <p>{canPublish ? replacements ? "Les valeurs choisies seront reprises du groupe. Les autres personnalisations seront conservées." : "Les modifications personnelles seront conservées." :
+            "Vérifiez les valeurs incompatibles avant de publier."}</p></div>
+      </div>
+      {!!visible.length && <div className={styles.rosterLine}>
+        <Avatars people={visible}/>
+        <button type="button" aria-expanded={expanded === panel} onClick={() => expand(expanded === panel ? undefined : panel)}>
+          {canPublish ? "Voir les athlètes" : "Examiner les conflits"}<ChevronRight size={16}/>
+        </button>
+      </div>}
+      {expanded === "athletes" && canPublish && people.map(p => <article key={p.planId}>
+        <strong>{p.label}</strong> · {p.draft ? "Brouillon conservé" : "Mise à jour prévue"}
+        {!!p.custom.length && <p>Personnalisations · {p.custom.map(k => sectionNames[k]).join(", ")}</p>}
+        {!!p.preserved.length && <p>Conservé · {p.preserved.join(", ")}</p>}
+        {p.updates.map(d => <p key={d.id}>{d.kind} · {sectionNames[d.section]} · {d.label}</p>)}
+      </article>)}
+      {expanded === "issues" && blocked.map(p => <article key={p.planId}>
+        <strong>{p.label}</strong>
+        {p.unresolved.map(o => <div key={o.id} className={styles.issue}>
+          <b>{o.element} · {o.field}</b>
+          {p.draft && <p>{o.id.startsWith("draft:") ? "Brouillon personnel" : "Version officielle"}</p>}
+          <p>Individuel · {o.current}</p>
+          <p>Groupe · {o.incoming}</p>
+          {!o.local && !o.group && <p>Corrigez le plan ou son verrouillage, puis actualisez l’aperçu.</p>}
+          {(["local","group"] as const).map(option => o[option] && <button key={option} disabled={busy}
+            onClick={() => submit({ ...choices,[p.planId]:[...(choices[p.planId] ?? []),o.id+":"+option] })}>
+            <strong>{option === "local" ? "Conserver la personnalisation individuelle" : "Utiliser la valeur du groupe"}</strong>
+            {o[option]}
+          </button>)}
+        </div>)}
+      </article>)}
+      {Object.keys(choices).length > 0 && <button disabled={busy} onClick={() => submit({})}>Réinitialiser les choix</button>}
+    </section>
+    <section className={styles.plannedRow}>
+      <div className={styles.line}>
+        <CircleCheck/>
+        <div><strong>{weekCount} {weekCount === 1 ? "semaine déjà planifiée" : "semaines déjà planifiées"}</strong>
+          <p>Les séances existantes sont conservées.</p></div>
+        <button aria-expanded={expanded === "weeks"} onClick={() => expand(expanded === "weeks" ? undefined : "weeks")}>
+          Détails<ChevronRight size={16}/>
+        </button>
+      </div>
+      {expanded === "weeks" && <><p>{weekCount ? review.weeks.map(n => "S"+n).join(" · ") : "Aucune semaine touchée."}</p>
+        {review.sessions?.map(text => <p key={text}>{text}</p>)}</>}
+    </section>
+    <details className={styles.changes}>
+      <summary><Layers size={21}/><strong>Changements du groupe</strong><span>{modifications}</span><ChevronDown size={16}/></summary>
+      {review.changes.map(d => <article key={d.id}>
+        <strong>{d.kind} · {d.section === "competitions" ? d.label : sectionNames[d.section]+" · "+d.label}</strong>
+        {d.fields.map(v => <div key={v.field}><b>{v.field}</b><p>Avant · {v.before}</p><p>Après · {v.after}</p></div>)}
+      </article>)}
+      {!changeCount && <p>Aucune différence avec la dernière version publiée.</p>}
+    </details>
+  </>;
 }
 
 export function GroupPublication({ view, close }: { view:View; close:()=>void }) {
@@ -25,6 +107,7 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
   const ref = useRef<HTMLDialogElement>(null);
   const [review,setReview] = useState<Review>();
   const [choices,choose] = useState<Record<string,string[]>>({});
+  const [publishing,setPublishing] = useState(false);
   const [busy,start] = useTransition();
   const [error,report] = useState("");
   const { notify } = useToast();
@@ -37,7 +120,11 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
     let active = true;
     reviewPublication({ planId,groupId },revision,{}).then(answer => {
       if (!active) return;
-      if (answer.preview) setReview(answer.preview);
+      if (answer.preview) {
+        report("");
+        choose({});
+        setReview(answer.preview);
+      }
       else report(answer.error);
     }).catch(() => { if (active) report("Impossible de charger l’aperçu."); });
     return () => { active = false; dialog.close(); };
@@ -46,6 +133,7 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
   function submit(next: typeof choices, token?: string) {
     if (busy) return;
     report("");
+    setPublishing(!!token);
     start(async () => {
       try {
         const result = await reviewPublication({ planId,groupId },revision,next,token);
@@ -61,73 +149,28 @@ export function GroupPublication({ view, close }: { view:View; close:()=>void })
           "Les plans de "+n+" athlètes ont été actualisés."));
         router.refresh();
       } catch { report("Connexion interrompue. Réessayez."); }
+      finally { setPublishing(false); }
     });
   }
-  const people = review?.impacts ?? [];
-  const conflicts = people.filter(p => p.problem || p.overlaps.length);
-  const count = review?.count ?? 0;
-  const changed = Object.values(choices).some(v => v.length);
-  const issues = conflicts.reduce((n,p) => n + p.overlaps.length + Number(!!p.problem),0);
-  return <dialog ref={ref} className={`${styles.publication} ${styles.groupDialog}`}
-    aria-labelledby="release-title" aria-busy={busy} onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+  const blocked = !!review && !review.canPublish;
+  return <dialog ref={ref} className={styles.groupDialog} aria-labelledby="release-title" aria-busy={busy}
+    onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <header>
-      <Users/>
+      <Send size={23} aria-hidden="true"/>
       <div><h2 id="release-title">Publier les modifications</h2>{plan.label} · {season.structure.name}</div>
-      <button type="button" disabled={busy} aria-label="Fermer" onClick={close}><X size={18}/></button>
+      <button disabled={busy} aria-label="Fermer" onClick={close}><X size={18}/></button>
     </header>
-    <section className={styles.review}>
+    <section className={styles.review} tabIndex={0} aria-label="Aperçu de publication">
       {!review && !error && <p role="status">Analyse des plans liés…</p>}
-      {review && <>
-        <div className={styles.numbers}>
-          <span><b>{count}</b>{count === 1 ? "Athlète concerné" : "Athlètes concernés"}</span>
-          <span><b>{review.changes.length}</b>{review.changes.length === 1 ? "Élément modifié" : "Éléments modifiés"}</span>
-          <span><b>{issues}</b>{issues === 1 ? "Conflit détecté" : "Conflits détectés"}</span>
-        </div>
-        {!people.some(p => p.problem) && !changed &&
-          <p className={styles.preserved}><Check size={17}/>Les personnalisations individuelles seront conservées.</p>}
-        {changed && <p>Seules les sections dont vous avez choisi le remplacement reprendront toutes les valeurs du groupe.</p>}
-        {!!review.weeks.length && <p>Semaines déjà planifiées · {review.weeks.map(w => "S"+w).join(", ")}. Les séances existantes sont conservées.</p>}
-        {conflicts.map(p => <article key={p.planId}>
-          <strong>{p.label}</strong>{!p.applied && " · Plan individuel conservé"}
-          {p.problem && <p role="alert">{p.problem}</p>}
-          {[...new Set(p.overlaps.map(o => o.section))].map(k => <div key={k}>
-            <b>{sectionNames[k]}</b>
-            {p.overlaps.filter(o => o.section === k).map(o => <div key={o.id}>
-              <strong>{o.label}</strong>
-              <p>Individuel · {describe(o.current)}</p>
-              <p>Groupe · {describe(o.incoming)}</p>
-            </div>)}
-            <select disabled={busy} aria-label={p.label+" · "+sectionNames[k]}
-                value={choices[p.planId]?.includes(k) ? "group" : "local"}
-                onChange={e => {
-                  const list = (choices[p.planId] ?? []).filter(v => v !== k);
-                  if (e.target.value === "group") list.push(k);
-                  submit({ ...choices,[p.planId]:list });
-                }}>
-                <option value="local">Conserver la section individuelle</option>
-                <option value="group">Remplacer toute la section par celle du groupe</option>
-              </select>
-          </div>)}
-        </article>)}
-        {!!count && <details><summary>Voir {count === 1 ? "l’athlète concerné" : "les "+count+" athlètes concernés"}</summary>
-          {people.filter(p => p.applied).map(p => <div className={styles.member} key={p.planId}>
-            <b>{p.label.split(" ").filter(Boolean).map(n => n[0]).slice(0,2).join("")}</b>
-            <div><strong>{p.label}</strong> · {p.problem ? "Bloqué" : p.overlaps.length ? "Conflit traité" : "Mise à jour prévue"}
-              {!!p.custom.length && <p>{p.custom.length} section(s) personnalisée(s) conservée(s) · {p.custom.map(k => sectionNames[k]).join(", ")}</p>}
-              {p.updates.map(d => <p key={d.id}>{d.kind} · {sectionNames[d.section]} · {d.label}</p>)}
-            </div>
-          </div>)}
-        </details>}
-        {!!review.changes.length && <details><summary>Changements du groupe</summary>
-          {review.changes.map(d => <p key={d.id}>{d.kind} · {sectionNames[d.section]} · {d.label}</p>)}
-        </details>}
-      </>}
+      {review && <Summary review={review} choices={choices} submit={submit} busy={busy}/>}
       {error && <p role="alert">{error} <button disabled={busy} onClick={() => submit({})}>Actualiser l’aperçu</button></p>}
     </section>
     <footer>
-      <button disabled={busy} onClick={close}>Annuler</button>
-      <button className={styles.publish} disabled={busy || !!error || !review || people.some(p => p.problem)}
-        onClick={() => submit(choices,review?.confirmation)}>Confirmer la publication</button>
+      <span role="status" data-blocked={blocked || !!error}>{error ? "Analyse à reprendre" : busy || !review ? "Vérification…" :
+        blocked ? "Publication bloquée" : "Prêt à publier"}</span>
+      <button autoFocus disabled={busy} onClick={close}>Annuler</button>
+      <button className={styles.publish} disabled={busy || !!error || !review?.canPublish}
+        onClick={() => submit(choices,review?.confirmation)}>{publishing ? "Publication…" : "Publier"}</button>
     </footer>
   </dialog>;
 }
