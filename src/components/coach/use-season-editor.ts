@@ -1,6 +1,6 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { saveSeason, updatePublication } from "@/app/coach/planification/season-actions";
+import { undoDraft, saveSeason, updatePublication } from "@/app/coach/planification/season-actions";
 import type { Structure } from "@/app/coach/planification/configuration/periods";
 import { useToast } from "@/components/ui/toast-provider";
 import { checkStructure } from "@/lib/annual-plan/structure";
@@ -8,7 +8,25 @@ import type { View } from "./season-timeline";
 import type { Panel } from "./season-editor";
 
 type History = { revision: number; past: Structure[]; future: Structure[] };
+export function useDraftNotice() {
+  const { notify } = useToast();
+  const router = useRouter();
+  return (data: { planId:string; groupId:string; expected:number; requestId:string }, reversible = true) => {
+    const message = "Modification enregistrée. Le plan officiel reste inchangé.";
+    if (!reversible) return notify(message,"success",{ draft:true });
+    notify(message,"success",{
+      label:"Annuler", draft:true, onClick:async () => {
+        const ok = await undoDraft({ groupId:data.groupId,planId:data.planId },data.expected+1,data.requestId).catch(() => false);
+        if (!ok) return notify("Annulation impossible. Vérifiez la dernière version du plan.","error");
+        notify("Modification annulée.");
+        router.refresh();
+      }
+    });
+  };
+}
+
 export function useSeasonEditor({ plan,season,state }: View) {
+  const recorded = useDraftNotice();
   const [panel, show] = useState<Panel>();
   const [active, select] = useState(state.block?.id);
   const open = !season.locked && !season.archived;
@@ -50,7 +68,7 @@ export function useSeasonEditor({ plan,season,state }: View) {
     if (locked || next === structure) return;
     try {
       const weeks = checkStructure(season,next,state.weeks);
-      if (weeks.length && !window.confirm("Semaines déjà planifiées · " + weeks.map(n => "S" + n).join(", ") +
+      if (plan.athleteId && weeks.length && !window.confirm("Semaines déjà planifiées · " + weeks.map(n => "S" + n).join(", ") +
         ". Les activités et les compétitions conserveront leurs dates. Continuer ?")) return;
     } catch (e) {
       warn((e as Error).message);
@@ -71,12 +89,9 @@ export function useSeasonEditor({ plan,season,state }: View) {
         warn(result.error?.startsWith("Conflit ") ? result.error : "Impossible d’enregistrer les modifications. Réessayez.");
         return;
       }
-      if (result.preview) {
-        show({ kind:"edit", publication:{ data, preview:result.preview, saved } });
-        return;
-      }
       saved(result.saved.revision);
-      notify("Plan annuel mis à jour");
+      if (plan.athleteId) notify("Plan annuel mis à jour");
+      else recorded(data);
       router.refresh();
     });
   }

@@ -168,7 +168,7 @@ test("annual plans on a populated disposable database", async t => {
   let full = true;
   let queries = 0;
   const modules: Record<string, unknown> = {
-    "server-only": {}, "node:crypto": { createHash }, "./contracts": contracts, "./preparation": preparationTools, "./sources": sources,
+    "server-only": {}, "node:crypto": { createHash, randomUUID }, "./contracts": contracts, "./preparation": preparationTools, "./sources": sources,
     "@/lib/db": { withTransaction: (work: (tx: unknown) => Promise<unknown>) => db.transaction(tx => work({
       query: (statement: string, args: unknown[]) => {
         queries++;
@@ -1022,7 +1022,7 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(receipt.impacts.length, 2);
     assert.equal((await read({ ...personal, planId: batch.participants[0].planId })).templateId, batch.planId);
   });
-  await t.test("weekly calendar, group preview, links, explicit copy, restrictions and unique session workflow", async () => {
+  await t.test("weekly calendar, group draft, links, explicit copy, restrictions and unique session workflow", async () => {
     const local = fresh();
     const init = { ...publish, ...local, add: publish.add.map(m => ({ ...m, planId: randomUUID() })) };
     await save({ ...init, confirmation: await confirmed(init) });
@@ -1045,10 +1045,8 @@ test("annual plans on a populated disposable database", async t => {
     const extra = { ...model.slots[0], id: "sat", date: "2027-01-02", time: "10:00", planningEventId: undefined,
       equipment: ["1M", "3M"], content: "Éducatifs", volume: 20 };
     const add = { ...owner, change: { kind: "save", slot: extra } };
-    const preview = (await api.changeAnnualWeek(add)).preview!;
-    assert.equal(preview.impacts.length, 2);
-    assert.equal((await week(1)).slots.length, 1);
-    await api.changeAnnualWeek(add, preview.confirmation);
+    assert.ok((await api.changeAnnualWeek(add)).saved);
+    assert.equal((await read({ groupId:local.groupId,planId:init.add[0].planId })).revision,1);
     assert.equal((await week(1)).slots.length, 2);
     assert.equal((await week(1)).total.sessions, 1);
     await assert.rejects(api.changeAnnualWeek({ ...owner, expected: 2, change: { kind: "copy" } }));
@@ -1094,6 +1092,8 @@ test("annual plans on a populated disposable database", async t => {
     } finally {
       await db.query('DELETE FROM "TrainingSession" WHERE id=$1', [created]);
     }
+    const release = await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },4);
+    await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },4,{},release.confirmation);
     const personal = (await api.listAnnualPlans()).find(o => o.planId === init.add[0].planId)!;
     const personalWeek = async () => (await api.readAnnualWeek(personal, { week: "1" })).calendar;
     const apply = async (change: unknown) => {
@@ -1165,7 +1165,7 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await api.readPublishedSeason(key,1)).structure.name,model.structure.name);
     assert.equal((await api.readPublishedSeason(key,2)).structure.name,"Été");
   });
-  await t.test("season editor checks goals, access, group confirmation and local overrides", async () => {
+  await t.test("season editor checks goals, access, deferred publication and local overrides", async () => {
     const root = fresh();
     const attached = { athleteId:"a", planId:randomUUID(), effectiveFrom:model.structure.start };
     const proposal = { ...root, expected:0, action:"publish", sections:model, add:[attached] };
@@ -1192,22 +1192,24 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(own.saved?.revision,2);
     const collective = { ...owner, requestId:randomUUID(), expected:1,
       structure:{ ...model.structure, name:"Collectif" }, goals:[{ ...goal, id:"team-goal", evaluationId:undefined, kind:"OUTCOME" }] };
-    const preview = (await api.changeAnnualSeason(collective)).preview!;
+    assert.equal((await api.changeAnnualSeason(collective)).saved.revision,2);
+    assert.equal((await read(child)).revision,2);
+    const preview = await api.publishGroupSeason(owner,2);
     assert.equal(preview.impacts[0].custom.join(),"structure");
+    assert.equal(preview.impacts[0].overlaps.length,1);
     await api.manageAnnualSeason(child,2,"lock");
-    await assert.rejects(api.changeAnnualSeason(collective,preview.confirmation),/verrouillé/);
-    assert.equal((await read(owner)).revision,1);
+    await assert.rejects(api.publishGroupSeason(owner,2,{},preview.confirmation),/Conflit/);
+    assert.equal((await read(owner)).revision,2);
+    const blocked = await api.publishGroupSeason(owner,2);
+    assert.match(blocked.impacts[0].problem ?? "",/verrouillé/);
+    await assert.rejects(api.publishGroupSeason(owner,2,{},blocked.confirmation),/Conflit/);
     await api.manageAnnualSeason(child,2,"unlock");
-    assert.equal((await read(owner)).revision,1);
-    await assert.rejects(api.changeAnnualSeason({ ...collective, goals:[] },preview.confirmation), /Conflit/);
-    assert.equal((await api.changeAnnualSeason(collective,preview.confirmation)).saved?.revision,2);
+    await api.publishGroupSeason(owner,2,{},preview.confirmation);
     const linked = await read(child);
-    await api.manageAnnualSeason(owner,2,"publish");
-    await api.manageAnnualSeason(child,linked.revision,"publish");
     const pinned = await api.readPublishedSeason(child,linked.revision);
     assert.equal(pinned.templateRevision,2);
     assert.deepEqual(pinned.structure.blocks,custom.blocks);
-    await api.manageAnnualSeason(child,linked.revision,"unlock");
+    await api.manageAnnualSeason(owner,2,"unlock");
     assert.deepEqual(linked.data.structure.blocks,custom.blocks);
     assert.deepEqual((await read(owner)).data.structure.blocks,model.structure.blocks);
     assert.deepEqual(linked.data.competitions,model.competitions);
@@ -1219,6 +1221,93 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(api.changeAnnualSeason(change), /Conflit/);
     await api.changeAnnualSeason({ ...child, expected:linked.revision, requestId:randomUUID(), goals:[] });
     assert.equal((await read(child)).goals.length,0);
+  });
+
+  await t.test("group volume and goal undo only applies to the last unpublished request", async () => {
+    const root = fresh();
+    const key = { groupId:root.groupId,planId:root.planId };
+    const proposal = { ...publish,...root,add:[] };
+    await save({ ...proposal,confirmation:await confirmed(proposal) });
+    const change = { ...key, expected:1, requestId:randomUUID(), volumes:[{ week:"2027-01-04",volume:0 }],
+      goals:[{ ...goal, evaluationId:undefined }] };
+    await api.changeAnnualSeason(change);
+    const draft = await read(key);
+    assert.equal(draft.data.volumes[0].volume,0);
+    assert.equal(draft.data.commonGoals.length,1);
+    assert.equal((await api.publishGroupSeason(key,2)).count,0);
+    await assert.rejects(api.undoGroupDraft(key,2,randomUUID()),/Conflit/);
+    assert.equal(await api.undoGroupDraft(key,2,change.requestId),3);
+    assert.equal((await read(key)).data.volumes[0].volume,50);
+    assert.equal((await read(key)).data.commonGoals.length,0);
+    await assert.rejects(api.undoGroupDraft(key,2,change.requestId),/Conflit/);
+    const final = { ...change, expected:3,requestId:randomUUID() };
+    await api.changeAnnualSeason(final);
+    const preview = await api.publishGroupSeason(key,4);
+    await api.publishGroupSeason(key,4,{},preview.confirmation);
+    await api.manageAnnualSeason(key,4,"unlock");
+    await assert.rejects(api.undoGroupDraft(key,4,final.requestId),/Conflit/);
+  });
+
+  await t.test("five isolated group drafts, two releases, explicit inheritance and transactional rollback", async () => {
+    const root = fresh();
+    const owner = { groupId:root.groupId, planId:root.planId };
+    const seed = { ...publish, ...root, add:publish.add.map(m => ({ ...m,planId:randomUUID() })) };
+    await save({ ...seed,confirmation:await confirmed(seed) });
+    const children = seed.add.map(m => ({ ...owner,planId:m.planId }));
+    const release = async (revision: number) => {
+      const before = await api.publishGroupSeason(owner,revision);
+      return api.publishGroupSeason(owner,revision,{},before.confirmation);
+    };
+    assert.equal((await release(1)).count,2);
+    await assert.rejects(release(1),/Conflit/);
+    const edit = { ...owner,expected:1,requestId:randomUUID(),structure:model.structure };
+    await assert.rejects(api.changeAnnualSeason(edit),/verrouillé/);
+    await api.manageAnnualSeason(owner,1,"unlock");
+    let structure = { ...model.structure, blocks:[] as typeof model.structure.blocks };
+    for (let i=0; i<5; i++) {
+      const day = "2027-01-0"+(i+1);
+      structure = { ...structure, blocks:[...structure.blocks,{ id:"new-"+i,name:"Bloc "+i,start:day,end:day,phases:[] }] };
+      const update = { ...edit,expected:i+1,requestId:randomUUID(),structure };
+      assert.equal((await api.changeAnnualSeason(update)).saved.revision,i+2);
+      assert.equal((await api.changeAnnualSeason(update)).saved.revision,i+2);
+      assert.equal((await read(owner)).data.structure.blocks.length,i+1);
+      for (const child of children) assert.equal((await read(child)).revision,2);
+    }
+    const check = await api.publishGroupSeason(owner,6);
+    assert.equal(check.count,2);
+    assert.equal(check.changes.length,7);
+    assert.equal((await api.readPublishedSeason(children[1],2)).templateRevision,1);
+    await api.changeAnnualSeason({ ...children[0],requestId:randomUUID(),expected:2,structure:{ ...model.structure,name:"Locale" } });
+    await assert.rejects(api.publishGroupSeason(owner,6,{},check.confirmation),/Conflit/);
+    assert.equal((await read(children[1])).revision,2);
+    await api.manageAnnualSeason(children[0],3,"publish");
+    await api.manageAnnualSeason(children[0],3,"unlock");
+    const preserve = await api.publishGroupSeason(owner,6);
+    assert.equal(preserve.count,1);
+    const decisions = { [children[0].planId]:["structure"] };
+    const accept = await api.publishGroupSeason(owner,6,decisions);
+    assert.equal(accept.count,2);
+    await assert.rejects(api.publishGroupSeason(owner,6,decisions,preserve.confirmation),/Conflit/);
+    full = false;
+    try { await assert.rejects(api.publishGroupSeason(owner,6,decisions,accept.confirmation),/FORBIDDEN/); }
+    finally { full = true; }
+    await db.exec(`CREATE FUNCTION abort_release() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'interruption'; END $$;
+      CREATE TRIGGER abort_release BEFORE INSERT ON "AnnualPublication" FOR EACH ROW EXECUTE FUNCTION abort_release();`);
+    try {
+      await assert.rejects(api.publishGroupSeason(owner,6,decisions,accept.confirmation),/interruption/);
+      assert.equal((await read(children[0])).revision,3);
+      assert.equal((await read(children[1])).revision,2);
+      await assert.rejects(api.readPublishedSeason(owner,6));
+    } finally {
+      await db.exec('DROP TRIGGER abort_release ON "AnnualPublication"; DROP FUNCTION abort_release();');
+    }
+    await api.publishGroupSeason(owner,6,decisions,accept.confirmation);
+    await assert.rejects(api.publishGroupSeason(owner,6,decisions,accept.confirmation),/Conflit/);
+    assert.equal((await api.readPublishedSeason(children[0],4)).structure.blocks.length,5);
+    assert.equal((await api.readPublishedSeason(children[0],3)).structure.name,"Locale");
+    assert.equal((await api.readPublishedSeason(children[1],3)).templateRevision,6);
+    assert.equal((await api.readPublishedSeason(owner,1)).structure.blocks.length,1);
   });
 
   await t.test("confirmed deletion frees the same group, members and dates without touching unrelated plans", async () => {

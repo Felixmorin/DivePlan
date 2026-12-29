@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { useDraftNotice } from "./use-season-editor";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ChevronLeft, ChevronRight, Copy, Plus, X } from "lucide-react";
 import Link from "@/components/ui/app-link";
@@ -129,11 +130,11 @@ function GoalForm({ goal, data, submit }: { goal?: Goal; data: Calendar; submit:
   </form>;
 }
 
-function Confirmation({ preview, command, options, confirm }: {
-  preview: Preview; command: WeekCommand; options: PlanOption[]; confirm: () => void;
+function Confirmation({ preview, command, confirm }: {
+  preview: Preview; command: WeekCommand; confirm: () => void;
 }) {
   const { change } = command;
-  const blocked = preview.impacts.some(i => i.problem) || !!preview.copies.length && preview.copies.every(c => c.reason);
+  const blocked = !!preview.copies.length && preview.copies.every(c => c.reason);
   const title = change.kind === "copy" ? "Copier vers la semaine " + change.destination :
     change.kind === "schedule" ? "Créer un horaire de groupe et ouvrir Séances" :
     change.kind === "remove" ? "Supprimer ce créneau du plan" : change.kind === "removeGoal" ? "Supprimer cet objectif" :
@@ -153,19 +154,15 @@ function Confirmation({ preview, command, options, confirm }: {
       <strong> · {c.reason ?? "Disponible"}</strong></p>)}
     {preview.inherited && <p>Cette modification personnalisera l’ensemble des créneaux de la saison pour cet athlète.</p>}
     {!!preview.skipped && <p>{preview.skipped} créneau(x) du modèle sans affectation seront exclus de cette personnalisation.</p>}
-    {!!preview.impacts.length && <section>
-      <h3>Publication collective · {preview.impacts.length} athlètes</h3>
-      {preview.impacts.map(i => <p key={i.planId}>{options.find(o => o.planId === i.planId)?.label ?? "Athlète"}
-        {" · "}{i.effectiveFrom} au {i.end} · {i.problem ?? (i.custom.includes("slots") ? "Créneaux personnalisés conservés" : "Hérité")}</p>)}
-    </section>}
     {blocked && <p role="alert">Corrigez les conflits ou choisissez une autre destination.</p>}
     <Button disabled={blocked} onClick={confirm}>Confirmer</Button>
   </div>;
 }
 
-export function AnnualWeek({ data, plan, state, options }: Props & { options: PlanOption[] }) {
+export function AnnualWeek({ data, plan, state }: Props & { options: PlanOption[] }) {
   const { week, slots, total, restrictions } = data;
   const router = useRouter();
+  const recorded = useDraftNotice();
   const modal = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [extra, show] = useState<string[]>([]);
@@ -192,6 +189,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
       if (!answer.result) return setError(answer.error);
       if (answer.result.preview) return setReview({ command, preview: answer.result.preview });
       modal.current?.close();
+      if (!plan.athleteId) recorded(command,!answer.result.eventId);
       if (answer.result.eventId) router.push(createUrl(answer.result.eventId));
       else if (command.change.kind === "copy") router.push(href(command.change.destination));
       else router.refresh();
@@ -306,7 +304,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
       <button className={css.close} aria-label="Fermer" disabled={busy} onClick={() => modal.current?.close()}><X size={18} /></button>
       <fieldset disabled={busy} key={editor?.kind}>
         {review ? <>
-          <Confirmation {...review} options={options} confirm={() => send(review.command, review.preview.confirmation)} />
+          <Confirmation {...review} confirm={() => send(review.command, review.preview.confirmation)} />
           <button onClick={() => setReview(undefined)}>Retour</button>
         </> : editor?.kind === "copy" ? <form onSubmit={e => {
           e.preventDefault();

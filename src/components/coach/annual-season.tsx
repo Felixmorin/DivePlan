@@ -5,7 +5,7 @@ import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, ArrowRight, Pencil } from "lucide-react";
 import { Highlights, GoalsAndResults } from "./season-summary";
-import { PublicationDialog, type Modal } from "./season-publication";
+import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Check, Download, Plus, Users } from "lucide-react";
 import Link from "@/components/ui/app-link";
@@ -126,7 +126,7 @@ export function SeasonView(props: Props) {
     <Toolbar view={props} show={show}/>
     <div className={styles.titleLine} aria-busy={pending}>
       <h1>Plan de saison</h1>
-      <span className={styles.badge}>{status}</span>
+      <span className={styles.badge} data-official={published} data-draft={!!official && !published}>{status}</span>
       <div className={styles.actions} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(undefined); }}
         onKeyDown={e => { if (e.key === "Escape") setMenu(undefined); }}>
         <button disabled={unavailable} aria-pressed={!open} onClick={() => toggle()}>
@@ -157,7 +157,11 @@ export function SeasonView(props: Props) {
         </div>
       </div>
     </div>
-    {modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)} show={show}/>}
+    {!plan.athleteId && !published && !season.archived && <p className={styles.affected}>
+      {season.affected} {season.affected === 1 ? "athlète concerné" : "athlètes concernés"} à la prochaine publication
+    </p>}
+    {modal === "publish" && !plan.athleteId ? <GroupPublication view={props} close={() => display(undefined)}/> :
+      modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
     <Highlights view={view}/>
     <Timeline view={props} edit={edit} editor={editor} preview={preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>

@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { Check, Info, TriangleAlert, X } from "lucide-react";
 
 type ToastKind = "success" | "error" | "info";
-type ToastMessage = { id: number; message: string; kind: ToastKind; action?: { label: string; onClick: () => void } };
+type ToastAction = { label:string; onClick:()=>void; draft?:boolean } | { draft:true; label?:never; onClick?:never };
+type ToastMessage = { id: number; message: string; kind: ToastKind; action?: ToastAction };
 type ToastContextValue = { notify: (message: string, kind?: ToastKind, action?: ToastMessage["action"]) => void };
 const ToastContext = createContext<ToastContextValue | null>(null);
 
@@ -20,8 +21,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const notify = useCallback((message: string, kind: ToastKind = "success", action?: ToastMessage["action"]) => {
     const id = Date.now() + Math.random();
-    setToasts((items) => [...items.slice(-2), { id, message, kind, action }]);
-    window.setTimeout(() => setToasts((items) => items.filter((item) => item.id !== id)), 4500);
+    setToasts((items) => [...items.filter(t => !t.action?.draft).slice(-2), { id, message, kind, action }]);
+    window.setTimeout(() => setToasts((items) => items.filter((item) => item.id !== id)), action?.draft ? 4000 : 4500);
   }, []);
   const context = useMemo(() => ({ notify }), [notify]);
 
@@ -49,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return <div key={toast.id} role={toast.kind === "error" ? "alert" : "status"} className={`pointer-events-auto flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm font-semibold shadow-lg motion-safe:animate-[toast-in_180ms_ease-out] ${color}`}>
           <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1">{toast.message}</span>
-          {toast.action && <button type="button" className="shrink-0 underline underline-offset-2" onClick={toast.action.onClick}>{toast.action.label}</button>}
+          {toast.action?.label && <button type="button" className="shrink-0 underline underline-offset-2" onClick={() => { setToasts(items => items.filter(i => i.id !== toast.id)); toast.action?.onClick?.(); }}>{toast.action.label}</button>}
           <button type="button" aria-label="Fermer la notification" className="grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-black/5" onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}><X className="h-4 w-4" /></button>
         </div>;
       })}

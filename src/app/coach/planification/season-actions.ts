@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
 import type { SeasonUpdate } from "@/lib/annual-plan/contracts";
-import { preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
+import { undoGroupDraft, publishGroupSeason, type Decisions, preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
 
 export async function competitionChoices(groupId: string, start: string, end: string) {
   return (await preparationContext(groupId,start,end)).meets;
@@ -27,12 +27,31 @@ export async function consultPublication(plan: Identity, revision: number) {
   return readPublishedSeason(plan,revision);
 }
 
-export async function saveSeason(change: SeasonUpdate, token?: string) {
+export async function undoDraft(plan: Identity, revision: number, requestId: string) {
   try {
-    if (token !== undefined && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))) {
-      return { error: "Confirmation invalide. Reprenez la prévisualisation." };
-    }
-    const result = await changeAnnualSeason(change, token);
+    await undoGroupDraft(plan,revision,requestId);
+    revalidatePath(route);
+    return true;
+  } catch (error) {
+    unstable_rethrow(error);
+    return false;
+  }
+}
+
+export async function reviewPublication(plan: Identity, revision: number, decisions: Decisions, token?: string) {
+  try {
+    const preview = await publishGroupSeason(plan,revision,decisions,token);
+    if (token !== undefined) revalidatePath(route);
+    return { preview };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error:"Publication impossible. Actualisez l’aperçu et vérifiez les versions et vos droits." };
+  }
+}
+
+export async function saveSeason(change: SeasonUpdate) {
+  try {
+    const result = await changeAnnualSeason(change);
     if (result.saved) revalidatePath(route);
     return result;
   } catch (error) {

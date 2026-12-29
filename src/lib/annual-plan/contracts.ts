@@ -63,8 +63,9 @@ export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
-  requestId: uuid, expected: version, structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional()
-}).refine(c => c.structure || c.goals || c.competitions, "Modification vide.");
+  requestId: uuid, expected: version, structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
+  volumes: sections.shape.volumes.optional()
+}).refine(c => c.structure || c.goals || c.competitions || c.volumes, "Modification vide.");
 export type SeasonUpdate = z.infer<typeof seasonUpdate>;
 export const publication = z.strictObject({
   ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,

@@ -7,6 +7,8 @@ export type Session = { sourceId?: string; date: string; pool: boolean; dryland:
 export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;
 export type Season = {
+  affected: number;
+  volumeTargets: Sections["volumes"];
   locked: boolean;
   archived: boolean;
   publications: { revision: number; publishedAt: string; author: string }[];
