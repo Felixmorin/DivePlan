@@ -313,12 +313,18 @@ html:has(.shell dialog[open]) { overflow: hidden; }
 }
 
 @media (min-width: 1024px) {
-  .shell[data-width="wide"] { --rail: 252px; }
+  .shell[data-width="wide"] { --rail: 224px; }
 }
 @media (min-width: 1280px) {
-  .shell:not([data-width="compact"]) { --rail: 252px; }
+  .shell:not([data-width="compact"]) { --rail: 224px; }
 }
 
+@container sidebar (min-width: 181px) {
+  .row { height: 38px; gap: 10px; padding-inline: 12px; }
+  .group h2 { margin: 0 0 2px 12px; }
+  .group + .group { margin-top: 12px; }
+  .header { margin-bottom: 10px; }
+}
 @container sidebar (max-width: 180px) {
   .brand strong, .header .collapse, .group h2, .row span, .profile > :not(.avatar) { display: none; }
   .header { flex-direction: column; margin: 0 -8px 8px; gap: 4px; }
