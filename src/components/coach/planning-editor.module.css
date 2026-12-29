@@ -3,28 +3,35 @@
   align-self:start;
   top:0;
   z-index:15;
-  height:100dvh; max-height:100dvh;
+  /* The coach page has 1rem of top padding before the season. */
+  height:calc(100dvh - 1rem);
+  box-sizing:border-box;
   width:100%;
   max-width:440px;
   min-width:0;
-  overflow:hidden;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-width:thin;
+  scroll-padding-block:80px 140px;
   background:white;
   border-left:1px solid var(--border);
-  display:grid;
-  grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto minmax(0,1fr) auto;
+  display:flex;
+  flex-direction:column;
   color:var(--ink);
   font-size:14px;
   line-height:1.4;
   --link:#007a69;
   --pad:20px;
 }
-.panel > header,.panel > footer { position:relative; padding:16px var(--pad); background:white }
+.panel > header,.panel > footer { position:sticky; flex:none; z-index:2; padding:16px var(--pad); background:white }
 .panel > header,.panel h3,.panel button,.row,.controls,.card,.tags,.duration,.panel footer p {
   display:flex;
   align-items:center;
   gap:8px;
 }
+.panel > header { top:0; z-index:3 }
+.panel > footer { bottom:0 }
 .panel > header > div:first-child { flex:1; min-width:0 }
 .panel nav { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px }
 .panel nav button { display:inline; min-height:0; color:var(--link); font-size:inherit }
@@ -35,7 +42,7 @@
 .panel button[aria-expanded] { border:1px solid var(--border) }
 .panel svg { width:17px; height:17px; flex:none }
 .panel .delete { position:absolute; right:52px; top:54px; background:white; color:#a52724; border:1px solid var(--border); padding:0 12px; z-index:1 }
-.body { outline:none; overflow:auto; overscroll-behavior:contain; padding:2px var(--pad) 20px; scrollbar-width:thin }
+.body { flex:1 0 auto; min-width:0; padding:2px var(--pad) 20px }
 .body fieldset,.body form,.group,.panel section { display:grid; grid-template-columns:minmax(0,1fr); margin:0; min-width:0; padding:0; gap:12px; border:none }
 .panel fieldset > :is(section,.group,details) { border-top:1px solid var(--border); margin-top:8px; padding-top:16px }
 .panel h3 { font-size:15px; font-weight:600; justify-content:space-between; margin:0; min-height:24px; letter-spacing:-.02em }
@@ -47,7 +54,8 @@
 }
 .panel .body textarea { height:60px; resize:vertical; padding-block:7px }
 .panel :is(input,select,textarea):user-invalid { border-color:#c33831 }
-.panel :focus-visible:not(.body) { outline:2px solid var(--green); outline-offset:1px }
+.panel :focus-visible { outline:2px solid var(--green); outline-offset:1px }
+.panel:focus-visible { outline-offset:-2px }
 .body :disabled { opacity:.75 }
 .panel .body a,.panel u { color:var(--link); font-weight:500; text-decoration:underline; text-underline-offset:3px }
 .panel small,.panel p { display:block; margin:0; color:var(--muted); font-size:12px }
@@ -81,7 +89,7 @@
 .controls button:nth-child(2) { color:white; background:var(--accent); border-color:transparent }
 .controls button:nth-child(2):enabled:hover { background:#d63d27 }
 @media(max-width:900px) {
-  .panel { position:fixed; inset:0; width:100dvw; max-width:none; z-index:100; border:0; --pad:clamp(12px,4vw,20px) }
+  .panel { position:fixed; inset:0; height:100dvh; width:100dvw; max-width:none; z-index:100; border:0; --pad:clamp(12px,4vw,20px) }
   .panel .body input { padding-inline:5px }
 }
 @media(prefers-reduced-motion:no-preference) {

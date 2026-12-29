@@ -105,7 +105,7 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
   const [closing,close] = useState(false);
   const [menu,setMenu] = useState(false);
   const [removed,remove] = useState(false);
-  const body = useRef<HTMLDivElement>(null);
+  const scrollPanel = useRef<HTMLElement>(null);
   const router = useRouter();
   const recorded = useDraftNotice();
   const [id] = useState(() => crypto.randomUUID());
@@ -184,7 +184,7 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
   const canSave = dirty && !locked && !invalid && (valid || removed);
   const dateError = kind === "edit" && !removed && (invalid || error);
   useEffect(() => {
-    body.current?.focus({ preventScroll:true });
+    scrollPanel.current?.focus({ preventScroll:true });
   },[]);
   useEffect(() => {
     preview(changed && !invalid && !removed ? structure : undefined);
@@ -453,7 +453,7 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
     }
   }
   const canRemove = !add && !removed && (goal || (kind === "edit" && block));
-  return <aside className={styles.panel} aria-labelledby="editor-title" data-closing={closing}>
+  return <aside ref={scrollPanel} tabIndex={-1} className={styles.panel} aria-labelledby="editor-title" data-closing={closing}>
     <header>
       <div><nav aria-label="Fil d’Ariane">
         <button onClick={() => go({kind:"edit"})}>Saison</button>
@@ -466,7 +466,7 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
       </div>}
       <button aria-label="Fermer" disabled={saving} onClick={() => request(dismiss)}><X/></button>
     </header>
-    <div ref={body} tabIndex={-1} className={styles.body}
+    <div className={styles.body}
       onChange={e => {
         setError("");
         if (goal) {
