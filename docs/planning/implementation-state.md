@@ -323,3 +323,9 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 - annual-plan/weekly-volume.ts et block.ts. Le volume réalisé reprend la durée du calendrier lié dans le club et le groupe autorisés, puis celle de la séance si la durée du calendrier est absente. Même règle que pour la liste des séances et la fiche athlète. Aucun changement aux enregistrements.
 - Saison htrt, semaine 5 du 28 septembre au 4 octobre 2026. L’historique individuel et les durées affichées donnent 531 minutes sur quatre séances. Le graphique déployé indique 1 922 minutes. Vérification du graphique après déploiement à faire.
 - annual-plan.test.ts, 34 tests réussis dont durée modifiée au calendrier et durée de secours, TypeScript sans émission et ESLint ciblé réussis. Étape suivante 37.
+
+## Étape 37 — Volume hebdomadaire combiné
+
+- season-volume.tsx, season-timeline.tsx et season-dashboard.module.css. Courbes SVG du plan effectif et des répétitions réalisées, bandes à 25 % pour les séances, deux échelles dynamiques. Une cible de survol et de navigation par semaine. Les coordonnées, le repère du jour et le défilement sont communs à la frise.
+- weekly-volume.ts et annual-plan.test.ts. Protection contre les relevés futurs, zéro séance en cas d’absence explicite, volume inconnu en l’absence de relevés. Somme des moyennes par séance pour le groupe. Aucun changement de schéma ni de dépendance.
+- 312 tests réussis avec server-only redirigé vers son export serveur et URL locale de test, TypeScript sans émission, ESLint ciblé et diff vérifiés. Rendu React isolé et contrôle des dimensions dans Chrome à 390, 768, 1 440 et 1 920 px. Parcours coach connecté à vérifier. Étape suivante 38.

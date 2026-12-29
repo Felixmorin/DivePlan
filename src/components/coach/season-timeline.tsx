@@ -235,10 +235,10 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
     <div role="status" className={css.feedback}>{feedback}</div>
     <div className={css.scroll} ref={viewport} tabIndex={0} role="region" aria-label="Frise de la saison">
       <div className={css.axis} style={{minWidth:164 + Math.max(365,days/7*size)}}>
-        <div className={css.grid} data-weekly={!volumeOnly} aria-hidden>
+        <div className={css.grid} aria-hidden>
           {labels.map(day => <i key={day} style={{left:coordinate(day)*100+"%"}}/>)}
-          {!volumeOnly && season.weekly.slice(1).map(w =>
-            <i key={"week-"+w.key} className={css.weekLine} style={{left:coordinate(w.start)*100+"%"}}/>
+          {season.weekly.slice(1).map(w =>
+            <i key={"week-"+w.key} className={css.weekLine} data-volume-only={volumeOnly} style={{left:coordinate(w.start)*100+"%"}}/>
           )}
           {cursor != null && <time style={{left:cursor+"%"}}><b style={{transform:"translateX(-"+cursor+"%)"}}>{date(today,false)}</b></time>}
         </div>
@@ -287,7 +287,7 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
           {markers.length ? markers : <em>Aucune compétition assignée</em>}
         </div>
         </>}
-        <WeeklyVolume trigger={trigger} weekHint={weekHint} rows={season.weekly} position={position} today={today} group={!view.plan.athleteId}
+        <WeeklyVolume trigger={trigger} rows={season.weekly} position={position} today={today} group={!view.plan.athleteId}
           open={week => show({kind:"week",week})} track={track}/>
         <strong/><nav className={css.weeks} aria-label="Semaines de la saison">
           {weeks.map(w => <button key={w.start} style={position(w)} onClick={() => show({kind:"week",week:w.start})} aria-pressed={selection?.kind === "week" && selection.week === w.start} {...trigger("nav-"+w.number, () => weekHint(w))}

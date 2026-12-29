@@ -122,7 +122,7 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
       const day = match.date ?? slot.date;
       if (!inside(day,period) || period.start > today) continue;
       const fact = match.sessionId && bySession.get(match.sessionId);
-      if (!fact || day > today) {
+      if (!fact || fact.date > today || day > today) {
         partial = true;
         continue;
       }
@@ -134,14 +134,16 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
     }
     // Session history also covers training before a slot was linked. Use each
     // session once, even when the plan already contains its completion.
-    const recorded = history.filter(row => inside(row.date,period));
+    const recorded = history.filter(row => row.date <= today && inside(row.date,period));
     const activities = recorded.filter(row => row.id !== null);
     const unlinkedDives = activities.some(row => row.average != null && row.id !== null && !seen.has(row.id));
     const historicalIds = new Set(activities.map(row => row.id));
     const linkedOnly = done.filter(f => !historicalIds.has(f.id));
     const sessions = activities.length + linkedOnly.length;
-    const measured = sessions > 0 || absent;
+    const measured = sessions > 0 || absent || recorded.some(row => row.absences > 0);
     const pool = done.filter(f => f.pool > 0);
+    // Targets are per athlete. Sum session means, including manual daily means,
+    // so roster size does not multiply the weekly volume.
     const volumes = recorded.flatMap(row => row.average == null ? [] : [row.average]);
     for (const f of linkedOnly) {
       if (f.pool && f.recorded && f.dives != null) volumes.push(f.dives / f.recorded);
