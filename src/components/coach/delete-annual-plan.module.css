@@ -75,6 +75,17 @@
 .summary div { padding-left: 17px; border-left: 1px solid #8b9bb0 }
 .summary strong { display: block; font-size: 21px; line-height: 1.25; letter-spacing: -.025em }
 .summary p { color: #48576c; margin-top: 2px }
+.choice { border:0; padding:0; margin:0; min-width:0 }
+.choice legend { font-weight:650; margin-bottom:8px; font-size:16px }
+.choice label {
+  display:flex; align-items:flex-start; gap:12px; padding:12px;
+  border:1px solid #cedbe6; border-radius:9px; cursor:pointer; font-size:16px; font-weight:600;
+}
+.choice label + label { margin-top:8px }
+.choice input { flex:none; width:18px; height:18px; margin-top:2px; accent-color:#008574 }
+.choice label:has(:checked) { border-color:#008574; background:#ecfaf7 }
+.choice label:last-child:has(:checked) { border-color:#c70006; background:#fff4f3 }
+.choice label:last-child input { accent-color:#c70006 }
 .people {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

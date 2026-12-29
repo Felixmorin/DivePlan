@@ -90,6 +90,22 @@ async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promis
   return row;
 }
 
+// Freeze each athlete's own pinned version, including their local overrides.
+// Keep the original inheritance mode during assignment checks.
+async function detachedRevisions(tx: Tx, scope: Scope, plans: (Revision & { model?: Sections })[]) {
+  const revisions = plans.map(current => {
+    if (!current.templateId || !current.model) throw conflict();
+    const data = effectiveSections(resolve(current.sections, current.model).data, current.effectiveFrom);
+    return { ...current, revision:current.revision + 1, sections:data, templateId:null, templateRevision:null };
+  });
+  const check = await sources(tx, scope, revisions);
+  for (const [i,row] of revisions.entries()) {
+    check(row.sections, plans[i], "detach");
+    validate(row.sections, row.goals, row.effectiveFrom);
+  }
+  return revisions;
+}
+
 // The group lock also serializes edits, enrolment and replacement. Recompute the
 // exact set at confirmation, since a member can join without changing the model.
 export async function deleteAnnualPlan(input: unknown, confirmation?: string) {
@@ -108,18 +124,32 @@ export async function deleteAnnualPlan(input: unknown, confirmation?: string) {
     await members(tx, scope, rows.map(p => p.athleteId));
     const token = hash(["delete", scope, planId, head.revision, head.athleteId,
       rows.map(p => [p.id, p.revision, p.athleteId])]);
+    // Each choice requires its own preview for this exact set of revisions.
+    const preserve = rows.length ? hash(["detach-and-delete",token]) : token;
+    const keepIndividuals = rows.length > 0 && confirmation === preserve;
     if (write) {
-      if (confirmation !== token) throw conflict();
+      if (confirmation !== preserve && confirmation !== token) throw conflict();
+      if (keepIndividuals) {
+        const children = await linkedPlans(tx,scope,planId);
+        if (children.length !== rows.length || children.some((p,i) =>
+          p.planId !== rows[i].id || p.revision !== rows[i].revision || p.templateId !== planId)) throw conflict();
+        if (children.some(p => p.locked || p.archived))
+          throw new Error("Plan individuel verrouillé ou archivé. Déverrouillez ou restaurez les plans concernés avant de réessayer.");
+        const revisions = await detachedRevisions(tx,scope,children);
+        await persist(tx,scope,revisions,randomUUID(),preserve);
+      }
       // Retire only the current links. Pinned revisions, copies, sessions and
       // competition history keep their original IDs and immutable provenance.
-      const ids = [planId, ...rows.map(p => p.id)];
+      const ids = keepIndividuals ? [planId] : [planId, ...rows.map(p => p.id)];
       const updated = await tx.query(`
         UPDATE "AnnualPlan" SET "deletedAt"=statement_timestamp(), "deletedById"=$4, "templateId"=NULL
         WHERE id=ANY($1::uuid[]) AND "clubId"=$2 AND "groupId"=$3 AND "deletedAt" IS NULL AND NOT locked AND NOT archived
         RETURNING id`, [ids, scope.clubId, groupId, scope.coachId]);
       if (updated.rows.length !== ids.length) throw conflict();
     }
-    return { confirmation: token, athleteId: head.athleteId, name: structure.name,
+    return { confirmation: preserve, cascadeConfirmation: rows.length ? token : null,
+      preservedPlanId: keepIndividuals ? rows[0].id : null,
+      athleteId: head.athleteId, name: structure.name,
       start: structure.start, end: structure.end, weekStartsOn: structure.weekStartsOn,
       attached: rows.map(p => p.athleteId) };
   });
@@ -819,18 +849,8 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
     const current = await load(tx, scope, c.planId);
     if (!current.athleteId) throw denied();
     if (current.revision !== c.expected) throw conflict();
+    if (c.action === "detach") return (await detachedRevisions(tx,scope,[current]))[0];
     row = { ...current, revision: current.revision + 1 };
-    if (c.action === "detach") {
-      if (!current.templateId) throw conflict();
-      const data = effectiveSections(resolve(current.sections, current.model).data, current.effectiveFrom);
-      const check = await sources(tx, scope, [{ ...current, sections: data }]);
-      // Check assignment in the original inheritance mode before materializing.
-      check(data, current, "detach");
-      validate(data, current.goals, current.effectiveFrom);
-      row.sections = data;
-      row.templateId = row.templateRevision = null;
-      return row;
-    }
     model = current.model;
     row.sections = applyChanges(current.sections, c.changes, !!current.templateId);
     row.goals = c.goals ?? current.goals;

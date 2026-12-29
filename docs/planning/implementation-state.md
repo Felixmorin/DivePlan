@@ -237,3 +237,24 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - `annual-season.tsx`, `annual-season.module.css` et `delete-annual-plan.tsx` : action « Supprimer le plan » dans « Plus d’options », avec indication de déverrouillage ou restauration. La commande ouvre le dialogue existant, hors du menu. Même prévisualisation des rattachements et même confirmation serveur. Aucun changement de données ni de schéma requis pour cette évolution.
 - TypeScript, ESLint ciblé et 52 tests Node du module réussis. Dans Edge isolé avec actions simulées, vérification du verrou, du groupe et de l’athlète lié, de l’annulation et de la confirmation avec redirection. Parcours en session coach à vérifier. Étape suivante proposée 21.
+
+## Étape 21 — Suppression du modèle avec conservation des plans individuels
+
+- `src/components/coach/delete-annual-plan.tsx` et son module CSS proposent par défaut la conservation des plans individuels. La suppression collective exige un choix explicite. L’action `configuration/actions.ts` redirige vers un plan conservé.
+- `src/lib/annual-plan/service.ts` lie chaque confirmation au périmètre et aux révisions affichées. Pour conserver les plans, la dissociation existante matérialise la version épinglée, les adaptations, objectifs et dates de rattachement de chaque athlète dans une révision autonome. Le lot et le retrait du modèle sont atomiques, sans publication automatique. Les plans verrouillés ou archivés empêchent l’opération. Aucun changement de schéma.
+- `src/lib/annual-plan.test.ts` : conservation, modification ultérieure indépendante, historique, retard de rattachement, confirmations périmées, verrous, rollback et suppression collective explicite. 53 tests ciblés réussis. TypeScript et ESLint ciblé réussis. Edge isolé avec actions simulées : option par défaut, changement du choix, annulation, confirmation et redirection. Reste à vérifier le parcours en session coach authentifiée. Prochaine étape proposée 22.
+
+## Étape 22 — Contraste des segments de saison
+
+- `annual-season.module.css` et `season-dashboard.module.css` : fonds plus soutenus et contours fins pour les périodes, phases et blocs. Le bloc actif garde son contour turquoise de 2 px. Les phases à définir restent lisibles en consultation.
+- Edge isolé, contrôle des styles calculés pour les trois rangées, le bloc actif et une phase désactivée. Opacité de 1 dans les cinq cas. Prochaine étape proposée 23.
+
+## Étape 23 — Grille derrière les segments
+
+- `season-dashboard.module.css` : les séparateurs hebdomadaires suivent l’ordre de peinture de la grille, derrière les périodes, phases et blocs. Le repère du jour conserve sa priorité.
+- Edge isolé : ordre des couches vérifié aux six intersections des trois rangées avec une limite hebdomadaire et le repère du jour. Prochaine étape proposée 24.
+
+## Étape 24 — Débuts de mois
+
+- `season-timeline.tsx` et `season-dashboard.module.css` : traits mensuels de 1 px plus foncés que les séparateurs hebdomadaires jusqu’au graphique, derrière les segments. Un seul trait quand le mois et la semaine commencent ensemble.
+- Rendu React isolé sur 2 et 53 semaines : 3 et 62 positions distinctes, sans doublon. ESLint ciblé et git diff --check réussis. Prochaine étape suggérée 25.

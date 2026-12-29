@@ -28,15 +28,19 @@ export function DeleteAnnualPlan({ plan, options, triggerRef }: {
   const submitting = useRef(false);
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState("");
+  const [deleteLinked, setDeleteLinked] = useState(false);
   const [busy, setBusy] = useState(false);
   const target = { groupId: plan.groupId, planId: plan.planId };
 
   const count = preview?.attached.length ?? 0;
+  const confirmationLabel = !count ? "Supprimer le plan" :
+    deleteLinked ? "Supprimer les " + (count + 1) + " plans" : "Supprimer uniquement le plan de groupe";
   const linked = options.filter(p => p.templateId === plan.planId);
   const athletes = new Map(linked.map(p => [p.athleteId, p]));
 
   async function open() {
     if (dialog.current?.open || submitting.current) return;
+    setDeleteLinked(false);
     setPreview(undefined);
     setError("");
     dialog.current?.showModal();
@@ -60,17 +64,21 @@ export function DeleteAnnualPlan({ plan, options, triggerRef }: {
 
   async function confirm() {
     if (!preview || submitting.current || !dialog.current?.open) return;
+    const token = deleteLinked ? preview.cascadeConfirmation : preview.confirmation;
+    if (!token) return;
     submitting.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await confirmDeletion(target, preview.confirmation);
+      const result = await confirmDeletion(target, token);
       if (!result.value) {
         setError(result.error!);
         return;
       }
       dialog.current?.close();
-      notify("Plan supprimé. Vous pouvez créer un nouveau plan aux mêmes dates.");
+      notify(count && !deleteLinked
+        ? "Plan de groupe supprimé. " + (count === 1 ? "Le plan individuel est conservé." : "Les " + count + " plans individuels sont conservés.")
+        : "Suppression confirmée. Vous pouvez créer un nouveau plan aux mêmes dates.");
       router.replace(result.value);
     } catch {
       setError("Réponse indisponible. Actualisez la liste pour vérifier si le plan a été supprimé.");
@@ -104,8 +112,21 @@ export function DeleteAnnualPlan({ plan, options, triggerRef }: {
       </div>
       {preview && <>
         {count > 0 ? <>
-          <p>Le plan du groupe et <strong>{count === 1 ? "le plan individuel" : "les " + count + " plans individuels"}</strong>{" "}
-            seront supprimés, y compris leurs personnalisations.</p>
+          <fieldset className={styles.choice} disabled={busy}>
+            <legend>Que faire des plans individuels liés au groupe ?</legend>
+            <label>
+              <input type="radio" name="linkedPlans" checked={!deleteLinked} onChange={() => setDeleteLinked(false)}/>
+              <span>Conserver les plans individuels
+                <small>Chaque plan devient autonome et garde les réglages hérités, les objectifs et les personnalisations de l’athlète.</small>
+              </span>
+            </label>
+            <label>
+              <input type="radio" name="linkedPlans" checked={deleteLinked} onChange={() => setDeleteLinked(true)}/>
+              <span>Supprimer aussi les plans individuels
+                <small>Les plans des athlètes ci-dessous et leurs personnalisations seront supprimés.</small>
+              </span>
+            </label>
+          </fieldset>
           <ul className={styles.people} aria-label="Athlètes concernés" tabIndex={0}>
             {linked.map(p => <li key={p.planId}>
               <span aria-hidden>{initials(p.label)}</span>
@@ -120,7 +141,7 @@ export function DeleteAnnualPlan({ plan, options, triggerRef }: {
         <div className={styles.history}>
           <ShieldCheck aria-hidden/>
           <div>Les séances réalisées, les résultats et l’historique seront conservés.
-            <small>Ces dates seront disponibles pour un nouveau plan.</small>
+            <small>{count && !deleteLinked ? "Les dates des plans individuels restent réservées." : "Ces dates seront disponibles pour un nouveau plan."}</small>
           </div>
         </div>
       </>}
@@ -130,7 +151,7 @@ export function DeleteAnnualPlan({ plan, options, triggerRef }: {
         <Button variant="outline" type="button" autoFocus disabled={busy} onClick={() => dialog.current?.close()}>Annuler</Button>
         <Button type="button" disabled={!preview || busy || !!error} onClick={confirm}>
           {busy ? <LoaderCircle className="animate-spin" aria-hidden/> : <Trash2 aria-hidden/>}
-          {busy ? "Suppression…" : count ? "Supprimer les " + (count + 1) + " plans" : "Supprimer le plan"}
+          {busy ? "Suppression…" : confirmationLabel}
         </Button>
       </div>
     </dialog>

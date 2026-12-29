@@ -1432,6 +1432,62 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await api.readPublishedSeason(owner,1)).structure.blocks.length,1);
   });
 
+  await t.test("group removal keeps independent revisions, custom values and late enrolments", async () => {
+    const owner = fresh();
+    const target = { groupId:owner.groupId, planId:owner.planId };
+    const a = { groupId:owner.groupId, planId:randomUUID() };
+    const b = { groupId:owner.groupId, planId:randomUUID() };
+    const proposal = { ...owner, action:"publish", expected:0, sections:model, add:[
+      { planId:a.planId, athleteId:"a", effectiveFrom:model.structure.start },
+      { planId:b.planId, athleteId:"b", effectiveFrom:"2027-01-04" }
+    ] };
+    await save({ ...proposal, confirmation:await confirmed(proposal) });
+    const stale = await api.deleteAnnualPlan(target);
+    await save({ ...a, action:"edit", requestId:randomUUID(), expected:1, goals:[goal],
+      changes:{ volumes:{ mode:"CUSTOM", value:[{week:"2027-01-04",volume:0}] } } });
+    const before = await read(a);
+    const late = await read(b);
+    await assert.rejects(api.deleteAnnualPlan(target,stale.confirmation), /Conflit/);
+    const preview = await api.deleteAnnualPlan(target);
+    assert.notEqual(preview.confirmation,preview.cascadeConfirmation);
+    await api.manageAnnualSeason(b,1,"lock");
+    await assert.rejects(api.deleteAnnualPlan(target,preview.confirmation), /verrouillé/);
+    assert.equal((await read(a)).revision,before.revision);
+    assert.equal((await read(target)).revision,1);
+    await api.manageAnnualSeason(b,1,"unlock");
+    // The group write happens last. Rejecting it must roll back both detachments.
+    await api.manageAnnualSeason(target,1,"lock");
+    await assert.rejects(api.deleteAnnualPlan(target,preview.confirmation), /Conflit/);
+    assert.equal((await read(a)).templateId,target.planId);
+    assert.equal((await read(b)).revision,late.revision);
+    await api.manageAnnualSeason(target,1,"unlock");
+    const deleted = await api.deleteAnnualPlan(target,preview.confirmation);
+    assert.ok(deleted.preservedPlanId === a.planId || deleted.preservedPlanId === b.planId);
+    await assert.rejects(read(target), /inaccessible/);
+    const options = await api.listAnnualPlans();
+    assert.ok(!options.some(p => p.planId === target.planId));
+    for (const child of [a,b]) {
+      const item = options.find(p => p.planId === child.planId);
+      assert.ok(item);
+      assert.equal(item.templateId,null);
+    }
+    const kept = await read(a);
+    const other = await read(b);
+    assert.equal(kept.templateId,null);
+    assert.equal(other.templateId,null);
+    assert.equal(kept.revision,before.revision+1);
+    assert.deepEqual(kept.data,before.data);
+    assert.deepEqual(kept.goals,before.goals);
+    assert.equal(kept.data.volumes[0].volume,0);
+    assert.deepEqual(other.data,late.data);
+    assert.equal(other.effectiveFrom,late.effectiveFrom);
+    assert.equal(other.data.slots.length,0);
+    assert.equal((await read({ ...a, revision:1 })).templateId,target.planId);
+    await save({ ...a, action:"edit", requestId:randomUUID(), expected:kept.revision,
+      changes:{ volumes:{ mode:"CUSTOM", value:[] } } });
+    assert.deepEqual((await read(b)).data,late.data);
+  });
+
   await t.test("confirmed deletion frees the same group, members and dates without touching unrelated plans", async () => {
     const structure = { ...model.structure, start: "2042-09-01", end: "2043-08-31", blocks: [] };
     const create = async (group: boolean, ids: string[]) => {
@@ -1459,7 +1515,7 @@ test("annual plans on a populated disposable database", async t => {
       changes: { volumes: { mode: "CUSTOM", value: [] } } });
     await assert.rejects(api.deleteAnnualPlan(target, previous.confirmation), /Conflit/);
     assert.equal((await read(linked)).revision, 2);
-    const confirmation = (await api.deleteAnnualPlan(target)).confirmation;
+    const confirmation = (await api.deleteAnnualPlan(target)).cascadeConfirmation!;
     await api.deleteAnnualPlan(target, confirmation);
     await assert.rejects(read(target), /inaccessible/);
     await assert.rejects(read({ ...linked, revision: 1 }), /inaccessible/);

@@ -1044,12 +1044,12 @@ dialog.groupDialog::backdrop { background:rgb(42 55 72 / 42%); animation:dim 180
 }
 .canvas [data-blocks] .span .hover button,.canvas [data-block=false] .hover button {
   height:100%; width:100%; padding:0 4px; border-radius:6px; justify-content:center;
-  font-size:13px; font-weight:550; background:#f4f7fb; border:1px solid #cedbeb; overflow:hidden; line-height:1.28;
+  font-size:13px; font-weight:550; background:#dfe9f5; border:1px solid #94abc6; overflow:hidden; line-height:1.28;
 }
 .canvas [data-blocks] .span .hover button { display:flex; flex-direction:column; gap:0 }
 .canvas [data-blocks] .span .hover button b { display:block; font-size:14px; font-weight:750 }
 .canvas [data-blocks] .span .hover button span { display:block; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
-.canvas [data-blocks] .span[data-active=true] .hover button { background:var(--mint); box-shadow:inset 0 0 0 2px var(--green); border:0; outline:none }
+.canvas [data-blocks] .span[data-active=true] .hover button { background:#9fe5d8; box-shadow:inset 0 0 0 2px var(--green); border:0; outline:none }
 .canvas [data-blocks] .span button[data-movable=true] { cursor:grab; touch-action:pan-y; user-select:none }
 .canvas [data-blocks] .span button.handle { position:absolute; top:50%; left:5px; translate:-50% -50%; align-items:center; background:white; border:1px solid var(--green); border-radius:4px; color:var(--green); cursor:ew-resize; touch-action:none; display:flex; visibility:hidden; height:22px; width:12px; padding:0; font-size:10px; justify-content:center }
 .canvas [data-blocks] .span:is(:hover,:focus-within) button.handle,.canvas [data-blocks] .span button.handle:active { visibility:visible }
@@ -1084,7 +1084,10 @@ dialog.groupDialog::backdrop { background:rgb(42 55 72 / 42%); animation:dim 180
 .season .canvas .titleLine .affected { margin:0; max-width:290px; font-size:12px; align-self:center }
 
 .season .canvas [data-blocks] .span .hover button:focus-visible { outline:2px solid #075c9a; outline-offset:-3px }
-.season .canvas [data-block=false] .hover button { background:var(--chip,#e1f3fc) }
+.season .canvas [data-block=false] .hover button {
+  background:var(--fill,#b6ddf8);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fill,#b6ddf8) 65%,var(--ink));
+}
 .canvas [data-blocks] .span button.handle:focus-visible { visibility:visible }
 .canvas [data-blocks] .span button.handle[data-edge=end] { left:calc(100% - 5px); z-index:4 }
 .canvas [data-blocks] .span[data-active=true] { z-index:3 }

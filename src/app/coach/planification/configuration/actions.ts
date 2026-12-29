@@ -50,6 +50,7 @@ export async function confirmDeletion(target: Target, confirmation: string) {
     if (typeof confirmation !== "string" || !/^[a-f0-9]{64}$/.test(confirmation)) throw new Error("Conflit de confirmation.");
     const deleted = await deleteAnnualPlan(target, confirmation);
     revalidatePath(route);
+    if (deleted.preservedPlanId) return route + "?season=" + deleted.preservedPlanId;
     const params = new URLSearchParams({ group: target.groupId, replace: target.planId,
       start: deleted.start, end: deleted.end, weekStartsOn: String(deleted.weekStartsOn) });
     if (deleted.athleteId) params.set("athlete", deleted.athleteId);

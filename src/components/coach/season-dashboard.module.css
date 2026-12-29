@@ -60,12 +60,13 @@
 .months { height:var(--month-height) }
 .months span,.weeks span { position:absolute; text-align:center; inset-block:0; align-content:center; font-weight:650; text-transform:capitalize; overflow:hidden; white-space:nowrap }
 .grid { position:absolute; inset:0 0 28px var(--stub); pointer-events:none }
-.grid i,.grid time { position:absolute; top:0; bottom:0; width:1px; background:#dfE7ef }
-.grid[data-weekly=true] i:not(.weekLine) { height:var(--month-height) }
-.grid .weekLine { top:var(--month-height); bottom:10px; z-index:1; background:rgb(39 73 106 / 14%) }
+.grid i,.grid time { position:absolute; inset-block:0; width:1px }
+.grid i { background:#bdcbd9 }
+.grid[data-weekly=true] i { bottom:10px }
+.grid .weekLine { top:var(--month-height); background:rgb(39 73 106 / 14%) }
 .grid time { background:#fa382f; width:2px; top:0; z-index:5 }
 .grid time b { position:absolute; top:0; padding:2px 6px; color:white; background:#df2f27; white-space:nowrap; font-size:12px; border-radius:5px }
-.weekNumbers { height:30px; background:#f8fafc; font-size:12px; font-variant-numeric:tabular-nums }
+.weekNumbers { height:30px; background:rgb(39 73 106 / 3%); font-size:12px; font-variant-numeric:tabular-nums }
 .weekNumbers button {
   position:absolute; inset-block:0; container-type:inline-size;
   text-align:center; font-weight:550; scroll-margin-inline:4px; white-space:nowrap;
@@ -82,11 +83,18 @@
 .periods button,.gap { position:absolute; top:5px; height:31px; background:var(--soft,#f2f6fa); border-radius:8px;
   text-align:center; white-space:nowrap; overflow:hidden; border-inline:2px solid white; font-weight:650 }
 .periods small { font-size:13px; font-weight:450 }
-.periods button[data-type="Préparation"] { background:#c6f0e3 }
-.periods button[data-type="Compétition"] { background:#bcdfff }
-.periods button[data-type="Transition"] { background:#e1dcfc }
+.periods button {
+  background:#d3deed;
+  box-shadow:inset 0 0 0 1px #889fb9;
+}
+.periods button[data-type="Préparation"] { background:#8edfc8; box-shadow:inset 0 0 0 1px #39aa91 }
+.periods button[data-type="Compétition"] { background:#93cbfb; box-shadow:inset 0 0 0 1px #5297d2 }
+.periods button[data-type="Transition"] { background:#cabdfa; box-shadow:inset 0 0 0 1px #9785df }
 .phases { height:37px }
-.gap { height:26px; color:var(--muted,#526682); font-size:12px; font-weight:450 }
+.axis .phases .gap {
+  height:26px; background:#dce6f1; color:#28435f; font-size:12px; font-weight:550;
+  box-shadow:inset 0 0 0 1px #95abc2; opacity:1;
+}
 .blocks { height:56px }
 .axis em { display:block; padding:10px; font-style:normal; color:var(--muted,#526682) }
 .events .meet {
