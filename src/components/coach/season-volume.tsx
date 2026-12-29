@@ -1,3 +1,4 @@
+import type { usePlanningTooltip, weekDetails } from "./planning-element-tooltip";
 import { useState } from "react";
 import type { VolumeWeek } from "@/lib/annual-plan/weekly-volume";
 import type { Period } from "@/lib/annual-plan/season";
@@ -8,12 +9,13 @@ const units = { hours:"Heures", dives:"Plongeons", sessions:"Séances" };
 type Unit = keyof typeof units;
 type Series = "initial" | "current" | "actual";
 
-export function WeeklyVolume({ rows, position, today, group, open, track }: {
+export function WeeklyVolume({ trigger, weekHint, rows, position, today, group, open, track }: {
+  trigger:ReturnType<typeof usePlanningTooltip>["trigger"];
+  weekHint:(week:VolumeWeek)=>ReturnType<typeof weekDetails>;
   rows:VolumeWeek[]; position:(p:Period)=>React.CSSProperties; today:string; group:boolean;
   open:(week:string)=>void; track:()=>void;
 }) {
   const [unit, setUnit] = useState<Unit>("hours");
-  const [focus, setFocus] = useState<number>();
   const changed = rows.some(w => w.initial[unit] !== w.current[unit]);
   const maximum = Math.max(1,...rows.flatMap(w => [w.initial[unit] ?? 0,w.current[unit] ?? 0,w.actual[unit] ?? 0]));
   const step = Math.ceil(maximum / 4);
@@ -25,16 +27,19 @@ export function WeeklyVolume({ rows, position, today, group, open, track }: {
   function invalid(w:VolumeWeek) {
     return w.partial || (w.start <= today && today <= w.end && w.actual[unit] != null) || (unit === "dives" && w.incompleteDives);
   }
-  function hint(w:VolumeWeek) {
+  function comparison(w:VolumeWeek) {
     const { initial, current, actual } = w;
     const recorded = actual[unit];
     const target = current[unit];
     const delta = recorded != null && target != null && w.end < today && !invalid(w) ? recorded - target : null;
     const value = (n:number|null) => n == null ? "Non renseigné" : number.format(n);
-    return ["S" + w.number + " · " + range(w,false) + (w.start <= today && w.end >= today ? " · En cours" : ""),
-      "Initial · " + value(initial[unit]), "Ajusté · " + value(target),
+    return ["Initial · " + value(initial[unit]), "Ajusté · " + value(target),
       "Réalisé · " + (w.start > today ? "À venir" : value(recorded)) + (invalid(w) ? " (partiel)" : ""),
       "Écart sur ajusté · " + (delta == null ? "—" : (delta > 0 ? "+" : "") + value(delta))].join("\n");
+  }
+  function hint(w:VolumeWeek) {
+    const status = w.start <= today && w.end >= today ? " · En cours" : "";
+    return "S" + w.number + " · " + range(w,false) + status + "\n" + comparison(w);
   }
   function curve(key: Series) {
     const nodes = [];
@@ -76,15 +81,15 @@ export function WeeklyVolume({ rows, position, today, group, open, track }: {
       {[0,1,2,3,4].map(i => <div className={css.tick} key={i} style={{top:y(i*step)+"%"}}><small>{i*step}</small></div>)}
       {changed && curve("initial")}{curve("current")}{curve("actual")}
       {empty && <div className={css.empty}>Volume à renseigner</div>}
-      {rows.map((w,i) => <button key={w.key} style={position(w)} aria-label={units[unit]+" · "+hint(w)} onClick={() => open(w.key)}
-        onFocus={() => setFocus(i)} onBlur={() => setFocus(undefined)}
-        onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(undefined)}
-        onKeyDown={e => { if (e.key === "Escape") setFocus(undefined); }}>
+      {rows.map(w => <button key={w.key} style={position(w)} aria-label={units[unit]+" · "+hint(w)} onClick={() => open(w.key)}
+        {...trigger("volume-"+w.number, () => ({
+          ...weekHint(w),
+          partial:invalid(w) || w.current[unit] == null || w.current.sessions == null ||
+            w.current.hours == null || (w.end < today && w.actual[unit] == null),
+          extra:<div style={{whiteSpace:"pre-line"}}>{units[unit]} · {comparison(w)}</div>
+        }))}>
         <small>{invalid(w) && "◐"}{w.start <= today && today <= w.end && "S"+w.number}</small>
       </button>)}
-      {focus != null && <output style={{left:Math.max(0,Math.min(100,centers[focus]))+"%",transform:"translateX(-"+centers[focus]+"%)"}}>
-        {hint(rows[focus])}
-      </output>}
     </div>
   </>;
 }

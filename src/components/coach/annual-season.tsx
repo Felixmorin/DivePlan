@@ -3,6 +3,7 @@
 import { DashboardHeader, SelectedBlock, Checks, Reports } from "./season-dashboard";
 
 import { useEffect, useRef, useState } from "react";
+import { usePlanningTooltip } from "./planning-element-tooltip";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
@@ -163,6 +164,7 @@ export function SeasonView(props: Props) {
     const free = available(props)[0];
     show({kind:"edit",add:true,start:free?.start,end:free?.end});
   }
+  const { trigger, tooltip } = usePlanningTooltip();
   const preparation = season.structure.preparation;
   const meets = tab === 3 ? preparation?.meets.flatMap(meet => {
     const entry = meet.entries.find(e => e.athleteId === plan.athleteId);
@@ -252,10 +254,16 @@ export function SeasonView(props: Props) {
     {tab === 1 && <GoalsAndResults view={props} locked={!open || pending} show={show}/>}
     {tab === 4 && <Reports view={view} show={show}/>}
     {tab === 3 && <section className={styles.logistics}>
+      {tooltip}
       <h2>Logistique</h2>
       {!!preparation?.facilities.length && <p>{preparation.facilities.join(" · ")}</p>}
-      {preparation?.breaks.map((item,i) => <p key={i}>{item.name} · {item.start} – {item.end}</p>)}
-      {meets.map((m,i) => <p key={i}>{m.priority} · {m.name} · {m.start} – {m.end}</p>)}
+      {preparation?.breaks.map((item,i) => <p key={i} tabIndex={0}
+        {...trigger("break-"+i, () => ({ ...item,type:"Logistique" }))}>{item.name} · {item.start} – {item.end}</p>)}
+      {meets.map((m,i) => <p key={i} tabIndex={0}
+        {...trigger("logistics-"+i, () => ({
+          type:"Logistique", name:m.name, start:m.start, end:m.end, priority:m.priority,
+          location:m.eventId ? season.meets.find(event => event.id === m.eventId)?.location : undefined
+        }))}>{m.priority} · {m.name} · {m.start} – {m.end}</p>)}
       {!preparation?.facilities.length && !preparation?.breaks.length && !meets.length &&
         <p>Aucune installation, interruption ou compétition prévue.</p>}
     </section>}

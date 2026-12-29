@@ -152,10 +152,6 @@
 .marker i { display:block; height:12px; width:12px; background:var(--accent); transform:rotate(45deg); transition:transform 150ms }
 .marker:hover i { transform:rotate(45deg) scale(1.14) }
 .marker b { position:absolute; top:0; right:-3px; font-size:12px; min-width:16px; height:16px; background:#922912; color:white; border-radius:8px }
-.hint { pointer-events:none; white-space:pre-line; background:#0b2239; color:white; z-index:16; padding:10px 14px; text-align:left;
-  font-size:14px; line-height:1.55; font-weight:450; width:min(306px,94vw); max-height:180px; overflow:hidden;
-  border-radius:7px; position:fixed; animation:appear 130ms ease-out 200ms both }
-.hint[data-above=true] { transform:translateY(-100%) }
 .popover { width:min(320px,94vw); max-height:min(280px,80dvh); overflow:auto; color:var(--ink) }
 @keyframes appear { from { opacity:0 } }
 .overview,.accordion { border:1px solid var(--border); border-radius:8px; overflow:clip }

@@ -301,3 +301,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - annual-season.tsx, season-dashboard.tsx et leurs modules CSS. Suppression du panneau repliable commun et de ses raccourcis. Les outils d’édition et le tableau des blocs s’ouvrent depuis « Gérer les blocs » sur le bloc sélectionné. La préparation apparaît dans Logistique avec le filtre par athlète.
 - 34 tests du plan annuel réussis, TypeScript, ESLint ciblé et git diff --check réussis. Ouverture et fermeture vérifiées dans Chrome en composant isolé à 390, 768 et 1440 px. Parcours coach connecté à vérifier. Étape suivante 33.
+
+## Étape 33 — Infobulles de la frise annuelle
+
+- planning-element-tooltip.tsx et son module CSS, season-timeline.tsx, season-volume.tsx, annual-season.tsx, annual-season.module.css et season-dashboard.module.css. Portail commun au survol et au focus, données du plan effectif, séances eau et S&C des blocs et phases, volume ajusté des semaines. Les événements de Logistique reprennent les entrées déjà filtrées.
+- TypeScript sans émission, ESLint ciblé et git diff --check réussis. 44 tests du plan, de navigation, de structure et de fusion réussis et 15 de configuration avec server-only simulé. Chrome isolé à 390, 768 et 1 440 px avec données de test, placement, sélection, masquage pendant le glissement, clavier, Échap et toucher vérifiés. Parcours coach connecté à vérifier. Étape suivante 34.

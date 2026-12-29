@@ -132,10 +132,6 @@
 .plot button { inset:auto auto 0; display:flex; justify-content:center; align-items:start }
 .plot button:is(:hover,:focus-visible) { background:#099f9010 }
 .plot button small { position:absolute; bottom:100%; white-space:nowrap; font-size:11px }
-.plot output {
-  position:absolute; bottom:70%; background:var(--ink,#0b2239); color:white; padding:10px 12px;
-  white-space:pre; pointer-events:none; z-index:9; border-radius:7px; font-size:13px; line-height:1.55;
-}
 .empty { position:absolute; top:36%; width:100%; color:var(--muted,#526682); text-align:center }
 .weeks { height:26px; font-size:13px; border-top:1px solid #a6b9d0 }
 .weeks button { position:absolute; height:100% }
@@ -194,7 +190,6 @@
 .plot .series svg { color:inherit }
 .tick small { right:auto; left:3px; background:#fff9; pointer-events:none; z-index:2 }
 .plot button { z-index:3 }
-.plot output { z-index:8 }
 .meet small { overflow:hidden; text-overflow:ellipsis }
 .axis > strong { font-size:14px }
 @container season (max-width:740px) {
