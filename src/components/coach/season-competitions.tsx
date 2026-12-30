@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import type { Meet, Season } from "@/lib/annual-plan/season";
+import { competitionTypes, genericCompetition } from "@/lib/competition-types";
 import { date, meetDescription, range } from "./season-format";
 import css from "./season-competitions.module.css";
 
-// The calendar also contains competitions without a recorded level.
-const types = {
-  SIMULATION: { label:"Simulation", short:"SIM.", color:"#64748B" },
-  REGIONAL: { label:"Régionale", short:"RÉG.", color:"#0D9488" },
-  ESPOIR: { label:"Espoir", short:"ESP.", color:"#2563EB" },
-  PROVINCIAL: { label:"Provinciale", short:"PROV.", color:"#7C3AED" },
-  NATIONAL: { label:"Nationale", short:"NAT.", color:"#B45309" },
-  INTERNATIONAL: { label:"Internationale", short:"INT.", color:"#BE185D" }
-};
-const generic = { label:"Compétition", short:"COMP.", color:"var(--muted,#51647b)" };
-
 function presentation(meet: Meet) {
-  const key = meet.type?.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/ALE$/, "AL");
-  return key && Object.hasOwn(types,key) ? types[key as keyof typeof types] : generic;
+  return meet.competitionType ? competitionTypes[meet.competitionType] ?? genericCompetition : genericCompetition;
 }
 
 function dates(meet: Meet) {
@@ -182,8 +171,8 @@ export function CompetitionRow(props: Props) {
       <button type="button" {...trigger} data-key="legend" aria-expanded={expanded("legend")}
         onClick={e => open(e.currentTarget)}>Compétitions</button>
       <span className={css.legend} onPointerEnter={cancel}>
-        {Object.values(types).map(type => <span key={type.label} style={{color:type.color}}>{type.label}</span>)}
-        {props.meets.some(m => presentation(m) === generic) && <small>Compétition · niveau non précisé</small>}
+        {Object.values(competitionTypes).map(type => <span key={type.label} style={{color:type.color}}>{type.label}</span>)}
+        {props.meets.some(m => presentation(m) === genericCompetition) && <small>Compétition · niveau non précisé</small>}
       </span>
     </strong>
     <div ref={lane} className={css.lane}>
@@ -196,7 +185,7 @@ export function CompetitionRow(props: Props) {
           g.competitionId === meet.id && g.status !== "CANCELLED")?.title;
         return <div key={key} onPointerLeave={leave}>
           <button type="button" {...trigger} data-key={key} aria-expanded={expanded(key)} className={css.event} data-marker={marker}
-            style={{...style,color:group ? generic.color : presentation(first).color}}
+            style={{...style,color:group ? genericCompetition.color : presentation(first).color}}
             aria-label={group ? items.length+" compétitions · "+items.map(meetDescription).join(", ") :
               [presentation(first).label,meetDescription(first),objective(first)].filter(Boolean).join(" · ")}
             onClick={e => {

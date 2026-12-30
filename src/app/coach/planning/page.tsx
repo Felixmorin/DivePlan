@@ -1,6 +1,7 @@
 import Link from "@/components/ui/app-link";
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Clock3, Edit, MapPin, Printer, Trophy, Users, Waves, XCircle } from "lucide-react";
 import { CoachShell } from "@/components/coach/coach-shell";
+import { competitionTypes, genericCompetition, type CompetitionType } from "@/lib/competition-types";
 import { PlanningEventForm } from "@/components/coach/planning-event-form";
 import { PlanningEventEditor } from "@/components/coach/planning-event-editor";
 import { CancelPlannedTrainingButton } from "@/components/coach/cancel-planned-training-button";
@@ -29,6 +30,7 @@ type PlanningSession = {
 type PlanningEvent = {
   id: string;
   type: string;
+  competitionType: CompetitionType | null;
   title: string;
   startsAt: Date;
   endsAt: Date | null;
@@ -76,7 +78,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
 
   const [sessionRows,eventRows,groupsResult,athleteRows]=await Promise.all([
     query<{id:string;title:string;date:Date;duration:number;status:string;planningEventId:string|null}>(`SELECT s.id,s.title,s.date,s.duration,s.status,s."planningEventId" FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId" WHERE w."clubId"=$1 AND s."calendarHiddenAt" IS NULL AND s.date >= $2 AND s.date < $3 ORDER BY s.date`,[clubId,period.rangeStart,period.rangeEnd]),
-    query<{id:string;type:string;title:string;startsAt:Date;endsAt:Date|null;duration:number|null;location:string|null;notes:string|null;cancelledAt:Date|null;groupId:string|null;athleteId:string|null;groupName:string|null;firstName:string|null;lastName:string|null}>(`SELECT e.id,e.type,e.title,e."startsAt",e."endsAt",e.duration,e.location,e.notes,e."cancelledAt",e."groupId",e."athleteId",g.name AS "groupName",u."firstName",u."lastName" FROM "PlanningEvent" e LEFT JOIN "TrainingGroup" g ON g.id=e."groupId" LEFT JOIN "Athlete" a ON a.id=e."athleteId" LEFT JOIN "User" u ON u.id=a."userId" WHERE e."clubId"=$1 AND e."coachCalendarHiddenAt" IS NULL AND e."startsAt"<$3 AND ((e."endsAt" IS NOT NULL AND e."endsAt">=$2) OR (e."endsAt" IS NULL AND e."startsAt">=$2)) ORDER BY e."startsAt"`,[clubId,period.rangeStart,period.rangeEnd]),
+    query<{id:string;type:string;competitionType:CompetitionType|null;title:string;startsAt:Date;endsAt:Date|null;duration:number|null;location:string|null;notes:string|null;cancelledAt:Date|null;groupId:string|null;athleteId:string|null;groupName:string|null;firstName:string|null;lastName:string|null}>(`SELECT e.id,e.type,e."competitionType",e.title,e."startsAt",e."endsAt",e.duration,e.location,e.notes,e."cancelledAt",e."groupId",e."athleteId",g.name AS "groupName",u."firstName",u."lastName" FROM "PlanningEvent" e LEFT JOIN "TrainingGroup" g ON g.id=e."groupId" LEFT JOIN "Athlete" a ON a.id=e."athleteId" LEFT JOIN "User" u ON u.id=a."userId" WHERE e."clubId"=$1 AND e."coachCalendarHiddenAt" IS NULL AND e."startsAt"<$3 AND ((e."endsAt" IS NOT NULL AND e."endsAt">=$2) OR (e."endsAt" IS NULL AND e."startsAt">=$2)) ORDER BY e."startsAt"`,[clubId,period.rangeStart,period.rangeEnd]),
     query<{id:string;name:string}>(`SELECT id,name FROM "TrainingGroup" WHERE "clubId"=$1 ORDER BY name`,[clubId]),
     query<{id:string;firstName:string;lastName:string}>(`SELECT a.id,u."firstName",u."lastName" FROM "Athlete" a JOIN "User" u ON u.id=a."userId" WHERE a."clubId"=$1 AND a.active=true ORDER BY u."firstName"`,[clubId])
   ]);
@@ -101,6 +103,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
   const events: PlanningEvent[] = eventRows.rows.filter((event) => !linkedEventIds.has(event.id)).map((event) => ({
     id: event.id,
     type: event.type,
+    competitionType: event.competitionType,
     title: event.title,
     startsAt: event.startsAt,
     endsAt: event.endsAt,
@@ -137,6 +140,7 @@ function DemoPlanningPage({ period, weekStartsOn }: { period: PlanningPeriod; we
     {
       id: "demo-event-competition",
       type: "COMPETITION",
+      competitionType: null,
       title: "Invitation provinciale",
       startsAt: addMontrealDays(period.weekStart, 4),
       endsAt: addMontrealDays(period.weekStart, 5),
@@ -152,6 +156,7 @@ function DemoPlanningPage({ period, weekStartsOn }: { period: PlanningPeriod; we
     {
       id: "demo-event-camp",
       type: "CAMP",
+      competitionType: null,
       title: "Camp technique",
       startsAt: addMontrealDays(period.weekStart, 2),
       endsAt: null,
@@ -342,7 +347,7 @@ function PlanningEventCard({ event, targets, demo }: { event: PlanningEvent; tar
   return (
     <article className={`rounded-2xl border p-3 ${eventTone(event.type, Boolean(event.cancelledAt))}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black ${event.cancelledAt ? "bg-red-100 text-red-800" : "bg-white/70"}`}>{event.cancelledAt ? <XCircle className="h-3.5 w-3.5" /> : <Trophy className="h-3.5 w-3.5" />} {event.cancelledAt ? "Annulé" : eventTypeLabel(event.type)}</span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black ${event.cancelledAt ? "bg-red-100 text-red-800" : "bg-white/70"}`}>{event.cancelledAt ? <XCircle className="h-3.5 w-3.5" /> : <Trophy className="h-3.5 w-3.5" />} {event.cancelledAt ? "Annulé" : eventTypeLabel(event)}</span>
         <div className="flex items-center gap-1"><span className="text-xs font-bold">{formatMontrealTime(event.startsAt)}</span>{!event.cancelledAt && <PlanningEventEditor event={{ ...event, startsAt: toMontrealDateTimeInputValue(event.startsAt), endsAt: event.endsAt ? toMontrealDateTimeInputValue(event.endsAt) : "", target }} targets={targets} />}</div>
       </div>
       <div className="mt-3 font-black leading-tight">{event.title}</div>
@@ -380,7 +385,7 @@ function MonthEventItem({ event, targets, demo }: { event: PlanningEvent; target
   const target = event.groupId ? `group:${event.groupId}` : event.athleteId ? `athlete:${event.athleteId}` : "club";
   return (
     <div className={`rounded-lg border px-2 py-1.5 text-xs font-black leading-tight ${eventTone(event.type, Boolean(event.cancelledAt))}`}>
-      <div className="flex items-start justify-between gap-1"><span className="block text-[10px] font-bold opacity-70">{formatMontrealTime(event.startsAt)} · {event.cancelledAt ? "Annulé" : eventTypeLabel(event.type)}</span>{!event.cancelledAt && <PlanningEventEditor compact event={{ ...event, startsAt: toMontrealDateTimeInputValue(event.startsAt), endsAt: event.endsAt ? toMontrealDateTimeInputValue(event.endsAt) : "", target }} targets={targets} />}</div>
+      <div className="flex items-start justify-between gap-1"><span className="block text-[10px] font-bold opacity-70">{formatMontrealTime(event.startsAt)} · {event.cancelledAt ? "Annulé" : eventTypeLabel(event)}</span>{!event.cancelledAt && <PlanningEventEditor compact event={{ ...event, startsAt: toMontrealDateTimeInputValue(event.startsAt), endsAt: event.endsAt ? toMontrealDateTimeInputValue(event.endsAt) : "", target }} targets={targets} />}</div>
       <div>{event.title}</div>
       {event.type === "TRAINING_SCHEDULE" && !event.cancelledAt && <div className="mt-1 flex flex-col items-start gap-1">
         <Link href={demo ? "/coach/sessions/demo" : `/coach/sessions/new?planningEventId=${event.id}`} className="inline-flex min-h-8 items-center gap-1 text-[11px] font-black underline">{demo ? "Séance démo" : "Créer la séance"}</Link>
@@ -407,8 +412,8 @@ function eventTone(type: string, cancelled = false) {
   return "border-[var(--color-brand)]/25 bg-[var(--color-surface-raised)] text-[var(--color-brand-strong)]";
 }
 
-function eventTypeLabel(type: string) {
-  if (type === "COMPETITION") return "Compétition";
+function eventTypeLabel({type, competitionType}: PlanningEvent) {
+  if (type === "COMPETITION") return competitionType ? competitionTypes[competitionType].label : genericCompetition.label;
   if (type === "CAMP") return "Camp";
   return "Horaire";
 }

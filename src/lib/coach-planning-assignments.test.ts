@@ -8,6 +8,9 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as icons from "lucide-react";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import * as competitionOptions from "./competition-types";
 import * as timezone from "./timezone";
 import * as demoData from "./data";
 
@@ -49,6 +52,7 @@ test("coach planning loads assignments through session blocks instead of compari
       INSERT INTO "TrainingGroup" VALUES ('group-a','Synthetic group','club-a'),('group-b','Foreign group','club-b');
       INSERT INTO "User" VALUES ('user-a','Synthetic','Athlete'),('user-b','Foreign','Athlete');
       INSERT INTO "Athlete" VALUES ('athlete-1','user-a','club-a',true),('foreign-athlete','user-b','club-b',true);`);
+    await db.exec(readFileSync("db/migrations/0041_planning_competition_type.sql","utf8"));
     let clubId = "club-a"; let authorized = true; let legacy = false;
     let calls: Array<{sql:string;args:unknown[];rows:unknown[]}> = [];
     const query = async (sql: string, args: unknown[]) => {
@@ -62,7 +66,8 @@ test("coach planning loads assignments through session blocks instead of compari
     const dependencies: Record<string, unknown> = {
       "react/jsx-runtime": jsx, "lucide-react": {...icons, Users: () => createElement("i",{"data-icon":"users"})},
       "@/lib/current-user": {requireCoach: async () => { if (!authorized) throw new Error("FORBIDDEN"); return {clubId,coach:{weekStartsOn:1,planningDefaultView:"week"}}; }},
-      "@/lib/db": {query}, "@/lib/timezone": timezone, "@/lib/data": demoData,
+      "@/lib/competition-types": competitionOptions,
+      "@/lib/db": {query, withTransaction: db.transaction.bind(db)}, "@/lib/timezone": timezone, "@/lib/data": demoData,
       "@/components/ui/app-link": {__esModule:true,default: ({children,href}: {children?:ReactNode;href:string}) => createElement("a",{href},children)},
       "@/components/coach/coach-shell": {CoachShell:wrap},
       "@/components/coach/planning-event-form": {PlanningEventForm:noop},
@@ -115,6 +120,41 @@ test("coach planning loads assignments through session blocks instead of compari
       assert.deepEqual(plain(foreign.props.sessions.map(s=>s.id)),["foreign"]);
       assert.deepEqual(plain(foreign.props.sessions[0].blocks[0].assignments),[{athleteId:"foreign-athlete"}]);
       assert.doesNotMatch(JSON.stringify(foreign.props),/athlete-1|athlete-2/); clubId="club-a";
+    });
+    await t.test("competition levels round trip through coach actions and both calendar views", async () => {
+      const actions = {} as typeof import("../app/coach/planning/actions");
+      const mocks = {
+        ...dependencies, "node:crypto": {randomUUID}, zod:{z}, "next/cache":{revalidatePath:noop},
+        "@/lib/web-push": {savePlanningEventPublicationTargets:noop,dispatchPlanningEventPublication:async () => {}}
+      };
+      runInNewContext(ts.transpileModule(readFileSync("src/app/coach/planning/actions.ts","utf8"), {
+        compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+      }).outputText, {exports:actions,Date,require:(name:keyof typeof mocks)=>mocks[name]});
+
+      const form = new FormData();
+      for (const [name,value] of Object.entries({
+        type:"COMPETITION",title:"Coupe",startsAt:"2026-11-04T10:00",endsAt:"2026-11-04T13:00",
+        duration:"180",competitionType:"REGIONAL"
+      })) form.set(name,value);
+      await actions.createPlanningEvent(form);
+      const week = await page();
+      assert.match(renderToStaticMarkup(week),/Régionale/);
+      const id = week.props.events.find(e => e.id !== "standalone")!.id;
+      assert.ok(id);
+      form.set("eventId",id);
+      form.set("competitionType","INTERNATIONAL");
+      await actions.updatePlanningEvent(form);
+      assert.match(renderToStaticMarkup(await page({view:"month",month:"2026-11"})),/Internationale/);
+      form.set("competitionType","UNKNOWN");
+      await assert.rejects(actions.updatePlanningEvent(form));
+      form.set("competitionType","");
+      await actions.updatePlanningEvent(form);
+      assert.match(renderToStaticMarkup(await page()),/Compétition/);
+      form.set("type","CAMP");
+      form.set("competitionType","NATIONAL");
+      await actions.updatePlanningEvent(form);
+      const result = await db.query<{competitionType:string|null}>('SELECT "competitionType" FROM "PlanningEvent" WHERE id=$1',[id]);
+      assert.equal(result.rows[0].competitionType,null);
     });
     await t.test("empty periods and denied coach access do not expose assignments", async () => {
       const empty=await page({view:"week",week:"2026-08-03"});

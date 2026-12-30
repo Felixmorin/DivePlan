@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { APP_TIME_ZONE } from "../timezone";
 import { replay2026Schema, replayEdition } from "../replay/edition-2026";
+import type { CompetitionType } from "../competition-types";
 import type { Scope, Tx } from "./sources";
 import type { CompetitionCommand, Round, Dive } from "./competition";
 
 type Meet = {
   id: string; title: string; location: string | null; date: string; end: string;
-  duration: number | null; type: "COMPETITION" | "CAMP"; cancelled: boolean; upcoming: boolean; shared: boolean; visibleAtReference: boolean;
+  duration: number | null; type: "COMPETITION" | "CAMP"; competitionType: CompetitionType | null; cancelled: boolean; upcoming: boolean; shared: boolean; visibleAtReference: boolean;
 };
 type Entry = Pick<CompetitionCommand, "discipline" | "apparatus" | "height"> & { id: string };
 type Listing = { id: string; name: string; height: string; dives: Dive[] };
@@ -15,7 +16,7 @@ const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).di
 
 export async function meetCalendar(tx: Tx, scope: Scope, athleteId: string | null, start: string, end: string, reference?: string) {
   const { rows } = await tx.query<Meet>(`
-    SELECT e.id,e.title,e.location,e.type,e.duration,e."athleteId" IS NULL AS shared,
+    SELECT e.id,e.title,e.location,e.type,e."competitionType",e.duration,e."athleteId" IS NULL AS shared,
       ($7::date IS NULL OR e."createdAt" < (($7::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')) AS "visibleAtReference",
       e."cancelledAt" IS NOT NULL AS cancelled,
       e."startsAt" > (clock_timestamp() AT TIME ZONE 'UTC') AS upcoming,

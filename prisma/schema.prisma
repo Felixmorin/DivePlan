@@ -69,6 +69,15 @@ enum CompletionStatus {
   SKIPPED
 }
 
+enum CompetitionType {
+  SIMULATION
+  REGIONAL
+  ESPOIR
+  PROVINCIAL
+  NATIONAL
+  INTERNATIONAL
+}
+
 enum PlanningEventType {
   COMPETITION
   CAMP
@@ -601,6 +610,7 @@ model PlanningEvent {
   groupId   String?
   athleteId String?
   type      PlanningEventType
+  competitionType CompetitionType?
   title     String
   startsAt  DateTime
   endsAt    DateTime?

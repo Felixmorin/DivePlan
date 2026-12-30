@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
+import { competitionTypes, type CompetitionType } from "@/lib/competition-types";
 import { z } from "zod";
 import { requireCoach } from "@/lib/current-user";
 import { query, withTransaction } from "@/lib/db";
@@ -12,6 +13,7 @@ const PlanningEventType = { COMPETITION: "COMPETITION", CAMP: "CAMP", TRAINING_S
 
 const planningEventSchema = z.object({
   type: z.nativeEnum(PlanningEventType),
+  competitionType: z.enum(Object.keys(competitionTypes) as CompetitionType[]).or(z.literal("")),
   title: z.string().trim().min(3, "Le titre est requis."),
   startsAt: z.string().min(16, "La date et l'heure sont requises."),
   endsAt: z.string().min(16).optional().or(z.literal("")),
@@ -42,12 +44,16 @@ const planningEventSchema = z.object({
   if (lastDate > addMontrealDays(firstDate, 366)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["recurrenceUntil"], message: "La répétition est limitée à un an." });
   }
-});
+}).transform(data => ({
+  ...data,
+  competitionType: data.type === PlanningEventType.COMPETITION && data.competitionType ? data.competitionType : null
+}));
 
 export async function createPlanningEvent(formData: FormData) {
   const { clubId } = await requireCoach();
   const data = planningEventSchema.parse({
     type: formData.get("type"),
+    competitionType: formData.get("competitionType") ?? "",
     title: formData.get("title"),
     startsAt: formData.get("startsAt"),
     endsAt: formData.get("endsAt") ?? "",
@@ -89,11 +95,11 @@ export async function createPlanningEvent(formData: FormData) {
       const offset = values.length;
       values.push(eventId, clubId, target.groupId ?? null, target.athleteId ?? null, data.type, data.title, occurrence,
         data.type === PlanningEventType.COMPETITION && data.endsAt ? parseMontrealDateTimeInput(data.endsAt) : null,
-        data.duration ?? null, data.location || null, data.notes || null);
-      return `(${Array.from({ length: 11 }, (_, index) => `$${offset + index + 1}`).join(",")})`;
+        data.duration ?? null, data.location || null, data.notes || null, data.competitionType);
+      return `(${Array.from({ length: 12 }, (_, index) => `$${offset + index + 1}`).join(",")})`;
     });
     await tx.query(
-      `INSERT INTO "PlanningEvent" (id, "clubId", "groupId", "athleteId", type, title, "startsAt", "endsAt", duration, location, notes)
+      `INSERT INTO "PlanningEvent" (id, "clubId", "groupId", "athleteId", type, title, "startsAt", "endsAt", duration, location, notes, "competitionType")
        VALUES ${rows.join(",")}`,
       values
     );
@@ -104,6 +110,7 @@ export async function createPlanningEvent(formData: FormData) {
 
   revalidatePath("/coach");
   revalidatePath("/coach/planning");
+  revalidatePath("/coach/planification");
   revalidatePath("/athlete/calendar");
 }
 
@@ -112,6 +119,7 @@ export async function updatePlanningEvent(formData: FormData) {
   const eventId = String(formData.get("eventId") ?? "");
   const data = planningEventSchema.parse({
     type: formData.get("type"),
+    competitionType: formData.get("competitionType") ?? "",
     title: formData.get("title"),
     startsAt: formData.get("startsAt"),
     endsAt: formData.get("endsAt") ?? "",
@@ -138,13 +146,14 @@ export async function updatePlanningEvent(formData: FormData) {
   }
 
   await query(
-    `UPDATE "PlanningEvent" SET type=$1, title=$2, "startsAt"=$3, "endsAt"=$4, duration=$5, location=$6, notes=$7, "groupId"=$8, "athleteId"=$9 WHERE id=$10 AND "clubId"=$11 AND "cancelledAt" IS NULL`,
+    `UPDATE "PlanningEvent" SET type=$1, title=$2, "startsAt"=$3, "endsAt"=$4, duration=$5, location=$6, notes=$7, "groupId"=$8, "athleteId"=$9, "competitionType"=$10 WHERE id=$11 AND "clubId"=$12 AND "cancelledAt" IS NULL`,
     [data.type, data.title, parseMontrealDateTimeInput(data.startsAt), data.type === PlanningEventType.COMPETITION && data.endsAt ? parseMontrealDateTimeInput(data.endsAt) : null,
-      data.duration ?? null, data.location || null, data.notes || null, target.groupId ?? null, target.athleteId ?? null, eventId, clubId]
+      data.duration ?? null, data.location || null, data.notes || null, target.groupId ?? null, target.athleteId ?? null, data.competitionType, eventId, clubId]
   );
 
   revalidatePath("/coach");
   revalidatePath("/coach/planning");
+  revalidatePath("/coach/planification");
   revalidatePath("/athlete/calendar");
 }
 

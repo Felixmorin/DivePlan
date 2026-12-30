@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CalendarPlus, Pencil, Trophy, X } from "lucide-react";
 import { createPlanningEvent } from "@/app/coach/planning/actions";
+import { CompetitionTypeSelect } from "./competition-type-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +30,7 @@ export function PlanningEventForm({ targets, demo, triggerLabel, defaultStartsAt
                 <button type="button" onClick={() => setType("COMPETITION")} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-2 text-sm font-black ${type === "COMPETITION" ? "bg-[var(--block-pool-bg)] text-[var(--block-pool-fg)] shadow-sm" : "text-[var(--color-ink-muted)]"}`}><Trophy className="h-4 w-4" /> Compétition</button>
               </div>
               <input type="hidden" name="type" value={type} />
+              {type === "COMPETITION" && <CompetitionTypeSelect disabled={demo} />}
               <Field label="Titre" required><Input name="title" placeholder="Ex : Camp technique" required disabled={demo} /></Field>
               <Field label="Date et heure" required><Input name="startsAt" type="datetime-local" defaultValue={defaultStartsAt} required disabled={demo} /></Field>
               {type === "COMPETITION" && <Field label="Fin de la compétition" required><Input name="endsAt" type="datetime-local" required disabled={demo} /></Field>}

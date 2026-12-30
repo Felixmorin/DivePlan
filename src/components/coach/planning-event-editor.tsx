@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Pencil, Trash2, X } from "lucide-react";
 import { deletePlanningEvent, updatePlanningEvent } from "@/app/coach/planning/actions";
+import type { CompetitionType } from "@/lib/competition-types";
+import { CompetitionTypeSelect } from "./competition-type-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,6 +15,7 @@ type PlanningEventEditorProps = {
   event: {
     id: string;
     type: string;
+    competitionType?: CompetitionType | null;
     title: string;
     startsAt: string;
     endsAt: string;
@@ -38,7 +41,7 @@ export function PlanningEventEditor({ event, targets, compact = false }: Plannin
         className={compact ? "h-7 min-h-7 w-7" : "h-8 min-h-8 w-8"}
         aria-label={`Modifier ${event.title}`}
         title="Modifier l’horaire"
-        onClick={() => setOpen(true)}
+        onClick={() => { setEventType(event.type); setOpen(true); }}
       >
         <Pencil className="h-3.5 w-3.5" />
       </Button>
@@ -63,6 +66,7 @@ export function PlanningEventEditor({ event, targets, compact = false }: Plannin
                   <option value="CAMP">Camp</option>
                 </select>
               </label>
+              {eventType === "COMPETITION" && <CompetitionTypeSelect value={event.competitionType} />}
               <label className="text-xs font-black uppercase text-[var(--color-ink-muted)]"><span className="mb-1 block">Titre</span><Input name="title" defaultValue={event.title} required /></label>
               <label className="text-xs font-black uppercase text-[var(--color-ink-muted)]"><span className="mb-1 block">Date et heure</span><Input name="startsAt" type="datetime-local" defaultValue={event.startsAt} required /></label>
               {eventType === "COMPETITION" && <label className="text-xs font-black uppercase text-[var(--color-ink-muted)]"><span className="mb-1 block">Fin (compétition)</span><Input name="endsAt" type="datetime-local" defaultValue={event.endsAt} required /></label>}

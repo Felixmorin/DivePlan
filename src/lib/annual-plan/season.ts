@@ -1,8 +1,9 @@
+import type { CompetitionType } from "../competition-types";
 import type { Goals, Sections } from "./contracts";
 
 export type Period = { start: string; end: string };
 export type Week = Period & { number: number };
-export type Meet = { id?: string; end?: string; type?: string; priority?: string; date: string; title: string; location: string | null };
+export type Meet = { id?: string; end?: string; type?: string; competitionType?: CompetitionType | null; priority?: string; date: string; title: string; location: string | null };
 export type Session = { sourceId?: string; date: string; pool: boolean; dryland: boolean; unknown?: boolean; volume?: number | null };
 export type Schedule = { sessions: Session[]; meets: Meet[] };
 export type Metrics = ReturnType<typeof totals>;

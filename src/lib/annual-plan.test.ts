@@ -15,7 +15,7 @@ import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached,
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql") + sql("db/migrations/0041_planning_competition_type.sql");
 
 test("points, cibles, listes différentes et scores inconnus", () => {
   const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
@@ -1144,8 +1144,11 @@ test("annual plans on a populated disposable database", async t => {
       assert.equal(moved.meets[0].priority,"A");
       assert.equal(preparationTools.importCompetitions({ ...prep, excludedMeetIds:["club-meet"], meets:[] },context.meets).meets.length,1);
       const team = (await api.listAnnualPlans()).find(p => !p.athleteId && p.start === model.structure.start)!;
+      await db.exec(`UPDATE "PlanningEvent" SET "competitionType"='ESPOIR' WHERE id='club-meet'`);
       const season = (await api.readAnnualSeason(team)).season;
       assert.equal(season.meets.filter(e => e.id === "club-meet").length,1);
+      assert.equal(season.meets.find(e => e.id === "club-meet")?.competitionType,"ESPOIR");
+      assert.equal(season.meets.find(e => e.id === "meet")?.competitionType,null);
       assert.equal(season.meets.some(e => e.id === "other-meet" || e.id === "cancel-meet"),false);
       assert.equal((await api.readAnnualCompetitions(team,{block:"block"})).competition.events.find(e => e.id === "club-meet")?.planned,true);
       await db.exec(`UPDATE "PlanningEvent" SET "cancelledAt"=now() WHERE id='club-meet'`);
