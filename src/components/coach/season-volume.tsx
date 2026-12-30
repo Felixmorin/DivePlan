@@ -36,7 +36,7 @@ export function TrainingHistory({ history, group }: { history: Season["history"]
         </table>
       </div>
       <p>Les heures correspondent à la durée des séances terminées ou avec des plongeons enregistrés.
-        {group && " Une séance compte une fois pour le groupe. Le tableau cumule les plongeons du groupe et le graphique affiche la moyenne par athlète pour chaque séance et chaque journée de saisie manuelle."}</p>
+        {group && " Chaque séance compte une fois. Les plongeons réalisés incluent les saisies manuelles de tous les membres du groupe."}</p>
     </> : <p>Aucune activité enregistrée sur cette période.</p>}
   </section>;
 }
@@ -63,7 +63,7 @@ function comparison(w:VolumeWeek, future:boolean) {
   const recorded = (n:number | null) => future ? "À venir" : value(n);
   return [
     ["Plongeons réalisés", recorded(dives)],
-    ["Plongeons planifiés", value(target)],
+    ["Plongeons planifiés", target == null ? "À définir" : value(target)],
     ["Séances réalisées", recorded(w.actual.sessions)],
     ["Écart", (delta != null && delta > 0 ? "+" : "") + value(delta)],
     ...(target != null && target > 0 && dives != null ? [["Atteinte du volume",percent.format(dives / target)]] : [])
@@ -130,8 +130,8 @@ export function WeeklyVolume({ trigger, rows, position, today, group, open, trac
           style={{left:p.center+"%",width:p.width * 0.7+"%",height:sessions.height(p.sessions)+"%"}}/>)}
       </div>
       {curve("planned")}{curve("actual")}
-      {empty && <div className={css.empty}>Volume à renseigner</div>}
-      {points.map(({ week:w, box, future }) => {
+      {empty && <div className={css.empty}>Sélectionnez une semaine pour définir le volume prévu</div>}
+      {points.map(({ week:w, box, planned, future }) => {
         const ongoing = w.start <= today && today <= w.end;
         const partial = !future && (ongoing || w.partial || w.incompleteDives);
         const values = comparison(w,future);
@@ -139,12 +139,14 @@ export function WeeklyVolume({ trigger, rows, position, today, group, open, trac
         return <button type="button" key={w.key} style={box} onClick={() => open(w.key)}
           aria-label={[name,range(w),...values.map(pair => pair.join(" ")),partial && "Données partielles"].filter(Boolean).join(" · ")}
           {...trigger("volume-"+w.number, () => ({
-            type:group ? "Groupe · Moyenne par athlète et par séance" : "Volume individuel",
+            type:group ? "Total du groupe" : "Volume individuel",
             name, start:w.start, end:w.end, partial,
             extra:<div className={css.volumeDetails}>{values.map(([label,value]) =>
               <div key={label}>{label}<b>{value}</b></div>)}</div>
           }))}>
           {ongoing && <small aria-hidden>S{w.number}</small>}
+          {planned != null && <b className={css.plannedValue} aria-hidden
+            style={{top:(100 - dives.height(planned))+"%"}}>{number.format(planned)}</b>}
         </button>;
       })}
     </div>

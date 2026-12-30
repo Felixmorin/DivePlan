@@ -10,7 +10,6 @@ type Activity = {
   id: string | null;
   minutes: number;
   dives: number | null;
-  average: number | null;
   partial: boolean;
   absences: number;
 };
@@ -51,16 +50,16 @@ export async function trainingHistory(tx: Tx, scope: Scope, athleteId: string | 
       FROM activity GROUP BY "sessionId","athleteId" HAVING NOT bool_or(absent)
     )
     SELECT s.day AS date,s.id,s.duration AS minutes,sum(r.dives)::float8 AS dives,
-      avg(r.dives)::float8 AS average,bool_or(NOT r.done) AS partial,0 AS absences
+      bool_or(NOT r.done) AS partial,0 AS absences
     FROM records r JOIN sessions s ON s.id=r."sessionId"
     WHERE r.done OR r.dives>0 GROUP BY s.id,s.day,s.duration
     UNION ALL
-    SELECT s.day,NULL,0,NULL,NULL,false,count(*)::int
+    SELECT s.day,NULL,0,NULL,false,count(*)::int
     FROM activity x JOIN sessions s ON s.id=x."sessionId"
     WHERE x.absent GROUP BY s.day
     UNION ALL
     SELECT to_char(m.timestamp AT TIME ZONE 'UTC' AT TIME ZONE $7,'YYYY-MM-DD'),NULL,0,
-      sum(m."repetitionsCompleted")::float8,sum(m."repetitionsCompleted")::float8/count(DISTINCT a.id),false,0
+      sum(m."repetitionsCompleted")::float8,false,0
     FROM "AthleteDiveRepetition" m JOIN roster a ON a.id=m."athleteId"
     WHERE m."sessionId" IS NULL AND m."repetitionsCompleted">0
       AND m.timestamp >= ($5::date::timestamp AT TIME ZONE $7 AT TIME ZONE 'UTC')
@@ -100,12 +99,26 @@ function planned(slots: Slot[], targets: Sections["volumes"], week: Week, rest: 
   };
 }
 
-export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[], facts: Fact[], today: string, history: Activity[] = []) {
+function groupDives(slots: Slot[], participants: Map<string,number | undefined>) {
+  let total = 0;
+  for (const slot of slots) {
+    const count = participants.get(slot.id);
+    if (!count || slot.volume == null) return null;
+    total += slot.volume * count;
+  }
+  return total;
+}
+
+export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[], facts: Fact[], today: string, history: Activity[] = [], groupSize?: number) {
   const bySession = new Map(facts.map(f => [f.id,f]));
   const applicable = plan.data.slots.flatMap((slot,i) => {
     const match = plan.matches[i];
     return ["CANCELLED","NOT_APPLICABLE"].includes(match.state) ? [] : [{ slot,match }];
   });
+  const participants = groupSize == null ? undefined : new Map(plan.data.slots.map((slot,i) => {
+    const id = plan.matches[i].sessionId;
+    return [slot.id,id ? bySession.get(id)?.people : groupSize];
+  }));
   return plan.weeks.map(week => {
     const period = { ...week, start:week.start < plan.effectiveFrom ? plan.effectiveFrom : week.start };
     const base = applicable.filter(s => inside(s.slot.date,period));
@@ -114,6 +127,12 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
     const baseline = original.slots.filter(s => inside(s.date,period));
     const initial = planned(baseline, original.volumes, week, false);
     const current = planned(slots, plan.data.volumes, week, !!base.length && !slots.length);
+    // The model expresses each target per athlete. Linked sessions may have a
+    // smaller roster than the group used for standalone weekly targets.
+    if (participants && current.dives != null && current.dives > 0) {
+      const target = plan.data.volumes.find(item => item.week === week.start)?.volume;
+      current.dives = target == null ? groupDives(slots,participants) : groupSize ? target * groupSize : null;
+    }
     const seen = new Set<string>();
     const done: Fact[] = [];
     let partial = false;
@@ -136,17 +155,15 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
     // session once, even when the plan already contains its completion.
     const recorded = history.filter(row => row.date <= today && inside(row.date,period));
     const activities = recorded.filter(row => row.id !== null);
-    const unlinkedDives = activities.some(row => row.average != null && row.id !== null && !seen.has(row.id));
+    const unlinkedDives = activities.some(row => row.dives != null && row.id !== null && !seen.has(row.id));
     const historicalIds = new Set(activities.map(row => row.id));
     const linkedOnly = done.filter(f => !historicalIds.has(f.id));
     const sessions = activities.length + linkedOnly.length;
     const measured = sessions > 0 || absent || recorded.some(row => row.absences > 0);
     const pool = done.filter(f => f.pool > 0);
-    // Targets are per athlete. Sum session means, including manual daily means,
-    // so roster size does not multiply the weekly volume.
-    const volumes = recorded.flatMap(row => row.average == null ? [] : [row.average]);
+    const volumes = recorded.flatMap(row => row.dives == null ? [] : [row.dives]);
     for (const f of linkedOnly) {
-      if (f.pool && f.recorded && f.dives != null) volumes.push(f.dives / f.recorded);
+      if (f.pool && f.recorded && f.dives != null) volumes.push(f.dives);
     }
     const minutes = activities.reduce((sum,row) => sum + row.minutes,0)
       + linkedOnly.reduce((sum,f) => sum + f.minutes,0);

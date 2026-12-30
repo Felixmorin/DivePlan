@@ -613,9 +613,13 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const facts = await blockFacts(tx, scope, athleteId, sourcesForVolume);
     const today = toMontrealDateInputValue(new Date(checkedAt));
     const activity = await trainingHistory(tx, scope, athleteId, data.structure, today);
+    const groupSize = athleteId ? undefined : (await tx.query<{ size:number }>(`
+      SELECT count(*)::int AS size FROM "Athlete" a
+      JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
+      WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active`,[scope.clubId,scope.groupId])).rows[0].size;
     const season: Season = {
       history: summarizeHistory(activity),
-      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows),
+      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize),
       ...await publicationState(tx, planId),
       affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes, strength:data.strength,

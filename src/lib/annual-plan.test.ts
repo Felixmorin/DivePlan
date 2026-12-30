@@ -98,24 +98,38 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   const adjusted = [{ ...first,duration:30 },second];
   const [one,two,three] = weeklyVolume(plan,model,adjusted,[fact,{...fact,id:"later",date:second.date}],"2027-01-01");
   const recorded = [
-    { date:first.date,id:"s",minutes:75,dives:12,average:6,absences:0,partial:false },
-    { date:first.date,id:"extra",minutes:45,dives:10,average:5,absences:0,partial:true },
-    { date:first.date,id:null,minutes:0,dives:4,average:4,absences:0,partial:false },
-    { date:"2026-12-30",id:"before",minutes:60,dives:100,average:100,absences:0,partial:false }
+    { date:first.date,id:"s",minutes:75,dives:12,absences:0,partial:false },
+    { date:first.date,id:"extra",minutes:45,dives:10,absences:0,partial:true },
+    { date:first.date,id:null,minutes:0,dives:4,absences:0,partial:false },
+    { date:"2026-12-30",id:"before",minutes:60,dives:100,absences:0,partial:false }
   ];
   const [combined] = weeklyVolume(plan,model,adjusted,[fact],"2027-01-01",recorded);
-  assert.deepEqual(combined.actual,{ sessions:2,hours:2,dives:15 });
+  const groupPlan = { ...plan,data:{ ...data,volumes:model.volumes } };
+  const [groupWeek,targetWeek] = weeklyVolume(groupPlan,model,[
+    { ...first,volume:40 },second
+  ],[fact],"2027-01-01",recorded,5);
+  assert.equal(groupWeek.current.dives,120);
+  assert.equal(groupWeek.actual.dives,26);
+  assert.equal(groupWeek.actual.sessions,2);
+  assert.equal(targetWeek.current.dives,250);
+  assert.equal(targetWeek.actual.dives,null);
+  const [personal] = weeklyVolume(groupPlan,model,[{ ...first,volume:40 }],[],"2027-01-01",[
+    { ...recorded[0],dives:7 }
+  ]);
+  assert.equal(personal.current.dives,40);
+  assert.equal(personal.actual.dives,7);
+  assert.deepEqual(combined.actual,{ sessions:2,hours:2,dives:26 });
   const [manual] = weeklyVolume(plan,model,adjusted,[],"2027-01-01",[recorded[2]]);
   assert.deepEqual(manual.actual,{ sessions:null,hours:null,dives:4 });
   const [zero] = weeklyVolume(plan,model,adjusted,[],"2027-01-01",[
-    { ...recorded[0],dives:0,average:0 },
+    { ...recorded[0],dives:0 },
     { ...recorded[1],date:"2027-01-02" },
     { ...recorded[1],date:second.date }
   ]);
   assert.equal(zero.actual.dives,0);
   assert.equal(zero.actual.sessions,1);
   const [missed] = weeklyVolume(plan,model,adjusted,[],"2027-01-01",[
-    { ...recorded[2],dives:null,average:null,absences:1 }
+    { ...recorded[2],dives:null,absences:1 }
   ]);
   assert.equal(missed.actual.sessions,0);
   assert.equal(missed.actual.dives,null);
@@ -131,7 +145,7 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   assert.equal(one.current.hours,0.5);
   assert.equal(one.actual.hours,1.25);
   assert.equal(one.actual.sessions,1);
-  assert.equal(one.actual.dives,6);
+  assert.equal(one.actual.dives,12);
   assert.equal(one.partial,true);
   assert.equal(two.actual.hours,null);
   assert.equal(two.current.dives,null);
@@ -468,7 +482,9 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(individual.meets[0].title, "Meet");
     assert.equal(individual.results[0].score, 14);
     assert.equal(individual.results[0].difficulty, 2);
-    assert.equal((await api.readAnnualSeason(team)).season.results.length, 0);
+    const collectiveSeason = (await api.readAnnualSeason(team)).season;
+    assert.equal(collectiveSeason.results.length, 0);
+    assert.equal(collectiveSeason.weekly[1].current.dives,100);
     await db.exec(`
       INSERT INTO "SessionBlock"(id,"sessionId",type,title,duration,position)
         VALUES ('dry','s','DRYLAND','Test de force',12,3);
@@ -550,7 +566,9 @@ test("annual plans on a populated disposable database", async t => {
         await db.exec(`UPDATE "PlanningEvent" SET duration=NULL WHERE id='evt'`);
       }
       const groupHistory = await readHistory(null);
-      assert.deepEqual(groupHistory.rows.map(row => [row.dives,row.average]),[[12,6],[17,8.5]]);
+      assert.deepEqual(groupHistory.rows.map(row => row.dives),[12,17]);
+      assert.equal(summarizeHistory(groupHistory).months[1].dives,17);
+      assert.equal(summarizeHistory(activities).months[1].dives,10);
       assert.equal((await readHistory("z")).rows.length,0);
       assert.equal((await readHistory("a","c2")).rows.length,0);
       const manualOnly = await trainingHistory(db as unknown as sources.Tx,scope,"a",model.structure,"2026-09-01");
