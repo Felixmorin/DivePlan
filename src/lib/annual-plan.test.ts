@@ -1,3 +1,5 @@
+import { rectangle, patchLevels, importRows, weekRange, startingSkills } from "../components/coach/block-edit";
+import type { Skill } from "../components/coach/annual-block";
 import { compareStages, progress, type Target } from "./annual-plan/development";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
@@ -17,6 +19,45 @@ import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
 const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql") + sql("db/migrations/0041_planning_competition_type.sql") + sql("db/migrations/0042_development.sql");
+
+test("Bloc · une sélection inversée regroupe les semaines partielles et distingue zéro de l’effacement", () => {
+  const columns = [{number:4,weekStart:"2026-12-30"},{number:5,weekStart:"2027-01-04"}];
+  const rows:Skill[] = ["a","b"].map(id => ({id,label:id,area:"technical",levels:[{week:"2026-12-21",value:3}]}));
+  const cells = rectangle({id:"b",number:5},{id:"a",number:4},rows,columns);
+  assert.equal(cells.length,4);
+  const batch = patchLevels(rows,columns,cells.map(c => ({...c,value:0})));
+  assert.deepEqual(batch[0].levels.map(l => l.value),[3,0,0]);
+  assert.equal(rows[0].levels.length,1);
+  const erased = patchLevels(batch,columns,[cells[1],cells[2]]);
+  assert.deepEqual(erased.map(r => r.levels.at(-1)?.week),["2026-12-30","2027-01-04"]);
+  assert.throws(() => patchLevels(batch,columns,[cells[0],{id:"b",number:6,value:1}]));
+  assert.equal(batch[1].levels.length,3);
+});
+
+test("Bloc · copie protégée, répétable, dates relatives et conservation des personnalisations", () => {
+  const from = ["2026-09-07","2026-09-14","2026-09-21"];
+  const to = ["2026-10-12","2026-10-19"];
+  const source:Skill[] = [{id:"a",axisId:"axis",area:"physical",levels:from.map((week,i) => ({week,value:3-i}))}];
+  const rows:Skill[] = [{id:"local",axisId:"axis",label:"Force",hidden:true,area:"physical",levels:[{week:to[0],value:0}]}];
+  const safe = importRows(rows,source,from,to,false);
+  assert.equal(safe.added,0);
+  assert.equal(safe.conflicts,1);
+  assert.equal(safe.changed,1);
+  assert.deepEqual(safe.next[0],{...rows[0],levels:[...rows[0].levels,{week:to[1],value:2}]});
+  assert.equal(importRows(safe.next,source,from,to,false).changed,0);
+  assert.deepEqual(importRows(rows,source,from,to,true).next[0].levels.map(l => l.value),[3,2]);
+  assert.deepEqual(importRows([],source,from,[],false).next[0].levels,[]);
+  assert.equal(rows[0].levels[0].value,0);
+});
+
+test("Bloc · semaine civile et axes associés sans duplication", () => {
+  assert.deepEqual(weekRange("2027-01-01",1),{start:"2026-12-28",end:"2027-01-03"});
+  assert.deepEqual(weekRange("2027-01-03",0),{start:"2027-01-03",end:"2027-01-09"});
+  const block = {id:"b",name:"Base",start:"2026-12-30",end:"2027-01-10",phases:[],goalIds:["g"]};
+  const axes = [{id:"a",name:"Force",kind:"physical" as const,goalIds:["g"],cells:[]}];
+  assert.equal(startingSkills({axes},block)[0].axisId,"a");
+  assert.deepEqual(startingSkills({axes},{...block,capabilities:[]}),[]);
+});
 
 test("points, cibles, listes différentes et scores inconnus", () => {
   const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
@@ -601,6 +642,7 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(partial.results[0].difficulty, 2);
     const view = {} as typeof import("../components/coach/annual-block");
     const renderModules: Record<string, unknown> = {
+      "lucide-react": await import("lucide-react"),
       "react/jsx-runtime": await import("react/jsx-runtime"),
       "@/components/ui/app-link": { __esModule: true, default: "a" },
       "@/lib/annual-plan/navigation": modules["./navigation"],
@@ -696,6 +738,11 @@ test("annual plans on a populated disposable database", async t => {
     const collective = await block(team);
     assert.equal(collective.total.dives, 17);
     assert.equal(collective.total.average, 8.5);
+    assert.equal(collective.total.meanDives, 8.5);
+    assert.equal(collective.total.contributors,2);
+    assert.equal(collective.total.assigned,2);
+    assert.ok(!("roster" in collective.total));
+    assert.deepEqual(collective.blockWeeks,collective.columns.map(c => c.weekStart));
     assert.equal(collective.total.wellness, 3.5);
     assert.equal(collective.total.pool, 1);
     assert.ok(renderToStaticMarkup(view.AnnualBlock({ ...props, data: collective, plan: team }))

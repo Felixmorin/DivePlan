@@ -626,7 +626,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const events = athleteId ? await history(tx, planId) : [];
     const adjustedData = events.length ? { ...data, slots: adjusted(applicable(plan), adjustment(events)) } : data;
     const bySlot = new Map(plan.matches.map(m => [m.slotId, m]));
-    const { meets } = await annualCalendar(tx, scope, row, data);
+    const { meets, calendar:eventsCalendar } = await annualCalendar(tx, scope, row, data);
     const current = schedule(adjustedData, adjustedData.slots.map(s => bySlot.get(s.id)!), meets);
     const initial = schedule(original, initialMatches, initialCheck.competitions(original.competitions)
       .filter(e => inside(e.date, original.structure)));
@@ -681,7 +681,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     // The publication controls and the matrix must describe the same revision.
     const block = blockParams && await blockView(tx,scope,row,plan,blockParams,false,{
       original:{ data:original, matches:initialMatches, weeks:seasonWeeks(original.structure), effectiveFrom:first.effectiveFrom },
-      events, facts, types, meets
+      events, facts, types, meets, calendar:eventsCalendar
     });
     return { structure: { ...data.structure, blocks: blocksForNavigation }, from, season, metrics:block?.metrics };
   });
@@ -703,6 +703,7 @@ type SeasonSources = {
   facts: Awaited<ReturnType<typeof blockFacts>>;
   types: Awaited<ReturnType<typeof sessionTypes>>;
   meets: Season["meets"];
+  calendar: Awaited<ReturnType<typeof annualCalendar>>["calendar"];
 };
 
 async function blockView(tx:Tx, scope:Scope, row:Stored, plan:Awaited<ReturnType<typeof snapshot>>["plan"],
@@ -725,10 +726,12 @@ async function blockView(tx:Tx, scope:Scope, row:Stored, plan:Awaited<ReturnType
   const stale = staleRules(plan, events).length;
   const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
   const results = await simulationResults(tx, completed, athleteId);
-  const { meets } = cache ?? await annualCalendar(tx, scope, row, data);
+  const { calendar, meets } = cache ?? await annualCalendar(tx, scope, row, data);
   const types = cache?.types ?? await sessionTypes(tx, [...ids], athleteId);
+  const today = toMontrealDateInputValue(new Date(checkedAt));
+  const currentWeek = !params.week && inside(today,selected) ? plan.weeks.find(w => inside(today,w)) : undefined;
   const summary = blockMetrics(selected, plan, original, events, facts,
-    meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number, full, types);
+    meets, [...plan.goals, ...data.commonGoals], !!athleteId, currentWeek?.number ?? week.number, full, types);
   const template = row.model?.structure.blocks.find(b => b.id === selected.id);
   const priority = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
   const relevant = new Set(summary.competitions.map(m => m.id));
@@ -750,7 +753,14 @@ async function blockView(tx:Tx, scope:Scope, row:Stored, plan:Awaited<ReturnType
     return { ...m, audience, priority:entry?.priority ?? (athleteId && match?.entries.length ? undefined : match?.priority ?? m.priority) };
   });
   return { structure, from, metrics: { ...summary, competitions,
+    camps:calendar.filter(e => e.type === "CAMP" && !e.cancelled && e.date <= selected.end && e.end >= from && e.end >= selected.start)
+      .map(({title,date,end}) => ({title,date,end})),
     breaks:data.structure.preparation?.breaks.filter(b => b.start <= selected.end && b.end >= selected.start) ?? [],
+    // Reuse the authorized, resolved structure (including individual overrides).
+    blockWeeks:plan.weeks.filter(w => w.start <= selected.end && w.end >= selected.start && w.end >= from).map(w => w.start),
+    sources:data.structure.blocks.filter(b => b.id !== selected.id && b.end >= from && (b.capabilities?.length || (!b.capabilities && data.structure.axes?.some(a => a.cells.some(c => c.id === b.id)))))
+      .map(({id,name,start,end,capabilities}) => ({id,name,start,end,capabilities:capabilities ?? (data.structure.axes ?? []).filter(a => a.cells.some(c => c.id === id)).map(a => ({id:a.id,axisId:a.id,area:a.kind,levels:[],hidden:false})),
+        weeks:plan.weeks.filter(w => w.end >= from && overlap(w,{start,end})).map(w => w.start)})),
     block:selected, axes:data.structure.axes ?? [], personal:plan.goals, common:data.commonGoals,
     inherited:plan.modes.structure === "INHERITED", template, readOnly:row.locked || row.archived,
     priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };

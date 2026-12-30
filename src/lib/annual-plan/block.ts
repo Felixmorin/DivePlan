@@ -8,7 +8,7 @@ type Block = Sections["structure"]["blocks"][number];
 type Fact = {
   id: string; date: string; minutes: number; people: number; done: number; absent: number;
   pool: number; dryland: number; dives: number | null; recorded: number; complete: number;
-  responses: number; points: number; test: boolean; coveredDives: number | null;
+  responses: number; points: number; test: boolean; coveredDives: number | null; contributors?: string[]; roster?: string[];
 };
 
 // One row per session. Reduce assignments, logs and ratings independently before
@@ -54,6 +54,8 @@ export async function blockFacts(tx: Tx, scope: Scope, athleteId: string | null,
       count(*) FILTER (WHERE done AND dryland)::int AS dryland,
       sum(dives) FILTER (WHERE done AND pool)::float8 AS dives,
       sum(dives) FILTER (WHERE done AND pool AND covered)::float8 AS "coveredDives",
+      coalesce(array_agg(athlete) FILTER (WHERE done AND pool AND dives IS NOT NULL), '{}') AS "contributors",
+      coalesce(array_agg(athlete) FILTER (WHERE pool), '{}') AS roster,
       count(dives) FILTER (WHERE done AND pool)::int AS recorded,
       count(dives) FILTER (WHERE done AND pool AND covered)::int AS complete,
       count(score) FILTER (WHERE done)::int AS responses,
@@ -113,6 +115,12 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     const complete = sum("complete");
     const recorded = sum("recorded");
     const dives = recorded ? rows.reduce((n, f) => n + (f.dives ?? 0), 0) : null;
+    // Count a participant once across sessions. Only coverage leaves this service.
+    const contributors = new Set(rows.flatMap(f => f.contributors ?? [])).size;
+    const assigned = new Set(slots.flatMap(s => {
+      const id = bySlot.get(s.id)?.sessionId;
+      return id ? byId.get(id)?.roster ?? [] : [];
+    })).size;
     const missing = slots.filter(s => {
       const id = bySlot.get(s.id)?.sessionId;
       return !id || !byId.has(id);
@@ -124,7 +132,7 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     const responses = sum("responses");
     const moved = plan.matches.filter((m, i) => m.date && m.date !== plan.data.slots[i].date &&
       (inside(m.date, period) || inside(plan.data.slots[i].date, period))).length;
-    const partial = missing > 0 || pending > 0 || complete < practices;
+    const partial = missing > 0 || pending > 0 || complete < practices || (recorded > 0 && contributors < assigned);
     const coveredDives = rows.reduce((n, f) => n + (f.coveredDives ?? 0), 0);
     return {
       initialHours: original.length ? original.reduce((n,s) => n+s.duration,0)/60 : null,
@@ -140,6 +148,7 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
       sessions: rows.length > 0 || (absences > 0 && !pending && !missing) ? rows.length : null,
       pool: rows.length ? rows.filter(f => f.pool).length : null,
       dryland: rows.length ? rows.filter(f => f.dryland).length : null,
+      contributors, assigned, meanDives: contributors && dives !== null ? dives / contributors : null,
       practices, recorded, complete, dives, partial, pending, missing, absences, status,
       variance: dives !== null && target !== null && !partial ? dives - target : null,
       average: complete ? coveredDives / complete : null,
