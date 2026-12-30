@@ -112,7 +112,20 @@ function MonthCalendar({ events, monthKey, selectedDayKey }: { events: AthletePl
 
   return <div className="space-y-4">
   <section aria-label="Calendrier mensuel" className="overflow-hidden rounded-[var(--radius-panel)] border border-white/10 bg-[var(--color-athlete-panel)] shadow-[0_14px_35px_rgba(0,0,0,0.18)]">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-4"><div><p className="text-[11px] font-black uppercase tracking-[0.16em] text-white/42">Aperçu du mois</p><h2 className="mt-1 text-xl font-black capitalize">{formatMontrealDate(monthStart, { month: "long", year: "numeric" })}</h2></div><div className="flex items-center gap-2"><MonthNavigationLink monthKey={shiftMonthKey(monthKey, -1)} label="Mois précédent" icon={<ChevronLeft className="h-4 w-4" />} /><span className="rounded-full bg-[var(--color-club-red)]/14 px-3 py-1.5 text-xs font-black text-[var(--color-club-red-soft)]">{monthEvents.length} événement{monthEvents.length > 1 ? "s" : ""}</span><MonthNavigationLink monthKey={shiftMonthKey(monthKey, 1)} label="Mois suivant" icon={<ChevronRight className="h-4 w-4" />} /></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-4">
+      <div>
+        <p className="text-[11px] font-black uppercase tracking-[0.16em] text-white/42">Aperçu du mois</p><h2 className="mt-1 text-xl font-black capitalize">{formatMontrealDate(monthStart, { month: "long", year: "numeric" })}</h2>
+        <span className="rounded-full bg-[var(--color-club-red)]/14 px-3 py-1.5 text-xs font-black text-[var(--color-club-red-soft)]">{monthEvents.length} événement{monthEvents.length > 1 ? "s" : ""}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <MonthNavigationLink monthKey={shiftMonthKey(monthKey, -1)} label="Mois précédent" icon={<ChevronLeft className="h-4 w-4" />} />
+        <Link href={`/athlete/calendar?view=calendar&month=${todayKey.slice(0, 7)}&date=${todayKey}#day-${todayKey}`}
+          className="inline-flex min-h-9 items-center rounded-full border border-current px-3 text-sm font-bold hover:bg-sky-50 focus-visible:outline-offset-2">
+          Aujourd’hui
+        </Link>
+        <MonthNavigationLink monthKey={shiftMonthKey(monthKey, 1)} label="Mois suivant" icon={<ChevronRight className="h-4 w-4" />} />
+      </div>
+    </div>
     <div className="grid grid-cols-7 border-b border-white/10 bg-white/[0.03] text-center text-[10px] font-black uppercase tracking-wide text-white/52">
       {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((day) => <div key={day} className="py-3">{day}</div>)}
     </div>
@@ -120,7 +133,7 @@ function MonthCalendar({ events, monthKey, selectedDayKey }: { events: AthletePl
       {days.map(({ date, key, inMonth }) => {
         const dayEvents = eventsByDay.get(key) ?? [];
         return <div key={key} className={cn("min-h-16 border-r border-b border-white/8 p-1.5 sm:min-h-20 sm:p-2", !inMonth && "bg-black/20 opacity-35", key === todayKey && "bg-[var(--color-club-red)]/[0.05]")}>
-          <div className={cn("mb-1 flex justify-center text-xs font-semibold", key === todayKey && "text-[var(--color-club-red-soft)]")}><Link href={`/athlete/calendar?view=calendar&month=${monthKey}&date=${key}`} aria-label={`Afficher les événements du ${formatMontrealDate(date, { weekday: "long", day: "numeric", month: "long" })}`} aria-current={selectedDayKey === key ? "date" : undefined} className={cn("grid h-7 w-7 place-items-center rounded-full", (key === todayKey || selectedDayKey === key) && "bg-[var(--color-club-red)] text-white", selectedDayKey === key && "selected-calendar-day ring-2 ring-sky-300 ring-offset-2 ring-offset-white")}>{formatMontrealDate(date, { day: "numeric" })}</Link></div>
+          <div className={cn("mb-1 flex justify-center text-xs font-semibold", key === todayKey && "text-[var(--color-club-red-soft)]")}><Link id={`day-${key}`} href={`/athlete/calendar?view=calendar&month=${monthKey}&date=${key}`} aria-label={`Afficher les événements du ${formatMontrealDate(date, { weekday: "long", day: "numeric", month: "long" })}`} aria-current={selectedDayKey === key ? "date" : undefined} className={cn("grid h-7 w-7 scroll-mt-24 place-items-center rounded-full", (key === todayKey || selectedDayKey === key) && "bg-[var(--color-club-red)] text-white", selectedDayKey === key && "selected-calendar-day ring-2 ring-sky-300 ring-offset-2 ring-offset-white")}>{formatMontrealDate(date, { day: "numeric" })}</Link></div>
           <div className="flex min-h-3 justify-center gap-1">
             {dayEvents.slice(0, 3).map((event) => <a key={event.id} href={`#event-${event.id}`} title={`${event.title} · ${formatMontrealTime(event.startsAt)}`} aria-label={`${event.title}, ${formatMontrealTime(event.startsAt)}`} className={cn("h-2 w-2 rounded-full", event.type === "COMPETITION" ? "bg-rose-400" : "bg-sky-400")} />)}
             {dayEvents.length > 3 && <span className="text-[9px] leading-3 text-slate-500">+{dayEvents.length - 3}</span>}

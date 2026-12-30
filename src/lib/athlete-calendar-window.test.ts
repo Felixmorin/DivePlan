@@ -60,6 +60,13 @@ function load(legacy=false) {
 }
 const plain=(value:unknown)=>JSON.parse(JSON.stringify(value));
 
+test("Aujourd’hui selects the current day even when viewing another month",()=>{
+  const calendar = load().render({events:[],monthKey:"2026-03",selectedDayKey:"2026-03-08"});
+  const markup = JSON.stringify(calendar);
+  assert.ok(markup.includes("/athlete/calendar?view=calendar&month=2026-11&date=2026-11-02#day-2026-11-02"));
+  assert.match(markup,/Aujourd’hui/);
+});
+
 test("calendar renders the same long events with indexing bounded to the visible days",t=>{
   const events=Array.from({length:12},(_,i)=>event(`long-${i}`,"2026-01-01T05:00Z","2026-12-31T23:00Z"));
   const props={events,monthKey:"2026-11",selectedDayKey:null};

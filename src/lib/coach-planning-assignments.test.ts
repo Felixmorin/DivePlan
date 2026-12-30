@@ -110,6 +110,17 @@ test("coach planning loads assignments through session blocks instead of compari
       const markup=renderToStaticMarkup(view); assert.match(markup,/IN_PROGRESS/); assert.match(markup,/Synthetic camp/);
       assert.match(markup,/\/coach\/sessions\/session-a\/print/); assert.match(markup,/data-icon="users"><\/i> 0/);
     });
+    await t.test("Aujourd’hui links to the current day in the displayed view", async () => {
+      const today = timezone.toMontrealDateInputValue(new Date());
+      for (const view of ["week","month"]) {
+        const markup = renderToStaticMarkup(await page({view,week:"2026-11-02",month:"2026-11"}));
+        const matches = markup.match(/href="([^"]+#day-[^"]+)"/g) ?? [];
+        assert.equal(matches.length,1);
+        assert.ok(matches[0].includes("view="+view+"&amp;"));
+        assert.ok(matches[0].endsWith('#day-'+today+'"'));
+        assert.match(markup,/Aujourd’hui/);
+      }
+    });
     await t.test("month and week use only sessions in the authorized club and period", async () => {
       const view=await page({view:"month",month:"2026-11"});
       assert.deepEqual(plain(view.props.sessions.map(s=>s.id)),["session-a","unassigned","no-blocks"]);

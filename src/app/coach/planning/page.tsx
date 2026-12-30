@@ -179,6 +179,8 @@ function DemoPlanningPage({ period, weekStartsOn }: { period: PlanningPeriod; we
 }
 
 function PlanningView({ period, sessions, events, targets, weekStartsOn, demo = false }: { period: PlanningPeriod; sessions: PlanningSession[]; events: PlanningEvent[]; targets: PlanningTarget[]; weekStartsOn: 0 | 1; demo?: boolean }) {
+  const today = new Date();
+  const todayHref = planningHref(period.mode, today, weekStartsOn) + "#day-" + toMontrealDateInputValue(today);
   const activeSessionIds = new Set(sessions.filter((session) => session.status === "READY" && session.completions.some((completion) => completion.status === "IN_PROGRESS")).map((session) => session.id));
 
   return (
@@ -198,23 +200,26 @@ function PlanningView({ period, sessions, events, targets, weekStartsOn, demo = 
           <PlanningModeLink mode="month" active={period.mode === "month"} period={period} weekStartsOn={weekStartsOn}>Mois</PlanningModeLink>
         </div>
 
-        {period.mode === "week" ? (
-          <div className="flex items-center gap-2">
-            <Button asChild variant="outline" size="sm"><Link href={planningHref("week", addMontrealDays(period.weekStart, -7), weekStartsOn)}><ChevronLeft className="h-4 w-4" /> Semaine précédente</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/coach/planning?view=week">Aujourd&apos;hui</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href={planningHref("week", addMontrealDays(period.weekStart, 7), weekStartsOn)}>Semaine suivante <ChevronRight className="h-4 w-4" /></Link></Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" size="sm"><Link href={planningHref("month", addMontrealMonths(period.rangeStart, -1), weekStartsOn)}><ChevronLeft className="h-4 w-4" /> Mois précédent</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/coach/planning?view=month">Aujourd&apos;hui</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href={planningHref("month", addMontrealMonths(period.rangeStart, 1), weekStartsOn)}>Mois suivant <ChevronRight className="h-4 w-4" /></Link></Button>
-            <span className="inline-flex items-center gap-2 px-2 text-sm font-bold text-[var(--color-ink-muted)]">
-              <CalendarDays className="h-4 w-4" />
-              {sessions.length} séance{sessions.length > 1 ? "s" : ""} · {events.length} événement{events.length > 1 ? "s" : ""}
-            </span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="border-[var(--color-brand-strong)] text-[var(--color-brand-strong)]">
+            <Link href={todayHref}><CalendarDays className="h-4 w-4" /> Aujourd’hui</Link>
+          </Button>
+          {period.mode === "week" ? (
+            <>
+              <Button asChild variant="outline" size="sm"><Link href={planningHref("week", addMontrealDays(period.weekStart, -7), weekStartsOn)}><ChevronLeft className="h-4 w-4" /><span className="sr-only sm:not-sr-only">Semaine précédente</span></Link></Button>
+              <Button asChild variant="outline" size="sm"><Link href={planningHref("week", addMontrealDays(period.weekStart, 7), weekStartsOn)}><span className="sr-only sm:not-sr-only">Semaine suivante</span><ChevronRight className="h-4 w-4" /></Link></Button>
+            </>
+          ) : (
+            <>
+              <Button asChild variant="outline" size="sm"><Link href={planningHref("month", addMontrealMonths(period.rangeStart, -1), weekStartsOn)}><ChevronLeft className="h-4 w-4" /><span className="sr-only sm:not-sr-only">Mois précédent</span></Link></Button>
+              <Button asChild variant="outline" size="sm"><Link href={planningHref("month", addMontrealMonths(period.rangeStart, 1), weekStartsOn)}><span className="sr-only sm:not-sr-only">Mois suivant</span><ChevronRight className="h-4 w-4" /></Link></Button>
+                <CalendarDays className="h-4 w-4" />
+              <span className="inline-flex items-center gap-2 px-2 text-sm font-bold text-[var(--color-ink-muted)]">
+                {sessions.length} séance{sessions.length > 1 ? "s" : ""} · {events.length} événement{events.length > 1 ? "s" : ""}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {period.mode === "month" ? (
@@ -254,7 +259,7 @@ function PlanningModeLink({ mode, active, period, weekStartsOn, children }: { mo
 
 function DayColumn({ day, sessions, events, activeSessionIds, targets, demo }: { day: { key: number | string; label: string; date: Date }; sessions: PlanningSession[]; events: PlanningEvent[]; activeSessionIds: Set<string>; targets: PlanningTarget[]; demo: boolean }) {
   return (
-    <div className={`min-h-[420px] bg-white ${sameMontrealDay(day.date, new Date()) ? "bg-[var(--color-action)]/[0.035]" : ""}`}>
+    <div id={`day-${day.key}`} className={`scroll-mt-20 min-h-[420px] bg-white ${sameMontrealDay(day.date, new Date()) ? "bg-[var(--color-action)]/[0.035]" : ""}`}>
       <div className="sticky top-0 z-10 flex min-h-[58px] flex-col items-center justify-center border-b border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2 py-2 text-center">
           <div>
             <div className="text-sm font-black">{day.label}</div>
@@ -291,7 +296,7 @@ function MonthCalendar({ period, sessions, events, activeSessionIds, targets, we
           const daySessions = sessions.filter((session) => sameMontrealDay(session.date, day.date));
           const dayEvents = events.filter((event) => planningEventCoversDay(event, day.date));
           return (
-            <div key={day.key} className={`min-h-36 border-b border-r border-[var(--color-border)] p-2 ${day.inMonth ? "bg-white" : "bg-[var(--color-surface-raised)]/55 text-[var(--color-ink-soft)]"}`}>
+            <div key={day.key} id={`day-${day.key}`} className={`scroll-mt-20 target:ring-2 target:ring-inset target:ring-[var(--color-brand-strong)] min-h-36 border-b border-r border-[var(--color-border)] p-2 ${day.inMonth ? "bg-white" : "bg-[var(--color-surface-raised)]/55 text-[var(--color-ink-soft)]"}`}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <div className="text-sm font-black">{formatMontrealDate(day.date, { day: "2-digit" })}</div>
