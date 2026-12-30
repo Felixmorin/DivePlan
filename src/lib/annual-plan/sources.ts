@@ -4,6 +4,12 @@ import type { Goals, Sections } from "./contracts";
 
 export type Scope = { clubId: string; coachId: string; userId: string; groupId: string };
 export type Tx = Pick<PoolClient, "query">;
+// Earlier installations have evaluator but no coachId on the evaluation.
+// Only athlete self-ratings may be read without a verified coach author.
+// Keep the separate session and roster checks at both call sites.
+export const visibleRating = (coachParam: "$2" | "$4") =>
+  `coalesce((to_jsonb(v)->>'coachId')=${coachParam}, v.evaluator='ATHLETE')`;
+
 type SourcePlan = { athleteId: string | null; sections: Partial<Sections>; goals: Goals };
 type Event = { title: string; location: string | null; end: string; id: string; athleteId: string | null; type: string; date: string; cancelled: boolean; linked: boolean };
 type Session = {
@@ -60,7 +66,7 @@ export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAth
     SELECT v.id,v."athleteId" FROM "AthleteCompetitionDiveEvaluation" v
     JOIN "Athlete" a ON a.id=v."athleteId"
     WHERE v.id=ANY($1::text[]) AND a."clubId"=$2 AND a."groupId"=$3
-      AND (v."coachId" IS NULL OR v."coachId"=$4)
+      AND ${visibleRating("$4")}
       AND (v."sessionId" IS NULL OR EXISTS (
         SELECT 1 FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
         WHERE s.id=v."sessionId" AND w."clubId"=$2 AND w."groupId"=$3 AND s."coachId"=$4))

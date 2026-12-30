@@ -367,3 +367,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 - contracts.ts, service.ts, development.ts et development-data.ts assurent les validations et lectures par lot. Les mesures et validations réelles sont historisées indépendamment des révisions. Appliquer db/migrations/0042_development.sql avant utilisation. Les codes sont distingués par appareil et hauteur. Les sources ambiguës sont exclues. Seule une validation explicite établit le stade réel.
 - Les blocs, la semaine et l’éditeur de créneau proposent les priorités. Les compétitions présentent les cibles et remplaçants possibles. Le dossier athlète reprend le dernier stade validé. Les plans déjà publiés conservent leurs instantanés.
 - Vérifications sur base jetable avec les migrations et données de test, TypeScript, ESLint ciblé et Chrome isolé avec données de démonstration. Vérification en session connectée et sur appareil physique à faire. Étape suivante 44.
+
+### Correctif 43 — Passage Groupe → Athlète
+
+- En préversion, la requête des évaluations échouait avec PostgreSQL 42703 lorsque AthleteCompetitionDiveEvaluation ne contenait pas coachId. development-data.ts, sources.ts et service.ts lisent cet identifiant facultatif dans la ligne JSON. Sans auteur vérifiable, seules les autoévaluations sont retenues. Les contrôles de séance, de club et de groupe restent actifs.
+- annual-plan.test.ts reproduit le changement de vue avec et sans la colonne et contrôle le filtrage des évaluations. 292 tests réussis sur base isolée, TypeScript et ESLint ciblé réussis. Vérifier le passage dans la préversion après redéploiement. Étape suivante 44.

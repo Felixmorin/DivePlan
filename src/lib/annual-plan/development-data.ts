@@ -1,7 +1,7 @@
 import { compareStages } from "./development";
 import { toMontrealDateInputValue } from "../timezone";
 import type { z } from "zod";
-import type { Scope, Tx } from "./sources";
+import { visibleRating, type Scope, type Tx } from "./sources";
 import { diveKey, type observation, type Sections } from "./contracts";
 import type { Dive, Target } from "./development";
 import { worldAquaticsDifficulty } from "../world-aquatics-dd";
@@ -140,7 +140,7 @@ export async function readDevelopment(tx:Tx, scope:Scope, planId:string, athlete
   const ratings = await tx.query<{ id:string; label:string }>(`
     SELECT v."competitionDiveId" AS id,concat(to_char(v."evaluatedAt",'YYYY-MM-DD'),' · ',v.evaluator,' · ',v.rating) AS label
     FROM "AthleteCompetitionDiveEvaluation" v WHERE v."athleteId"=$1
-    AND (v."coachId" IS NULL OR v."coachId"=$2) AND (v."sessionId" IS NULL OR EXISTS (
+    AND ${visibleRating("$2")} AND (v."sessionId" IS NULL OR EXISTS (
       SELECT 1 FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
       WHERE s.id=v."sessionId" AND w."clubId"=$3 AND w."groupId"=$4 AND s."coachId"=$2))
     ORDER BY v."evaluatedAt" DESC`,[athleteId,scope.coachId,scope.clubId,scope.groupId]);

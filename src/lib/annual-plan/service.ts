@@ -1148,7 +1148,7 @@ export async function preparationAssessments(groupId: string, reference = toMont
     const assessments = await tx.query<{ id: string; date: string; rating: number; dive: string }>(`
       SELECT DISTINCT ON (a.id) a.id, e."diveCode" AS dive, e.rating,
         to_char(e."evaluatedAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD') AS date
-      FROM "Athlete" a JOIN "AthleteCompetitionDiveEvaluation" e ON e."athleteId"=a.id AND e."coachId"=$3
+      FROM "Athlete" a JOIN "AthleteCompetitionDiveEvaluation" e ON e."athleteId"=a.id AND (to_jsonb(e)->>'coachId')=$3
       WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active
         AND e."evaluatedAt" < (($5::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')
       ORDER BY a.id,e."evaluatedAt" DESC,e.id`, [scope.clubId, groupId, scope.coachId, APP_TIME_ZONE, reference]);

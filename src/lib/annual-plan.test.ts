@@ -731,6 +731,36 @@ test("annual plans on a populated disposable database", async t => {
     }
   });
 
+  await t.test("development switches from group to athlete on legacy evaluation schemas", async () => {
+    const options = await api.listAnnualPlans();
+    const groupOption = options.find(p => p.planId === group.planId)!;
+    const athlete = options.find(p => p.planId === a.planId)!;
+    await db.exec(`
+      INSERT INTO "AthleteCompetitionDiveEvaluation"
+        (id,"athleteId","competitionDiveId","diveCode",height,rating,evaluator,"coachId")
+      VALUES ('self-rating','a','d1','101A','ONE_METER',2,'ATHLETE',NULL),
+             ('own-rating','a','d1','101A','ONE_METER',3,'COACH','c'),
+             ('foreign-rating','a','d1','101A','ONE_METER',4,'COACH','c2')`);
+    const ratings = (view:Awaited<ReturnType<typeof api.readAnnualSeason>>) =>
+      Object.values(view.season.development!.evidence).flatMap(d => d.evaluations);
+    const current = ratings(await api.readAnnualSeason(athlete,true));
+    assert.ok(current.some(label => label.includes("COACH") && label.endsWith("3")));
+    assert.ok(!current.some(label => label.endsWith("4")));
+    await db.exec(`ALTER TABLE "AthleteCompetitionDiveEvaluation" RENAME COLUMN "coachId" TO "legacyCoachId"`);
+    try {
+      const team = (await api.readAnnualSeason(groupOption,true)).season.development!.team;
+      assert.ok(team.some(p => p.planId === athlete.planId));
+      const view = await api.readAnnualSeason(athlete,true);
+      assert.equal(view.season.development!.team.length,0);
+      assert.equal(view.season.revision,1);
+      assert.ok(ratings(view).some(label => label.includes("ATHLETE") && label.endsWith("2")));
+      assert.ok(!ratings(view).some(label => label.includes("COACH")));
+      assert.equal((await api.preparationAssessments("g")).length,0);
+    } finally {
+      await db.exec(`ALTER TABLE "AthleteCompetitionDiveEvaluation" RENAME COLUMN "legacyCoachId" TO "coachId"`);
+      await db.exec(`DELETE FROM "AthleteCompetitionDiveEvaluation" WHERE id IN ('self-rating','own-rating','foreign-rating')`);
+    }
+  });
   await t.test("individual dive targets are versioned without overwriting validation", async () => {
     const { planId, groupId, requestId } = fresh();
     const key = { planId, groupId };
