@@ -50,7 +50,7 @@ function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: 
     {!!absences.length && <p>Absences · {absences.map(d => date(d)).join(", ")}</p>}
     <div className={styles.detailLinks}>
       <Link href={planHref(plan,"block",block.weeks[0],block.id)}>Métriques du bloc</Link>
-      <button type="button" disabled={view.locked} onClick={() => edit(block)}><Pencil size={14}/> Modifier</button>
+      {!view.locked && <button type="button" onClick={() => edit(block)}><Pencil size={14}/> Modifier</button>}
       <details open={!!selected} key={selected?.start ?? block.id}>
         <summary>{selected ? weekSpan(selected) : "Semaines du bloc"}</summary>
         <div>{period.weeks.map(n => <Link key={n} href={weekLink(view,n,block.id)}>S{n}</Link>)}</div>

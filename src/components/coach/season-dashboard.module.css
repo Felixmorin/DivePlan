@@ -49,7 +49,10 @@
 .chartHeader button { display:flex; align-items:center; min-height:30px }
 .chartHeader button:hover:enabled,.chartHeader [aria-pressed=true] { color:var(--teal); background:var(--mint) }
 .chartHeader :disabled { opacity:.45 }
-.chartHeader > div:first-of-type { margin-left:auto }
+.chartHeader > div:nth-last-of-type(2),.chartHeader > div:only-of-type { margin-left:auto }
+.chartHeader > div:first-of-type:not(:only-of-type) { margin-left:0 }
+.chartHeader > div button { gap:6px }
+.chartHeader > div button svg { width:16px; height:16px }
 .chartHeader > div button { padding:0 7px; border-radius:5px; font-size:13px; font-weight:550 }
 .chartHeader svg,.selected svg { width:18px; height:18px }
 .feedback:not(:empty) { position:absolute; left:50%; top:43px; z-index:10; background:var(--ink,#0b2239); color:white; padding:6px 10px; border-radius:5px; pointer-events:none; transform:translateX(-50%) }
@@ -230,7 +233,7 @@
 }
 
 .months span { padding-top:5px; font-size:14px; font-weight:650 }
-.axis > strong { font-size:14px }
+.axis > strong { font-size:14px; gap:3px; padding-inline:9px }
 @container season (max-width:740px) {
   .nav { flex-wrap:nowrap; overflow-x:auto; justify-content:start }
   .scroll { scroll-padding-inline-start:132px }

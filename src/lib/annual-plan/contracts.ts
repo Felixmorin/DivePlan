@@ -15,6 +15,7 @@ const block = z.strictObject({
 });
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+  periods: z.array(z.strictObject(trainingPeriod)).max(500).optional(),
   draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)
 });
 const goal = z.strictObject({
@@ -71,7 +72,7 @@ export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
-  requestId: uuid, expected: version, structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
+  requestId: uuid, expected: version, expectedPublication: version.nullable().optional(), structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
   volumes: sections.shape.volumes.optional(), strength: sections.shape.strength.optional()
 }).refine(c => c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
 export type SeasonUpdate = z.infer<typeof seasonUpdate>;
@@ -167,7 +168,15 @@ export function validate(data: Sections, personal: Goals, effectiveFrom: string)
   const weeks = new Map(seasonWeeks(season).map(w => [w.start, w]));
   if (effectiveFrom < season.start || effectiveFrom > season.end) throw new Error("Rattachement hors saison.");
   checkPeriods(season, season.blocks);
-  unique(season.blocks.flatMap(b => [b.id, ...b.phases.map(p => p.id)]));
+  const periods = season.periods ?? [];
+  checkPeriods(season,periods);
+  unique([...periods.map(p => p.id),...season.blocks.flatMap(b => [b.id,...b.phases.map(p => p.id)])]);
+  for (const block of season.blocks) {
+    for (const p of periods) {
+      if (block.start <= p.end && block.end >= p.start && (block.start < p.start || block.end > p.end))
+        throw new Error("Le bloc « "+block.name+" » traverse la limite de la période « "+p.name+" ».");
+    }
+  }
   for (const b of season.blocks) checkPeriods(b, b.phases);
   unique(data.competitions);
   unique(volumes.map(v => v.week));

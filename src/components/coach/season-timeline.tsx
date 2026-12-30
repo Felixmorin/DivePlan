@@ -1,3 +1,5 @@
+import { periodsOf } from "@/lib/annual-plan/timeline";
+import { useTimelineTools } from "./timeline-editor";
 import { Undo2, Redo2 } from "lucide-react";
 import { todayAt } from "./season-summary";
 import { CompetitionRow } from "./season-competitions";
@@ -6,13 +8,12 @@ import css from "./season-dashboard.module.css";
 import type { Panel } from "./season-editor";
 import { gaps } from "@/app/coach/planification/configuration/periods";
 import { usePlanningTooltip, weekDetails } from "./planning-element-tooltip";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { inside, overlap } from "@/lib/annual-plan/season";
 import { date, range, full, weekOf } from "./season-format";
 import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
 import type { Season, SeasonBlock, Summary, Meet } from "@/lib/annual-plan/season";
 import { months, iso, type Structure } from "@/app/coach/planification/configuration/periods";
-import { shift, checkStructure, type Edge } from "@/lib/annual-plan/structure";
 import { tone, type Editor } from "./season-inspector";
 import styles from "./annual-season.module.css";
 
@@ -33,97 +34,26 @@ export function weekLink({ plan, state }: View, n: number, blockId?: string) {
 
 type Selection = { pick:(p:Panel)=>void; show:(p:Panel)=>void; selection?:Panel };
 
-export function Timeline({ athletes, volumeOnly, view, pick, show, selection, edit, editor, preview, undo, redo, track }: Selection & { athletes:number; volumeOnly:boolean; view: View; undo?:()=>void; redo?:()=>void; track:()=>void; editor: Editor; preview?: Structure; edit: (block: SeasonBlock, phase?: Phase) => void }) {
+export function Timeline({ editing, zoom, setZoom, athletes, volumeOnly, view, pick, show, selection, editor, preview, undo, redo, track }: Selection & { editing:boolean; zoom:string; setZoom:(zoom:string)=>void; athletes:number; volumeOnly:boolean; view: View; undo?:()=>void; redo?:()=>void; track:()=>void; editor: Editor; preview?: Structure }) {
   const { state, season } = view;
   const { weeks, week } = state;
   const { trigger, tooltip } = usePlanningTooltip();
   const weekHint = (w:typeof week) => weekDetails(season,w);
   const numbers = (period:Pick<Summary,"start"|"end">) => weeks.filter(w => overlap(w,period)).map(w => w.number);
-  const [zoom, setZoom] = useState("Année");
   const today = todayAt(season.checkedAt);
   const days = (Date.parse(season.planned.end)-Date.parse(season.planned.start))/86400000+1;
   const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const first = week.number === weeks[0].number;
-    const focus = first && inside(today,season.planned) ? today : undefined;
+    const first = week.start <= season.planned.start;
+    const focus = first && inside(today,{start:season.planned.start,end:season.planned.end}) ? today : undefined;
     const middle = focus ? Date.parse(focus) : (Date.parse(week.start)+Date.parse(week.end)) / 2;
     const center = (middle - Date.parse(season.planned.start) + 43200000) / 86400000;
     const grid = el.querySelector<HTMLElement>('[data-scale]')!;
     const stub = grid.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
     el.scrollLeft = center * grid.offsetWidth / days - (el.clientWidth - stub) / 2;
-  }, [week.number, weeks, zoom, days, season.planned, week.start, week.end, today]);
-
-  const drag = useRef<{ x:number; width:number; next?:Structure; steps:number; error?:string } | null>(null);
-  const [feedback, message] = useState("");
-  const { preview: resetPreview } = editor;
-  const cancel = useCallback(() => {
-    drag.current = null;
-    resetPreview(undefined);
-    message("");
-  },[resetPreview]);
-  useEffect(() => {
-    function escape(e: KeyboardEvent) { if (e.key === "Escape") cancel(); }
-    window.addEventListener("keydown",escape);
-    window.addEventListener("blur",cancel);
-    return () => {
-      window.removeEventListener("keydown",escape);
-      window.removeEventListener("blur",cancel);
-    };
-  },[cancel]);
-  function gesture(block: SeasonBlock, edge: Edge) {
-    const source = season.structure.blocks.find(b => b.id === block.id)!;
-    if (editor.locked || !source || (source.start < season.planned.start && edge !== "end")) return {};
-    function propose(steps: number) {
-      const next = shift(season.structure,source,edge,steps,weeks);
-      checkStructure(season,next,weeks);
-      return next;
-    }
-    return {
-      onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
-        if (!e.isPrimary || e.button !== 0) return;
-        pick({kind:"edit",blockId:block.id});
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const lane = e.currentTarget.closest<HTMLElement>("[data-blocks]")!;
-        drag.current = { x:e.clientX,width:lane.offsetWidth * 7 / days,steps:0 };
-      },
-      onPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
-        const d = drag.current;
-        if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-        const steps = Math.round((e.clientX - d.x) / d.width);
-        if (steps === d.steps) return;
-        d.steps = steps;
-        try {
-          d.next = propose(steps);
-          d.error = undefined;
-          editor.preview(d.next);
-          const target = d.next.blocks.find(b => b.id === block.id)!;
-          message(steps ? range(target) + " · " + weeks.filter(w => overlap(w,target)).length + " sem." : "");
-        } catch (err) {
-          d.next = undefined;
-          d.error = (err as Error).message;
-          editor.preview(undefined);
-          message(d.error);
-        }
-      },
-      onPointerUp() {
-        const d = drag.current;
-        cancel();
-        if (d?.error) editor.warn(d.error);
-        else if (d?.next && d.steps) editor.commit(d.next,block.id);
-      },
-      onLostPointerCapture() { if (drag.current) cancel(); },
-      onPointerCancel:cancel,
-      onKeyDown(e: React.KeyboardEvent) {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        if (e.repeat) return;
-        try { editor.commit(propose(e.key === "ArrowLeft" ? -1 : 1),block.id); }
-        catch (err) { editor.warn((err as Error).message); }
-      }
-    };
-  }
+  }, [week.number, zoom, days, season.planned.start, season.planned.end, week.start, week.end, today]);
 
   function coordinate(day: string, after = false) {
     const offset = (Date.parse(day) - Date.parse(season.planned.start)) / 86400000 + Number(after);
@@ -143,7 +73,6 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
     const p = phase ?? block;
     const goal = season.goals.find(g => g.blockId === block.id && g.status !== "CANCELLED");
     const selected = editor.selected === block.id;
-    const startsHere = (season.structure.blocks.find(b => b.id === block.id)?.start ?? block.start) >= season.planned.start;
     const changed = preview?.blocks.find(b => b.id === block.id);
     const period = (phase ? changed?.phases.find(item => item.id === phase.id) : changed) ?? p;
     if (preview && (!period.start || !period.end || period.end < period.start)) return null;
@@ -161,47 +90,35 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
       data-block={!phase} data-color={tone(block)} data-active={phase ? selection?.phaseId === phase.id : selected && !selection?.phaseId}>
       <div className={styles.hover}>
         {phase ? <button type="button" onClick={() => pick({kind:"edit",blockId:block.id,phaseId:phase.id})}
-          onDoubleClick={() => edit(block,phase)} onKeyDown={e => { if (e.key === "Enter") edit(block,phase); }} aria-label={full(p)} {...details}>{p.name}</button>
-          : <button type="button" aria-label={full(p)} {...details} aria-pressed={selected} onClick={() => pick({kind:"edit",blockId:block.id})}
-              onDoubleClick={() => edit(block)} onKeyDownCapture={e => { if (e.key === "Enter") edit(block); }}
-              data-movable={!editor.locked && startsHere} {...gesture(block,"move")}>
+          aria-label={full(p)} {...details}>{p.name}</button>
+          : <button type="button" aria-label={full(p)} {...details} aria-pressed={selected} onClick={() => pick({kind:"edit",blockId:block.id})}>
               <b>{code}</b><span>{p.name.replace(/^M\d+\s*[·:–—-]?\s*/i,"")}</span>
             </button>}
       </div>
-      {!phase && !editor.locked && (["start","end"] as const).map(edge =>
-        edge === "start" && !startsHere ? null :
-        <button key={edge} type="button" className={styles.handle} data-edge={edge} {...gesture(block,edge)}
-          tabIndex={selected ? 0 : -1} aria-label={(edge === "start" ? "Début" : "Fin") + " de " + block.name + ", flèches gauche et droite"}
-          title="Glisser pour ajuster la durée ou utiliser les flèches gauche et droite">Ⅱ</button>)}
+
     </div>;
   }
   const size = zoom === "Mois" ? 218 : zoom === "Trimestre" ? 74 : 20;
   const labels = months(season.planned.start,season.planned.end);
 
   const competitions = season.meets.filter(m => m.type !== "CAMP");
-  const periods: Array<{start:string;end:string;name:string;blockId:string}> = [];
-  for (const b of visible) {
-    const type = b.type || b.name;
-    const name = /^(transition|récupération|tp\b)/i.test(type) ? "Transition" :
-      /^(compétition|réalisation|[rm]?cp\b)/i.test(type) ? "Compétition" :
-      /^(prépa|précomp|[gs]pp\b|pcp\b)/i.test(type) ? "Préparation" : b.type;
-    if (!name || !b.start || !b.end || b.end < b.start) continue;
-    const previous = periods.at(-1);
-    if (previous?.name === name && Date.parse(b.start)-Date.parse(previous.end) === 86400000) previous.end = b.end;
-    else periods.push({ start:b.start,end:b.end,name,blockId:b.id });
-  }
+  const periods = periodsOf(season.structure).filter(p => overlap(p,season.planned)).map(p => ({
+    ...p,blockId:visible.find(b => overlap(b,p))?.id
+  }));
+  const tools = useTimelineTools({editing,view,editor,zoom,position,undo,redo,details:(blockId,phaseId) => show({kind:"edit",blockId,phaseId})});
   const cursor = inside(today,season.planned) ? coordinate(today)*100 : null;
-  return <section className={css.timeline} aria-label="Chronologie de la saison">
+  return <><section data-timeline-editor={editing ? "" : undefined} className={css.timeline} aria-label="Chronologie de la saison">
     <div className={css.chartHeader}>
       <h2>{/^saison\b/i.test(season.structure.name) ? season.structure.name : "Saison "+season.structure.name}</h2>
       <button onClick={track}>{athletes} athlète{athletes !== 1 && "s"} · {visible.length} bloc{visible.length !== 1 && "s"} · {competitions.length} compétition{competitions.length !== 1 && "s"}</button>
-      <div>
+      {editing && tools.header}
+      {editing && <div>
         <button disabled={editor.locked || !undo} aria-label="Annuler" title="Annuler" onClick={undo}><Undo2/></button>
         <button disabled={editor.locked || !redo} aria-label="Rétablir" title="Rétablir" onClick={redo}><Redo2/></button>
-      </div>
+      </div>}
       <div>{["Année","Trimestre","Mois"].map(z => <button key={z} aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z}</button>)}</div>
     </div>
-    <div role="status" className={css.feedback}>{feedback}</div>
+    <div role="status" className={css.feedback}>{editing && tools.hint?.text}</div>
     <div className={css.scroll} ref={viewport} tabIndex={0} role="region" aria-label="Frise de la saison">
       <div className={css.axis} style={{minWidth:164 + Math.max(365,days/7*size)}}>
         <div className={css.grid} aria-hidden>
@@ -231,27 +148,27 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
               </button>
             ))}
           </div>
+          {editing ? tools.rows : <>
           <strong>Périodes</strong><div className={css.periods}>
-          {periods.map(p => <button key={p.blockId} style={position(p)} data-type={p.name}
-            onClick={() => show({kind:"edit",blockId:p.blockId})} {...trigger("period-"+p.blockId, () => ({
+          {periods.map(p => <button key={p.id} style={position(p)} data-type={p.name}
+            onClick={() => pick({kind:"edit",blockId:p.blockId})} {...trigger("period-"+p.id, () => ({
               ...p, type:"Période", weeks:numbers(p),
               competitions:competitions.filter(m => inside(m.date,p)).length
             }))}>
             {p.name} <small>({weeks.filter(w => overlap(w,p)).length} sem.)</small>
           </button>)}
-          {!periods.length && <button onClick={() => show({kind:"edit"})}>Types de blocs à définir</button>}
+          {!periods.length && <em>À définir</em>}
         </div>
         <strong>Phases</strong><div className={css.phases}>
           {visible.length ? visible.map(b => <Fragment key={b.id}>
             {b.phases.map(p => bar(b,p))}
-            {gaps(b,b.phases).map(g => <button key={g.start} className={css.gap} disabled={editor.locked}
-              style={position(g)} {...trigger("gap-"+g.start, () => ({ ...g,type:"Phase",name:"À définir",parent:b.name,weeks:numbers(g) }))} onClick={() => show({kind:"edit",blockId:b.id,phaseId:crypto.randomUUID(),start:g.start,end:g.end,add:true})}
-              aria-label={"Définir une phase de " + b.name + " · " + range(g)}>À définir</button>)}
+            {gaps(b,b.phases).map(g => <span key={g.start} className={css.gap} style={position(g)}>À définir</span>)}
           </Fragment>) : <em>Aucune phase</em>}
         </div>
         <strong>Blocs</strong><div className={css.blocks} data-blocks>
           {visible.length ? visible.map(b => bar(b)) : <em>Aucun bloc défini</em>}
         </div>
+        </>}
         <CompetitionRow meets={competitions} coordinate={coordinate} viewport={viewport} goals={season.goals}
           select={meet => show({kind:"competition",meetId:meet.id})}/>
         </>}
@@ -267,6 +184,8 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
         </nav>
       </div>
     </div>
-    {tooltip}
-  </section>;
+    {!editing && tooltip}
+    {editing && tools.toolbar}
+  </section>
+  {editing && tools.panel}</>;
 }

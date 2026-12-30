@@ -100,11 +100,14 @@ export function SeasonView(props: Props) {
   const { plan, options, season, state } = props;
   const { panel, show:setPanel, selected, open, toggle, pending, editor, undo, redo, preview, remember } = useSeasonEditor(props);
   const { notify } = useToast();
-  const view = { ...props,locked:editor.locked };
+  const [editingPlan,setEditingPlan] = useState<string>();
+  const editing = editingPlan === plan.planId;
+  const [zoom,setZoom] = useState("Année");
   const params = useSearchParams();
   const tab = Math.max(0,seasonSections.indexOf(params.get("section") ?? ""));
   function switchTab(i:number) {
     if (tab === i) return;
+    setEditingPlan(undefined);
     const visit = () => {
       const url = new URL(location.href);
       if (i) url.searchParams.set("section",seasonSections[i]);
@@ -115,8 +118,11 @@ export function SeasonView(props: Props) {
     else visit();
   }
 
-  const { locked } = editor;
   const [modal, display] = useState<Modal>();
+  const inline = editing && open && tab === 0 && !panel && !modal;
+  const view = { ...props,locked:editor.locked || (tab === 0 && !editing) };
+  const { locked } = editor;
+
   const deletePlan = useRef<(() => void) | null>(null);
   const moreOptions = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<"add"|"more">();
@@ -191,7 +197,7 @@ export function SeasonView(props: Props) {
       </span>}
       <div className={styles.actions} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(undefined); }}
         onKeyDown={e => { if (e.key === "Escape") setMenu(undefined); }}>
-        <button title={open ? "Verrouiller" : "Déverrouiller"} aria-label={open ? "Verrouiller" : "Déverrouiller"} disabled={unavailable} aria-pressed={!open} onClick={() => toggle()}>
+        <button title={open ? "Verrouiller" : "Déverrouiller"} aria-label={open ? "Verrouiller" : "Déverrouiller"} disabled={unavailable} aria-pressed={!open} onClick={() => { setEditingPlan(undefined);toggle(); }}>
           {open ? <LockOpen/> : <Lock/>}
         </button>
         <div>
@@ -205,7 +211,9 @@ export function SeasonView(props: Props) {
             <button onClick={() => show({kind:"goals",add:true})}>Objectif</button>
           </div>}
         </div>
-        <button title="Modifier le plan" disabled={!open} onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>
+        {tab === 0 ? <button aria-pressed={inline} disabled={!open || pending || !!panel} onClick={() => setEditingPlan(editing ? undefined : plan.planId)}>
+          {inline ? <><Check/>Terminer l’édition</> : <><Pencil/>Modifier</>}
+        </button> : <button disabled={!open} onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>}
         <button aria-label="Exporter au format CSV" title="Exporter le plan au format CSV" onClick={() => {
           try { download(view); notify("Votre plan est prêt"); }
           catch { notify("Export CSV impossible. Réessayez.","error"); }
@@ -240,15 +248,16 @@ export function SeasonView(props: Props) {
     }}/> :
       modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
     <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
-    {(tab === 0 || tab === 2) && <Timeline view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} edit={edit} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
+    {(tab === 0 || tab === 2) && <Timeline key={plan.planId+"-"+season.revision+"-"+inline} editing={inline} zoom={zoom} setZoom={setZoom} view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
+    {inline && season.inherited.includes("structure") && <p role="status">La modification de la structure personnalise uniquement le plan de cet athlète.</p>}
     {tab === 2 && <TrainingHistory history={season.history} group={!plan.athleteId}/>}
     {tab === 0 && <>
-      {selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}>
+      {!inline && selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}>
         {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}
         <Inspector key={selected.id + "-" + season.revision + "-" + open}
-          view={props} editor={editor} block={selected} edit={() => edit(selected)}/>
-        <Overview view={view} edit={edit} editor={editor}/>
+          view={view} editor={{...editor,locked:view.locked}} block={selected} edit={() => edit(selected)}/>
+        <Overview view={view} edit={edit} editor={{...editor,locked:view.locked}}/>
       </SelectedBlock>}
       <Checks view={view} show={show} blocked={!published && blockedRevision === season.revision}
         review={() => display("publish")} unavailable={unavailable}/>

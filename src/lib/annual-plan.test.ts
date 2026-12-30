@@ -1566,11 +1566,16 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await read(key)).data.volumes[0].volume,50);
     assert.equal((await read(key)).data.commonGoals.length,0);
     await assert.rejects(api.undoGroupDraft(key,2,change.requestId),/Conflit/);
-    const final = { ...change, expected:3,requestId:randomUUID() };
+    const periods = [{ id:randomUUID(),name:"Préparation",start:model.structure.start,end:model.structure.end }];
+    const final = { ...change, expected:3,expectedPublication:null,requestId:randomUUID(),structure:{...model.structure,periods} };
+    await assert.rejects(api.changeAnnualSeason({ ...final,structure:{...model.structure,periods:[...periods,{...periods[0],id:randomUUID()}]} }),/chevauchement/);
+    assert.equal((await read(key)).revision,3);
     await api.changeAnnualSeason(final);
     const preview = await api.publishGroupSeason(key,4);
     await api.publishGroupSeason(key,4,{},preview.confirmation);
+    assert.deepEqual((await read(key)).data.structure.periods,periods);
     await api.manageAnnualSeason(key,4,"unlock");
+    await assert.rejects(api.changeAnnualSeason({ ...final,expected:4,requestId:randomUUID(),structure:model.structure }),/Conflit/);
     await assert.rejects(api.undoGroupDraft(key,4,final.requestId),/Conflit/);
   });
 

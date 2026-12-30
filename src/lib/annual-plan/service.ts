@@ -299,9 +299,10 @@ async function linkedPlans(tx: Tx, scope: Scope, planId: string) {
 function elements(data?: Sections) {
   const items = new Map<string, { value: unknown; label: string; section: Section }>();
   if (!data) return items;
-  const { blocks, draft, ...season } = data.structure;
+  const { blocks, periods, draft, ...season } = data.structure;
   void draft;
   items.set("season", { value:season, label:season.name, section:"structure" });
+  for (const p of periods ?? []) items.set("period:"+p.id,{ value:p, label:p.name, section:"structure" });
   for (const { phases,...block } of blocks) {
     items.set("block:"+block.id,{ value:block, label:block.name, section:"structure" });
     for (const phase of phases) items.set("phase:"+phase.id,{
@@ -453,6 +454,7 @@ export async function publishGroupSeason(input: unknown, expected: number, decis
     const resized = !baseline || baseline.structure.start !== model.structure.start ||
       baseline.structure.end !== model.structure.end || baseline.structure.weekStartsOn !== model.structure.weekStartsOn;
     const periods = schedule.flatMap(data => [
+      ...(data.structure.periods ?? []).filter(p => changedIds.has("period:"+p.id)),
       ...data.structure.blocks.flatMap(b => [
         ...(changedIds.has("block:"+b.id) ? [b] : []),
         ...b.phases.filter(p => changedIds.has("phase:"+p.id))
@@ -1017,6 +1019,10 @@ export async function changeAnnualSeason(input: unknown) {
         [planId,expected+1,requestId,digest,scope.coachId]);
       if (!receipt.rows.length) throw conflict();
       return { saved:{ planId,revision:expected+1 } };
+    }
+    if (c.expectedPublication !== undefined) {
+      const { publications } = await publicationState(tx,planId);
+      if ((publications[0]?.revision ?? null) !== c.expectedPublication) throw conflict();
     }
     const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
     const draft = row.athleteId ? await individual(tx,scope,{

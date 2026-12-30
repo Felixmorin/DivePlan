@@ -39,6 +39,13 @@ export function Inspector({ view, editor, block, edit }: {
   if (!draft || !block || !original) return <aside className={styles.inspector}>
     <h2>Blocs de la saison</h2><p>Sélectionnez un bloc ou ajoutez une période à la saison.</p>
   </aside>;
+  if (view.locked) return <aside className={styles.inspector} data-color={tone(original)} aria-label="Détails du bloc">
+    <strong>{block.name}</strong>
+    <span>{date(block.start)} – {date(block.end)}</span>
+    {original.type && <span>{original.type}</span>}
+    {original.objective && <p>{original.objective}</p>}
+    <Link href={planHref(plan,"block",block.weeks[0],block.id)}>Métriques du bloc</Link>
+  </aside>;
   const structure = season.structure;
   const weeks = state.weeks.filter(w => overlap(w,draft));
   const boundaries = weeks.filter(w => w.start > draft.start && w.start <= draft.end);

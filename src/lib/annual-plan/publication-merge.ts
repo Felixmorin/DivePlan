@@ -91,7 +91,7 @@ export function rebase(base:Sections, local:Partial<Sections>, model:Sections, g
         const title = object(item) ? String(item.name ?? item.title ?? item.date ?? item.week ?? id) : id;
         return merge(prior.get(id),current.get(id),proposal.get(id),path+"/"+id,title,"Élément",pinned.get(id));
       }).filter(v => v !== undefined);
-      if (["blocks","phases"].includes(field)) values.sort((a,b) =>
+      if (["blocks","phases","periods"].includes(field)) values.sort((a,b) =>
         String((a as Entry).start).localeCompare(String((b as Entry).start)));
       return values;
     }
