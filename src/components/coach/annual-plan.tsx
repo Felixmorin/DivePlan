@@ -9,7 +9,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { BlockPlanner } from "./block-planner";
 import { TestWeek, type Metrics } from "./annual-block";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
-import { SeasonView } from "./annual-season";
+import { SeasonView, WeekHeader } from "./annual-season";
+import blockStyles from "./annual-block.module.css";
 import type { Season } from "@/lib/annual-plan/season";
 import { AnnualCompetitions, type Competitions } from "./annual-competitions";
 import { AnnualWeek, type Calendar } from "./annual-week";
@@ -118,15 +119,28 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   if (tab === "block" && season && block && metrics?.id === block.id) {
     return <BlockPlanner key={plan.planId + ":" + block.id} plan={plan} data={metrics} state={state} season={season} options={options}/>;
   }
+  if (tab === "week" && calendar) {
+    return <div className={blockStyles.workspace}>
+      <div className={blockStyles.context}>
+        <WeekHeader view={{plan,state,options}} inherited={calendar.structureInherited}/>
+      </div>
+      <div className={blockStyles.page}>
+        {params.get("tests") === "1" && block && <Card className="p-4">
+          <TestWeek plan={plan} week={week.number} data={{ id: block.id, columns: [{ number: week.number, tests: calendar.tests }] }} />
+        </Card>}
+        <AnnualWeek key={plan.planId + "-" + calendar.week.number + "-" + calendar.revision} plan={plan} state={state} options={options} data={calendar} />
+      </div>
+    </div>;
+  }
   return (
     <div className="annual-shell">
-      <header className="annual-header" style={tab === "week" ? { marginBottom:8, alignItems:"center" } : undefined}>
-        {tab !== "week" && <h1>Plan annuel</h1>}
+      <header className="annual-header">
+        <h1>Plan annuel</h1>
         <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>
         <ContextFilters options={options} plan={plan} tab={tab} current={week.number} />
         <DeleteAnnualPlan key={plan.planId} plan={plan} options={options} />
       </header>
-      <nav style={tab === "week" ? {marginBottom:4} : undefined} aria-label="Vues du plan annuel" className="annual-switch">
+      <nav aria-label="Vues du plan annuel" className="annual-switch">
         {Object.entries(tabs).map(([id, title]) => (
           <Link key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
             aria-current={id === tab ? "page" : undefined}>{title}</Link>
@@ -134,13 +148,6 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
       </nav>
       {tab === "competitions" && competition ? (
         <AnnualCompetitions plan={plan} state={state} data={competition} />
-      ) : tab === "week" && calendar ? (
-        <>
-          {params.get("tests") === "1" && block && <Card className="p-4">
-            <TestWeek plan={plan} week={week.number} data={{ id: block.id, columns: [{ number: week.number, tests: calendar.tests }] }} />
-          </Card>}
-          <AnnualWeek key={plan.planId + "-" + calendar.week.number + "-" + calendar.revision} plan={plan} state={state} options={options} data={calendar} />
-        </>
       ) : (
       <div className={tab === "block" && block ? "min-w-0" : "annual-main"}>
         <Card className="annual-chart-card space-y-5 p-4 sm:p-6">

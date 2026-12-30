@@ -11,6 +11,7 @@ import type { readAnnualWeek, changeAnnualWeek } from "@/lib/annual-plan/service
 import { intensities, sessionTypes, type Goals } from "@/lib/annual-plan/contracts";
 import { classifyVolume, suggestedVolumes, daysOf, type Slot, type Change, type WeekCommand } from "@/lib/annual-plan/week";
 import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
+import blockStyles from "./annual-block.module.css";
 import css from "./annual-week.module.css";
 
 export type Calendar = Awaited<ReturnType<typeof readAnnualWeek>>["calendar"];
@@ -322,7 +323,8 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
   }
   const athleteOption = individual ? plan : athletes[0];
   return <section className={css.week} aria-busy={busy}>
-    <div className={css.toolbar} aria-busy={busy}>
+    <div className={blockStyles.heading+" "+css.toolbar} aria-busy={busy}>
+      <h1>Planification de la semaine</h1>
       <div className={css.nav}>
         {adjacent(-1,"Semaine précédente",<ChevronLeft size={17}/>)}
         <select aria-label="Aller à la semaine" value={week.number} onChange={e => router.push(href(Number(e.target.value)),{scroll:false})}>

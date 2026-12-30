@@ -404,3 +404,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 - annual-week.tsx et son module CSS réunissent sélection, calendrier, intentions et objectifs. page.tsx et annual-plan.tsx synchronisent la semaine civile à Montréal. contracts.ts, week.ts, constraints.ts et service.ts ajoutent des champs JSON facultatifs et des commandes révisionnées. Publication et arbitrage reprennent le flux du plan annuel.
 - week-drafts.ts appelle session-template.ts dans la transaction du plan. week-actions.ts actualise Planning et Séances. Aucune migration. Tests dans annual-plan.test.ts avec base isolée.
 - Vérifications locales · 297 tests du projet, dont 43 du plan annuel, TypeScript et ESLint (deux avertissements hors périmètre). Rendu statique vérifié. À valider dans une session coach sur ordinateur et sur mobile. Étape suivante 48.
+
+### Correctif 47 — En-tête de Semaine
+
+- annual-plan.tsx et annual-season.tsx réutilisent le bandeau de Saison et Bloc. annual-week.tsx et son module CSS alignent le titre et les commandes. service.ts fournit le mode d’héritage de la structure sans charger le bilan de saison.
+- 297 tests du projet réussis, TypeScript et ESLint ciblé réussis. Comparaison visuelle en session coach à valider. Étape suivante 48.

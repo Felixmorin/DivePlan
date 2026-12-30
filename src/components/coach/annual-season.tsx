@@ -28,12 +28,12 @@ import type { SeasonBlock } from "@/lib/annual-plan/season";
 import styles from "./annual-season.module.css";
 
 type Props = View & { options: PlanOption[]; blockBusy?:boolean; beforeSwitch?:()=>boolean };
-function Picker({ value, label, entries, pick, avatar, active }: { value: string; label: string; active: string;
-  entries: { id: string; text: string; type?: string }[]; pick: (id: string) => void; avatar?: string }) {
+function Picker({ value, label, entries, pick, avatar, active, roster }: { value: string; label: string; active: string;
+  entries: { id: string; text: string; type?: string }[]; pick: (id: string) => void; avatar?: string; roster?:boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   return <>
-    <button className={styles.picker} type="button" aria-label={label + ", " + value} aria-haspopup="dialog"
+    <button className={roster ? styles.roster : styles.picker} type="button" aria-label={label + ", " + value} aria-haspopup="dialog"
       aria-expanded={open} onClick={e => {
         const el = dialog.current!;
         const rect = e.currentTarget.getBoundingClientRect();
@@ -42,7 +42,8 @@ function Picker({ value, label, entries, pick, avatar, active }: { value: string
         el.style.setProperty("--x", Math.max(8,Math.min(rect.x,innerWidth-el.offsetWidth-8)) + "px");
         el.style.setProperty("--y", Math.max(8,Math.min(rect.bottom+6,innerHeight-el.offsetHeight-8)) + "px");
         el.querySelector<HTMLElement>("[aria-current]")?.focus();
-      }}>{avatar && <b>{avatar}</b>}<span>{value}</span><ChevronDown size={17}/></button>
+      }}>{roster ? <><Users size={16}/>{value}</> :
+        <>{avatar && <b>{avatar}</b>}<span>{value}</span><ChevronDown size={17}/></>}</button>
     <dialog ref={dialog} aria-label={label} className={styles.pickerMenu} onClose={() => setOpen(false)}
       onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
       <div>
@@ -57,7 +58,14 @@ function Picker({ value, label, entries, pick, avatar, active }: { value: string
   </>;
 }
 
-function Toolbar({ view, show, request }: { view: Props; request:(action:()=>void)=>void; show: (panel: Panel) => void }) {
+type ToolbarProps = {
+  view: Pick<Props,"plan"|"state"|"options">;
+  inherited: boolean;
+  request?: (action:()=>void)=>void;
+  show?: (panel: Panel) => void;
+};
+
+function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
   const { plan, state, options } = view;
   const followers = options.filter(p => p.templateId === plan.planId);
   const source = options.find(p => p.planId === plan.templateId);
@@ -79,24 +87,34 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
     const target = options.find(p => p.planId === id);
     if (!target || target.planId === plan.planId) return;
     const suffix = tab === "season" && section === "development" ? "&section=development" : "";
-    request(() => router.push(planHref(target,tab,week.number,block?.id)+suffix,{scroll:false}));
+    const go = () => router.push(planHref(target,tab,week.number,block?.id)+suffix,{scroll:false});
+    if (request) request(go);
+    else go();
   }
-  return <>
-    <header className={styles.header}>
+  return <header className={styles.header}>
       <Picker active={plan.planId} value={plan.label} label="Athlète ou groupe" avatar={plan.label.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase()}
         entries={Array.from(owners.values(),p => ({ id:p.planId, text:p.label, type:p.athleteId ? "Athlète" : "Groupe" }))} pick={select}/>
       <Picker active={plan.planId} value={plan.name} label="Saison" entries={seasons.map(p => ({ id:p.planId,text:describe(p) }))} pick={select}/>
-      {!plan.athleteId && <button type="button" className={styles.roster} onClick={() => show({kind:"people"})}>
-        <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</button>}
-      {source && <button type="button" className={styles.roster} onClick={() => show({kind:"tracking"})}>
-        {view.season.inherited.includes("structure") ? "Hérité de " : "Personnalisé depuis "}{source.label}</button>}
-
+      {!plan.athleteId && (show ? <button type="button" className={styles.roster} onClick={() => show({kind:"people"})}>
+        <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</button> :
+        <Picker roster active={plan.planId} label="Athlètes du groupe" pick={select}
+          value={followers.length+" athlète"+(followers.length !== 1 ? "s" : "")}
+          entries={[{id:plan.planId,text:"Plan du groupe"},...followers.map(p => ({id:p.planId,text:p.label}))]}/>)}
+      {source && <button type="button" className={styles.roster} onClick={() => show ? show({kind:"tracking"}) : select(source.planId)}>
+        {inherited ? "Hérité de " : "Personnalisé depuis "}{source.label}</button>}
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
         aria-current={id === tab ? "page" : undefined}>{id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
     </nav>
-    </header>
-  </>;
+  </header>;
+}
+
+export function WeekHeader({view,inherited}:Pick<ToolbarProps,"view"|"inherited">) {
+  return <div className={styles.season}>
+    <div className={styles.canvas}>
+      <PlanToolbar view={view} inherited={inherited}/>
+    </div>
+  </div>;
 }
 
 export function SeasonView(props: Props) {
@@ -195,7 +213,7 @@ export function SeasonView(props: Props) {
     guard.current(() => location.assign(link.href));
   }}>
     <div className={styles.canvas} inert={!!panel && mobile}>
-    <Toolbar view={props} show={show} request={action => {
+    <PlanToolbar view={props} inherited={season.inherited.includes("structure")} show={show} request={action => {
       if (props.beforeSwitch && !props.beforeSwitch()) return;
       if (guard.current) guard.current(action);
       else action();
