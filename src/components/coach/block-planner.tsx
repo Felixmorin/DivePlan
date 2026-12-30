@@ -381,7 +381,7 @@ export function BlockPlanner(props:Props) {
     </div>
     <div className={s.page} data-wide={wide}>
     <div className={s.heading}>
-      <h2>Planification du bloc</h2>
+      <h1>Planification du bloc</h1>
       <div className={s.selector}>
         <button aria-label="Bloc précédent" disabled={index <= 0} onClick={() => go(index-1)}><ChevronLeft/></button>
         <select aria-label="Bloc" value={block.id} onChange={e => go(blocks.findIndex(b => b.id === e.target.value))}>

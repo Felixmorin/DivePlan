@@ -200,7 +200,8 @@ export function SeasonView(props: Props) {
       if (guard.current) guard.current(action);
       else action();
     }}/>
-    <div className={styles.titleLine} aria-busy={pending} inert={props.blockBusy}>
+    {!blockView && <>
+    <div className={styles.titleLine} aria-busy={pending}>
       <h1>Plan de saison</h1>
       {(!published || season.archived) && <span className={styles.badge} data-official={published} data-draft={!published && !season.archived}>{status}</span>}
       {!plan.athleteId && !published && !season.archived && <span className={styles.affected}>
@@ -224,7 +225,7 @@ export function SeasonView(props: Props) {
         </div>
         {tab === 0 ? <button aria-pressed={inline} disabled={!open || pending || !!panel} onClick={() => setEditingPlan(editing ? undefined : plan.planId)}>
           {inline ? <><Check/>Terminer l’édition</> : <><Pencil/>Modifier</>}
-        </button> : <button disabled={!open || pending || !!panel} onClick={() => show({kind:"edit",blockId:blockView ? state.block?.id : undefined})}><Pencil/>Modifier</button>}
+        </button> : <button disabled={!open} onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>}
         <button aria-label="Exporter au format CSV" title="Exporter le plan au format CSV" onClick={() => {
           try { download(view); notify("Votre plan est prêt"); }
           catch { notify("Export CSV impossible. Réessayez.","error"); }
@@ -258,7 +259,8 @@ export function SeasonView(props: Props) {
       display(undefined);
     }}/> :
       modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
-    {!blockView && <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>}
+    <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
+    </>}
     {(tab === 0 || tab === 2) && <Timeline key={plan.planId+"-"+season.revision+"-"+inline} editing={inline} zoom={zoom} setZoom={setZoom} view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
     {inline && season.inherited.includes("structure") && <p role="status">La modification de la structure personnalise uniquement le plan de cet athlète.</p>}

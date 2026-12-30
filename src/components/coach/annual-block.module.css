@@ -37,7 +37,7 @@
 .print { display:none }
 .workspace { min-width:0; background:white }
 :global(.annual-page):has(.workspace) { background:white }
-.context > div { padding-bottom:0 }
+.context > div { padding-bottom:14px }
 .page :is(button,select,summary,a,input[type=checkbox]) { cursor:pointer }
 .page button:disabled { opacity:.48; cursor:default }
 .page :is(button,a,select,summary,input,textarea):focus-visible {
@@ -50,7 +50,7 @@
 }
 .heading,.tools,.legend,.item { flex-wrap:wrap }
 .heading { gap:8px 20px }
-.heading h2 { font-size:clamp(23px,1.85vw,28px); font-weight:750; line-height:1.2; letter-spacing:-.035em }
+.heading h1 { font-size:clamp(23px,1.85vw,28px); font-weight:750; line-height:1.2; letter-spacing:-.035em }
 .selector,.actions { gap:8px; min-width:0 }
 .selector select,.selector button,.actions button,.drawer button,.popup button,.toast button,.save {
   display:inline-flex;

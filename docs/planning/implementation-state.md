@@ -385,3 +385,8 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 - annual-season.tsx partage ses sélecteurs, son effectif, ses onglets, le statut et les actions du plan avec block-planner.tsx. L’onglet actif suit la vue et le changement de contexte conserve la vue Bloc. Les actions de publication attendent la fin des modifications locales.
 - page.tsx, annual-plan.tsx et service.ts lisent le bloc et les informations de publication dans la même transaction. Les agrégats déjà lus pour la saison sont réutilisés. Aucune migration.
 - Vérifications · 42 tests de planification et navigation sur base isolée, TypeScript sans émission, ESLint ciblé et git diff --check réussis. Contrôle de l’en-tête partagé dans Chrome à 1 796 px, avec groupe de test et onglet Bloc actif. Vérifier les actions en session coach connectée. Étape suivante 45.
+
+### Correctif 45 — Bandeau du plan réservé à Saison
+
+- annual-season.tsx affiche la ligne « Plan de saison », son état, les impacts et ses actions uniquement sur Saison. La vue Bloc conserve les sélecteurs, l’effectif et les onglets. block-planner.tsx et annual-block.module.css placent le titre principal de la vue Bloc sous cette navigation.
+- Rendus React isolés vérifiés dans les deux vues. TypeScript sans émission et ESLint ciblé réussis. Contrôle visuel en session connectée à faire. Étape suivante 46.
