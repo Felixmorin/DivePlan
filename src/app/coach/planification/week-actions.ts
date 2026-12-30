@@ -12,7 +12,10 @@ export async function editWeek(command: WeekCommand, confirmation?: string) {
     const result = await changeAnnualWeek(command, confirmation);
     if (result.saved) {
       revalidatePath(route);
-      if (result.eventId) revalidatePath("/coach/planning");
+      if (result.eventId || command.change.kind === "prepare" || (command.change.kind === "copy" && command.change.drafts)) {
+        revalidatePath("/coach/planning");
+        revalidatePath("/coach/sessions");
+      }
     }
     return { result };
   } catch (error) {

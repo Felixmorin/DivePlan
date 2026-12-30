@@ -110,7 +110,7 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
 }) {
   const params = useSearchParams();
   const router = useRouter();
-  const state = navigation(structure, from, Object.fromEntries(params));
+  const state = navigation(structure, from, { ...Object.fromEntries(params), week: calendar ? String(calendar.week.number) : params.get("week") ?? undefined });
   const { tab, week, block, weeks, blocks } = state;
   if (tab === "season" && season) {
     return <SeasonView key={plan.planId} plan={plan} state={state} season={season} options={options}/>;
@@ -120,13 +120,13 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   }
   return (
     <div className="annual-shell">
-      <header className="annual-header">
-        <h1>Plan annuel</h1>
+      <header className="annual-header" style={tab === "week" ? { marginBottom:8, alignItems:"center" } : undefined}>
+        {tab !== "week" && <h1>Plan annuel</h1>}
         <Button asChild><Link href={route + "/configuration?season=" + plan.planId}>Configurer</Link></Button>
         <ContextFilters options={options} plan={plan} tab={tab} current={week.number} />
         <DeleteAnnualPlan key={plan.planId} plan={plan} options={options} />
       </header>
-      <nav aria-label="Vues du plan annuel" className="annual-switch">
+      <nav style={tab === "week" ? {marginBottom:4} : undefined} aria-label="Vues du plan annuel" className="annual-switch">
         {Object.entries(tabs).map(([id, title]) => (
           <Link key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
             aria-current={id === tab ? "page" : undefined}>{title}</Link>

@@ -59,11 +59,17 @@ const goal = z.strictObject({
   blockId: id.optional(), week: day.optional(), evaluationId: id.optional()
 }).refine(g => g.status !== "ACHIEVED" || g.evidence || g.evaluationId, "Preuve requise.");
 const goals = z.array(goal).max(250);
+export const sessionTypes = ["Technique", "Acquisition", "Consolidation", "Perfectionnement", "Simulation",
+  "Précompétition", "Récupération", "Activation", "Préparation physique", "Mixte"] as const;
+export const intensities = ["Faible", "Modérée", "Élevée"] as const;
 const slot = z.strictObject({
+  intensity: z.enum(intensities).optional(), sessionType: z.enum(sessionTypes).optional(),
+  dryland: count.max(1440).optional(),
+  objectives: z.array(z.strictObject({ title: label, priority: z.enum(["A","B","C"]) })).max(250).optional(),
   id, date: day, position: z.enum(["P1", "P2"]), time: z.iso.time({ precision: -1 }),
   duration: z.int().positive().max(1440), equipment: z.array(label).max(12).optional(), content: label, volume: count.nullable(),
   sessionId: id.optional(), planningEventId: id.optional()
-}).refine(s => !(s.sessionId && s.planningEventId), "Une seule source par créneau.")
+}).refine(s => (s.dryland ?? 0) <= s.duration, "Durée à sec invalide.").refine(s => !(s.sessionId && s.planningEventId), "Une seule source par créneau.")
   .refine(s => {
     const local = s.date + "T" + s.time;
     return toMontrealDateTimeInputValue(parseMontrealDateTimeInput(local)) === local;

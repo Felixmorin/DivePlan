@@ -64,7 +64,13 @@ export function adjustment(events: Event[]) {
 }
 
 export function slotKey(s: Slot) {
-  return JSON.stringify([s.id, s.date, s.position, s.time, s.duration, s.content, s.volume, s.sessionId, s.planningEventId, ...(s.equipment ?? [])]);
+  // Keep approvals for legacy slots stable until an intention actually changes.
+  const key: unknown[] = [s.id, s.date, s.position, s.time, s.duration, s.content, s.volume,
+    s.sessionId, s.planningEventId, ...(s.equipment ?? [])];
+  if (s.dryland != null || s.intensity || s.sessionType || s.objectives?.length) {
+    key.push([s.dryland,s.intensity,s.sessionType,s.objectives?.map(o => [o.title,o.priority])]);
+  }
+  return JSON.stringify(key);
 }
 
 export function adjusted(slots: Slot[], reductions: Map<string, number>) {

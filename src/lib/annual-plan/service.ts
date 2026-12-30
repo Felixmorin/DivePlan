@@ -1509,7 +1509,10 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     if (row.athleteId !== athleteId) throw denied();
     const { plan } = await snapshot(tx, scope, row);
     const { data, revision, checkedAt, effectiveFrom: from } = plan;
-    const { week, blocks } = navigation(data.structure, from, params);
+    const today = toMontrealDateInputValue(new Date(checkedAt));
+    const current = plan.weeks.find(w => inside(today,w));
+    const { week, blocks } = navigation(data.structure, from, { ...params,
+      week: params.week ?? (!params.block && current ? String(current.number) : undefined) });
     const structure = { ...data.structure, blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
     const dates = daysOf(week, from);
     const range = { ...week, start: dates[0] };
@@ -1526,15 +1529,52 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     const bySlotId = new Map(adjusted(applicable(plan), adjustment(events)).map(s => [s.id, s.volume]));
     const stale = new Set(staleRules(plan, events));
     const restrictions = activeRules(events).filter(r => overlap(r, range)).map(r => ({ ...r, stale: stale.has(r.id) }));
+    const base = new Map((row.model ?? first.data).slots.map(s => [s.id,s]));
+    const prior = new Map<string, Sections["slots"][number]>();
+    for (const s of applicable(plan)) {
+      if (s.date >= range.start) continue;
+      const key = new Date(s.date).getUTCDay()+s.position;
+      const previous = prior.get(key);
+      if (!previous || previous.date < s.date) prior.set(key,s);
+    }
     const slots = data.slots.flatMap((slot, index) => {
       if (!inside(slot.date, range)) return [];
       const match = plan.matches[index];
       const fact = match.sessionId ? factsById.get(match.sessionId) : undefined;
-      return [{ slot, match, applicable: bySlotId.has(slot.id), adjusted: bySlotId.get(slot.id),
+      const reference = match.state === "NOT_APPLICABLE" ? undefined : base.get(slot.id);
+      const adapted = !!athleteId && !!row.model && plan.modes.slots === "CUSTOM" && hash(reference ?? null) !== hash(slot);
+      const last = prior.get(new Date(slot.date).getUTCDay()+slot.position);
+      const previous = last && { date:last.date,content:last.content };
+      return [{ slot, match, reference, previous, adapted, applicable: bySlotId.has(slot.id), adjusted: bySlotId.get(slot.id),
         done: fact?.done, dives: fact?.dives, people: fact?.people, absent: fact?.absent }];
     });
     const choices = await sessionChoices(tx, scope, athleteId, range.start, range.end);
+    const roster = (await tx.query<{id:string; revision:number; changes:number; issue:string|null}>(`
+      SELECT p.id, p.revision, caution.issue, count(*) FILTER (WHERE s.value IS DISTINCT FROM original.value AND s.value IS NOT NULL)::int AS changes
+      FROM "AnnualPlan" p JOIN "AnnualPlanRevision" r ON r."planId"=p.id AND r.revision=p.revision
+      JOIN "AnnualPlanRevision" m ON m."planId"=r."templateId" AND m.revision=r."templateRevision"
+      JOIN "Athlete" a ON a.id=p."athleteId" AND a."clubId"=$1 AND a."groupId"=$2 AND a.active
+      LEFT JOIN LATERAL (
+        SELECT string_agg(DISTINCT rule->>'instruction',' · ') AS issue FROM (
+          SELECT DISTINCT ON (decision->>'id') decision->'rule' AS rule
+          FROM "AnnualPlanConstraint" WHERE "planId"=p.id ORDER BY decision->>'id',sequence DESC
+        ) latest WHERE rule->>'start' <= $5 AND rule->>'end' >= $4 AND rule->>'status'<>'Normal'
+      ) caution ON true
+      LEFT JOIN LATERAL jsonb_array_elements(r.sections->'slots') s ON s.value->>'date' BETWEEN $4 AND $5
+      LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(m.sections->'slots')
+        WHERE value->>'id'=s.value->>'id') original ON true
+      WHERE p."clubId"=$1 AND p."groupId"=$2 AND p."deletedAt" IS NULL AND r."templateId"=$3
+      GROUP BY p.id,p.revision,caution.issue`,[scope.clubId,groupId,row.templateId ?? planId,range.start,range.end])).rows;
+    const completed = facts.filter(f => f.done);
+    const minutes = (await tx.query<{ pool:number|null; dry:number|null }>(`
+      SELECT sum(b.duration) FILTER (WHERE b.type='POOL')::int AS pool,
+        sum(b.duration) FILTER (WHERE b.type='DRYLAND')::int AS dry
+      FROM "SessionBlock" b WHERE b."sessionId"=ANY($1::text[]) AND ($2::text IS NULL OR EXISTS
+        (SELECT 1 FROM "SessionBlockAssignment" a WHERE a."sessionBlockId"=b.id AND a."athleteId"=$2))`,
+      [completed.map(f => f.id),athleteId])).rows[0];
     return { structure, from, calendar: {
+      today, current: current?.number, roster, minutes, actual: total.meanDives,
+      phase: data.structure.blocks.flatMap(b => b.phases).find(p => inside(inside(today,range) ? today : range.start,p))?.name,
       priorities:data.structure.blocks.filter(b => overlap(b,range)).flatMap(b => blockPriorities(data,b.id,plan.goals,week.start)),
       revision, checkedAt, week, from, slots, choices, total, restrictions, tests: summary.columns[0]?.tests ?? [],
       meets: meets.filter(e => e.date >= range.start && e.date <= data.structure.end).slice(0, 5),
@@ -1572,23 +1612,44 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
   checkSize(input);
   if (confirmation !== undefined && !/^[a-f0-9]{64}$/.test(confirmation)) throw denied();
   const c = weekCommand.parse(input);
-  const { change, expected, planId, requestId } = c;
+  const { expected, planId, requestId } = c;
+  let resolvedChange = c.change;
   return run(c.groupId, true, async (tx, scope) => {
     const head = await load(tx, scope, planId);
     const digest = hash([scope, c, confirmation]);
     if (head.revision > expected) {
       const receipt = await tx.query(`SELECT 1 FROM "AnnualPlanRevision" WHERE "planId"=$1 AND revision=$2
         AND "requestId"=$3 AND "coachId"=$4 AND "requestHash"=$5`, [planId, expected + 1, requestId, scope.coachId, digest]);
-      if (receipt.rows.length) return { saved: true, eventId: change.kind === "schedule" ? requestId : undefined };
+      if (receipt.rows.length) return { saved: true, eventId: c.change.kind === "schedule" ? requestId : undefined };
     }
     if (head.revision !== expected) throw conflict();
     const { plan } = await snapshot(tx, scope, head);
+    if (c.change.kind === "assign") {
+      const change = c.change;
+      const from = await load(tx,scope,change.sourcePlan);
+      if (!head.athleteId || !head.templateId || head.planId === from.planId ||
+          (from.templateId ?? from.planId) !== head.templateId || from.revision !== change.sourceRevision) throw denied();
+      const source = (await snapshot(tx,scope,from)).plan;
+      const slotId = change.id;
+      const index = source.data.slots.findIndex(s => s.id === slotId);
+      const sourceSlot = source.data.slots[index];
+      if (!sourceSlot || source.matches[index].state === "NOT_APPLICABLE") throw denied();
+      const existing = plan.data.slots.find(s => s.id === slotId);
+      if (existing && (existing.sessionId || existing.planningEventId || hash(existing) !== hash(head.model?.slots.find(s => s.id === slotId) ?? null)))
+        throw new Error("Conflit avec une séance ou une adaptation individuelle.");
+      const copy = { ...sourceSlot, id:existing?.id ?? requestId };
+      delete copy.sessionId;
+      delete copy.planningEventId;
+      resolvedChange = {kind:"save",slot:copy};
+    }
+    const change = resolvedChange;
     const week = plan.weeks.find(w => w.number === c.week);
     if (!week) throw denied();
     const personal = !!head.athleteId;
     const goalChange = change.kind === "goal" || change.kind === "removeGoal";
     const data = resolve(head.sections, head.model).data;
-    if (personal && plan.modes.slots === "INHERITED") {
+    const previousSlots = goalChange ? hash(data.slots) : null;
+    if (personal && !goalChange && plan.modes.slots === "INHERITED") {
       data.slots = data.slots.filter(s => s.date >= head.effectiveFrom);
     }
     // An inherited session assigned only to peers cannot become a personal reference.
@@ -1602,10 +1663,12 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
     const destination = change.kind === "copy" ? plan.weeks.find(w => w.number === change.destination) : undefined;
     const occupiedTimes = destination ? await sessionChoices(tx, scope, head.athleteId,
       daysOf(destination, head.effectiveFrom)[0], destination.end) : [];
-    const copies = destination ? copyPreview(data.slots, week, destination, head.effectiveFrom,
-      new Set(occupiedTimes.map(o => o.local))) : [];
+    const source = change.kind === "copy" && change.source ? plan.weeks.find(w => w.number === change.source) : week;
+    if (!source) throw denied();
+    const copies = destination ? copyPreview(data.slots, source, destination, head.effectiveFrom,
+      new Set(occupiedTimes.map(o => o.local)), change.kind === "copy" ? change : undefined, head.model?.slots) : [];
     if (change.kind === "copy") {
-      if (!destination || destination.number === week.number) throw new Error("Destination invalide.");
+      if (!destination || destination.number === source.number || (change.source && change.destination !== week.number)) throw new Error("Destination invalide.");
       if (!copies.length) throw new Error("Aucun créneau à copier.");
       if (copies.every(item => item.reason)) {
         if (confirmation) throw conflict();
@@ -1620,7 +1683,41 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
         if (!available.some(o => o.event ? o.id === s.planningEventId : o.id === s.sessionId)) throw denied();
       }
     }
-    const goals = updateSchedule(data, head.goals, change, week, copies, head.effectiveFrom, requestId, personal);
+    let goals = updateSchedule(data, head.goals, change, week, copies, head.effectiveFrom, requestId, personal);
+    if (change.kind === "copy" && change.objectives && destination) {
+      const list = personal ? goals : data.commonGoals;
+      const next = list.filter(g => g.week === source.start && !list.some(o => o.week === destination.start && o.title === g.title))
+        .map((g,i) => ({ id:requestId+".goal."+i, title:g.title, priority:g.priority, week:destination.start,
+          category:g.category, baseline:null, target:g.target, unit:g.unit, due:destination.end, status:"PLANNED" as const }));
+      if (personal) goals = [...list,...next];
+      else data.commonGoals = [...list,...next];
+    }
+    const drafts = change.kind === "prepare" ? change.items :
+      change.kind === "copy" && change.drafts ? copies.flatMap(({next,reason,replaceId},i) => reason ? [] :
+        [{id:replaceId ?? requestId+"."+i,title:next.content,volume:next.volume}]) : [];
+    const draftRules = drafts.length && head.athleteId ? adjustment(await history(tx,planId)) : new Map<string,number>();
+    const token = hash([scope, c, copies, [...unassigned].sort(), [...draftRules].sort()]);
+    if (confirmation && token !== confirmation) throw conflict();
+    if (drafts.length) {
+      const selectedIds = new Set(drafts.map(d => d.id));
+      const candidates = data.slots.filter(s => selectedIds.has(s.id) && !unassigned.has(s.id));
+      const eligible = new Map(adjusted(candidates,draftRules).map(slot => [slot.id,slot]));
+      const period = destination ?? week;
+      const choices = await sessionChoices(tx,scope,head.athleteId,daysOf(period,head.effectiveFrom)[0],period.end);
+      for (const item of drafts) {
+        const s = eligible.get(item.id);
+        if (!s || s.sessionId) throw new Error("Conflit avec une séance ou une restriction.");
+        const original = candidates.find(v => v.id === s.id)!;
+        const exceedsLimit = draftRules.has(slotKey(original)) && s.volume != null && item.volume != null && item.volume > s.volume;
+        const unavailable = s.planningEventId && !choices.some(o => o.event && o.id === s.planningEventId);
+        if (exceedsLimit || unavailable || choices.some(o => o.local === s.date+"T"+s.time && o.id !== s.planningEventId))
+          throw new Error("Conflit avec une séance ou une restriction.");
+      }
+      if (confirmation) {
+        const { prepareDrafts } = await import("./week-drafts");
+        await prepareDrafts(tx,scope,head.athleteId,data.slots,drafts);
+      }
+    }
     const slot = change.kind === "schedule" ? data.slots.find(s => s.id === change.id) : undefined;
     // The unique event link is resolved by Séances after the coach submits the builder.
     if (slot) {
@@ -1639,17 +1736,21 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
     }
     let rows: Revision[];
     if (head.athleteId) {
-      const changes = goalChange ? {} : { slots: { mode: "CUSTOM" as const, value: data.slots } };
+      const unchanged = goalChange && hash(data.slots) === previousSlots;
+      const model = head.model?.slots.filter(s => s.date >= head.effectiveFrom);
+      const restored = model && hash(model) === hash(data.slots);
+      const changes = unchanged ? {} : { slots: restored ? { mode:"INHERITED" as const } :
+        { mode: "CUSTOM" as const, value: data.slots } };
       rows = [await individual(tx, scope, { action: "edit", expected, changes, goals, planId, requestId, groupId: c.groupId })];
     } else {
       rows = [await groupDraft(tx,scope,head,data)];
     }
-    // A session may be assigned between preview and confirmation without a plan revision.
-    const token = hash([scope, c, copies, [...unassigned]]);
-    if (!confirmation && (personal || change.kind === "copy" || change.kind === "schedule")) return { preview: {
+    const detaches = change.kind === "save" && plan.data.slots.some(s => s.id === change.slot.id &&
+      (s.sessionId || s.planningEventId) && (s.sessionId !== change.slot.sessionId || s.planningEventId !== change.slot.planningEventId));
+    const destructive = detaches || change.kind === "remove" || change.kind === "removeGoal";
+    if (!confirmation && (personal || destructive || drafts.length || change.kind === "copy" || change.kind === "schedule")) return { preview: {
       confirmation: token, copies, skipped, inherited: !goalChange && plan.modes.slots === "INHERITED"
     } };
-    if (confirmation && token !== confirmation) throw conflict();
     await persist(tx, scope, rows, requestId, digest);
     return { saved: true, eventId: slot?.planningEventId };
   });

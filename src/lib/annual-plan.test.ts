@@ -13,6 +13,7 @@ import { trainingHistory, summarizeHistory, weeklyVolume } from "./annual-plan/w
 import { breakdown } from "./annual-plan/season";
 import * as preparationTools from "./annual-plan/preparation";
 import * as contracts from "./annual-plan/contracts";
+import { classifyVolume, suggestedVolumes, daysOf } from "./annual-plan/week";
 import { defaultReplaySettings, replayEdition } from "./replay/edition-2026";
 import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached, sumPoints, targetPoints } from "./annual-plan/competition";
 import * as sources from "./annual-plan/sources";
@@ -151,6 +152,16 @@ test("development uses comparable baselines and only reached milestones", () => 
 });
 
 const fresh = () => ({ groupId: "g", planId: randomUUID(), requestId: randomUUID() });
+
+test("weekly proposals keep explicit zeros, partial dates and unknown targets", () => {
+  const s = {...model.slots[0], volume:null, duration:90, dryland:30};
+  assert.deepEqual(suggestedVolumes([s,{...s,duration:60},{...s,volume:0}],90),[60,30,0]);
+  assert.deepEqual(suggestedVolumes([s],null),[null]);
+  assert.equal(classifyVolume(s),"—");
+  assert.equal(classifyVolume({...s,volume:41},{...s,volume:40}),"élevé");
+  assert.deepEqual(daysOf({number:1,start:"2026-12-30",end:"2027-01-02"},"2027-01-01"),["2027-01-01","2027-01-02"]);
+  assert.equal(contracts.sections.shape.slots.element.safeParse({...s,dryland:91}).success,false);
+});
 
 test("weekly volume respects partial dates, baseline, missing results, group counts and future weeks", () => {
   const first = model.slots[0];
@@ -338,7 +349,17 @@ test("annual plans on a populated disposable database", async t => {
   modules["./competition"] = await import("./annual-plan/competition");
   modules["./competition-data"] = await import("./annual-plan/competition-data");
   modules["./week"] = await import("./annual-plan/week");
-  modules["../timezone"] = await import("./timezone");
+  modules["node:crypto"] = await import("node:crypto");
+  modules["zod"] = await import("zod");
+  modules["./session-structure"] = await import("./session-structure");
+  modules["../timezone"] = modules["@/lib/timezone"] = await import("./timezone");
+  for (const [name,file] of [["../session-template","session-template"],["./week-drafts","annual-plan/week-drafts"]]) {
+    const exports = {};
+    runInNewContext(ts.transpileModule(sql("src/lib/"+file+".ts"), {
+      compilerOptions: { module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022 }
+    }).outputText,{exports,Date,Error,require:(key:string) => modules[key]});
+    modules[name] = exports;
+  }
   modules["./publication-merge"] = await import("./annual-plan/publication-merge");
   modules["./weekly-volume"] = await import("./annual-plan/weekly-volume");
   modules["./development-data"] = await import("./annual-plan/development-data");
@@ -1453,6 +1474,12 @@ test("annual plans on a populated disposable database", async t => {
     await api.changeAnnualWeek(copy, copyCheck.confirmation);
     const target = await week(2);
     assert.equal(target.slots.length, 2);
+    assert.ok(target.slots.every(r => !r.slot.sessionId && !r.slot.planningEventId));
+    const selective = { ...owner, week:2, expected:3, requestId:randomUUID(),
+      change:{kind:"copy",source:1,destination:2,schedule:false,volume:false,focus:true} };
+    const selection = (await api.changeAnnualWeek(selective)).preview!;
+    assert.ok(selection.copies.every(c => c.replaceId));
+    assert.equal((await week(2)).revision,3);
     assert.ok(target.slots.every(s => s.match.state === "UNLINKED"));
     assert.ok(target.slots.some(s => s.slot.date === "2027-01-09"));
     const duplicates = { ...copy, expected: 3, requestId: randomUUID() };
@@ -1488,8 +1515,19 @@ test("annual plans on a populated disposable database", async t => {
     } finally {
       await db.query('DELETE FROM "TrainingSession" WHERE id=$1', [created]);
     }
-    const release = await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },4);
-    await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },4,{},release.confirmation);
+    const proposal = { ...owner, week:2, expected:(await week(2)).revision, requestId:randomUUID(),
+      change:{kind:"prepare",items:[{id:target.slots[0].slot.id,title:"Brouillon hebdomadaire",volume:15}]} };
+    const token = (await api.changeAnnualWeek(proposal)).preview!.confirmation;
+    assert.equal((await week(2)).slots.filter(r => r.match.sessionId).length,0);
+    await assert.rejects(api.changeAnnualWeek(proposal,"0".repeat(64)));
+    await api.changeAnnualWeek(proposal,token);
+    await api.changeAnnualWeek(proposal,token);
+    const drafts = await db.query<{status:string}>(`SELECT status FROM "TrainingSession" WHERE title='Brouillon hebdomadaire'`);
+    assert.equal(drafts.rows.length,1);
+    assert.equal(drafts.rows[0].status,"DRAFT");
+    assert.equal((await week(2)).slots.filter(r => r.match.sessionId).length,1);
+    const release = await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },5);
+    await api.publishGroupSeason({ groupId:local.groupId,planId:local.planId },5,{},release.confirmation);
     const personal = (await api.listAnnualPlans()).find(o => o.planId === init.add[0].planId)!;
     const personalWeek = async () => (await api.readAnnualWeek(personal, { week: "1" })).calendar;
     const apply = async (change: unknown) => {
@@ -1504,7 +1542,13 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await week(1)).goals.length, 0);
     const slot = { ...extra, position: "P2", id: "sunday", date: "2027-01-03", volume: 12 };
     await apply({ kind: "save", slot });
-    await apply({ kind: "save", slot: { ...slot, volume: 24 } });
+    await apply({ kind: "save", slot: { ...slot, volume: 24, intensity:"Élevée", dryland:10,
+      sessionType:"Technique", objectives:[{title:weeklyGoal.title,priority:"A"}] } });
+    const tailored = (await personalWeek()).slots.find(r => r.slot.id === slot.id)!;
+    assert.equal(tailored.slot.intensity,"Élevée");
+    assert.equal(tailored.slot.objectives?.[0].priority,"A");
+    assert.equal(tailored.adapted,true);
+    assert.equal((await week(1)).roster.find(p => p.id === personal.planId)?.changes,1);
     assert.equal((await personalWeek()).slots.find(r => r.slot.id === slot.id)?.slot.volume, 24);
     assert.ok(!(await week(1)).slots.some(r => r.slot.id === slot.id));
     await apply({ kind: "remove", id: slot.id });
@@ -1522,7 +1566,24 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal((await week(1)).total.sessions, 1);
     assert.equal((await week(1)).restrictions.length, 0);
     const second = (await api.listAnnualPlans()).find(o => o.planId === init.add[1].planId)!;
-    assert.equal((await api.readAnnualWeek(second, { week: "1" })).calendar.week.number, 2);
+    const assign = { ...owner, planId:personal.planId, expected:(await personalWeek()).revision,
+      requestId:randomUUID(), change:{kind:"assign",sourcePlan:local.planId,sourceRevision:5,id:"sat"} };
+    await assert.rejects(api.changeAnnualWeek({...assign,change:{...assign.change,sourcePlan:randomUUID()}}));
+    await assert.rejects(api.changeAnnualWeek(assign),/Conflit/);
+    const secondWeek = async () => (await api.readAnnualWeek(second,{week:"1"})).calendar;
+    assert.equal((await secondWeek()).week.number,2);
+    const uniqueSlot = { ...extra, id:randomUUID(), date:"2027-01-10", volume:37 };
+    const savePersonal = {...owner,week:2,planId:personal.planId,requestId:randomUUID(),
+      expected:(await personalWeek()).revision,change:{kind:"save",slot:uniqueSlot}};
+    await api.changeAnnualWeek(savePersonal,(await api.changeAnnualWeek(savePersonal)).preview!.confirmation);
+    const transfer = { ...owner,planId:second.planId,week:2,expected:(await secondWeek()).revision,
+      requestId:randomUUID(),change:{kind:"assign",sourcePlan:personal.planId,sourceRevision:savePersonal.expected+1,id:uniqueSlot.id} };
+    const checked = (await api.changeAnnualWeek(transfer)).preview!;
+    await api.changeAnnualWeek(transfer,checked.confirmation);
+    const imported = (await secondWeek()).slots.find(r => r.slot.date === uniqueSlot.date)!;
+    assert.equal(imported.slot.volume,37);
+    assert.notEqual(imported.slot.id,uniqueSlot.id);
+    assert.ok(!imported.slot.sessionId && !imported.slot.planningEventId);
     await assert.rejects(api.readAnnualWeek({ ...second, athleteId: "a" }, {}));
     full = false;
     try {

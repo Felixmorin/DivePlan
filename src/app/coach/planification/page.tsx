@@ -44,7 +44,8 @@ export default async function PlanificationPage({ searchParams }: { searchParams
     : params.tab === "season" ? { ...await readAnnualSeason(plan, params.section === "development"), metrics: undefined }
     : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;
-  const { tab, week, block } = navigation(structure, from, params);
+  const { tab, week, block } = navigation(structure, from, "calendar" in view && view.calendar
+    ? { ...params, week:String(view.calendar.week.number) } : params);
   const meet = "competition" in view && view.competition.selected;
   let href = planHref(plan, tab, week.number, block?.id) + (meet ? "&meet=" + encodeURIComponent(meet.id) : "") + (testing && block ? "&tests=1" : "");
   if (tab === "season" && typeof params.section === "string" &&
