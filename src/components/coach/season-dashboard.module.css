@@ -17,7 +17,7 @@
 }
 .summary {
   background:#e3f5f5; display:grid; grid-template-columns:1fr 1fr 1.25fr;
-  padding:14px 0; border-radius:10px;
+  padding:14px 0; border-radius:10px; margin-bottom:16px;
 }
 .summary > * {
   padding:0 clamp(14px,3vw,48px); display:flex; align-items:flex-start;
