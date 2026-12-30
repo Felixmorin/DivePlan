@@ -4,7 +4,7 @@ export const seasonSections = ["annual","development","load","logistics","report
 
 export const tabs = {
   season: "Saison",
-  block: "Métriques bloc",
+  block: "Bloc",
   week: "Semaine",
   competitions: "Compétitions",
 };

@@ -25,7 +25,14 @@ export function shift(structure: Structure, block: Block, edge: Edge, steps: num
     if (!left || !right || first < 0) throw new Error("Déplacement hors de la saison.");
     const offset = days(block.start,left.start) - 1;
     const phases = block.phases.map(p => ({ ...p, start:iso(p.start,offset), end:iso(p.end,offset) }));
-    const moved = { ...block, start:left.start, end:right.end, phases };
+    const capabilities = block.capabilities?.map(c => ({
+      ...c, levels:c.levels.map(l => {
+        const target = weeks[weeks.findIndex(w => w.start === l.week)+steps];
+        if (!target) throw new Error("Priorité hors de la saison.");
+        return { ...l, week:target.start };
+      })
+    }));
+    const moved = { ...block, start:left.start, end:right.end, phases, ...(capabilities && { capabilities }) };
     return { ...structure, blocks:structure.blocks.map(b => b.id === block.id ? moved : b) };
   }
   if (edge === "start" ? !left || first < 0 : !right) throw new Error("Limite de la saison.");
@@ -38,8 +45,11 @@ export function split(structure: Structure, block: Block, start: string, id: str
   if (start <= block.start || start > block.end) throw new Error("Choisissez une frontière entre deux semaines du bloc.");
   if (block.phases.some(p => p.start < start && p.end >= start))
     throw new Error("Une sous-phase traverse cette date. Ajustez-la avant de scinder le bloc.");
-  const left = { ...block, end:iso(start,-1), phases:block.phases.filter(p => p.end < start) };
-  const right = { ...block, id, start, name:(block.name.slice(0,192) + " (suite)"), phases:block.phases.filter(p => p.start >= start) };
+  const partition = (before:boolean) => block.capabilities ? {
+    capabilities:block.capabilities.map(c => ({...c,levels:c.levels.filter(l => (l.week < start) === before)}))
+  } : {};
+  const left = { ...block, ...partition(true), end:iso(start,-1), phases:block.phases.filter(p => p.end < start) };
+  const right = { ...block, ...partition(false), id, start, name:(block.name.slice(0,192) + " (suite)"), phases:block.phases.filter(p => p.start >= start) };
   return { ...structure, blocks:structure.blocks.flatMap(b => b.id === block.id ? [left,right] : [b]) };
 }
 

@@ -70,7 +70,7 @@ function planned(slots: Slot[], removed = false) {
 }
 
 export function blockMetrics(block: Block, plan: Schedule, first: Schedule, events: Event[],
-  facts: Fact[], meets: Meet[], goals: Goals, individual: boolean, selectedWeek: number) {
+  facts: Fact[], meets: Meet[], goals: Goals, individual: boolean, selectedWeek: number, full = false, types = new Map<string,{pool:boolean; dryland:boolean}>()) {
   const range = { start: plan.effectiveFrom > block.start ? plan.effectiveFrom : block.start, end: block.end };
   const weeks = plan.weeks.filter(w => overlap(w, range));
   const base = applicable(plan);
@@ -80,7 +80,7 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
   const current = adjusted(base, changes);
   const bySlot = new Map(plan.matches.map((m, i) => [plan.data.slots[i].id, m]));
   const byId = new Map(facts.map(f => [f.id, f]));
-  const competitions = meets.filter(m => inside(m.date, range));
+  const competitions = meets.filter(m => overlap({ start:m.date,end:m.end ?? m.date },range));
   function summarize(period: Period) {
     const entries = facts.filter(f => inside(f.date, period));
     const rows = entries.filter(f => f.done);
@@ -88,6 +88,9 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     const original = initial.filter(s => inside(s.date, period));
     const published = base.filter(s => inside(s.date, period));
     const load = planned(slots, published.length > 0);
+    const linked = new Set(slots.map(s => bySlot.get(s.id)?.sessionId));
+    const kinds = Array.from(linked,session => session ? types.get(session) : undefined);
+    const classified = kinds.length > 0 && kinds.every(k => k?.pool || k?.dryland);
     const absences = entries.reduce((n, f) => n + f.absent, 0);
     // Published group volumes are per athlete. A missing roster prevents
     // comparison with the group's aggregate actual, even with known volumes.
@@ -124,6 +127,13 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     const partial = missing > 0 || pending > 0 || complete < practices;
     const coveredDives = rows.reduce((n, f) => n + (f.coveredDives ?? 0), 0);
     return {
+      initialHours: original.length ? original.reduce((n,s) => n+s.duration,0)/60 : null,
+      hours: published.length ? published.reduce((n,s) => n+s.duration,0)/60 : null,
+      adjustedHours: published.length ? slots.reduce((n,s) => n+s.duration,0)/60 : null,
+      actualHours: rows.length && rows.every(r => r.minutes != null) ? rows.reduce((n,r) => n+r.minutes,0)/60 : null,
+      ratings: entries.filter(f => f.responses).map(f => ({ date:f.date, session:f.id, count:f.responses, mean:f.points/f.responses })),
+      plannedPool: classified ? kinds.filter(k => k?.pool).length : null,
+      plannedDryland: classified ? kinds.filter(k => k?.dryland).length : null,
       plannedDays: new Set(slots.map(s => s.date)).size,
       initial: planned(original), published: planned(published), adjusted: load, target,
       days: rows.length ? new Set(rows.map(f => f.date)).size : null,
@@ -140,7 +150,7 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     };
   }
   // A block can span hundreds of weeks. Only serialize a window of columns.
-  const pageSize = 26;
+  const pageSize = full ? Math.max(weeks.length,1) : 26;
   const offset = Math.max(0, Math.floor(weeks.findIndex(w => w.number === selectedWeek) / pageSize) * pageSize);
   const columns = weeks.slice(offset, offset + pageSize).map(w => {
     const start = w.start < range.start ? range.start : w.start;
@@ -152,7 +162,7 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
       return [{ date: s.date, title: s.content, sessionId: id && byId.has(id) ? id : undefined, slot: s.id }];
     });
     return {
-      number: w.number, start, end, ...summarize(period),
+      number: w.number, weekStart:w.start, start, end, ...summarize(period),
       phases: block.phases.filter(p => overlap(p, period)).map(p => p.name),
       meets: competitions.filter(m => inside(m.date, period)).map(m => m.title),
       focus: plan.data.strength.find(s => s.week === w.start)?.focus ?? null,
@@ -164,8 +174,8 @@ export function blockMetrics(block: Block, plan: Schedule, first: Schedule, even
     ...range, id: block.id, columns, total: summarize(range), weeks: weeks.length,
     previous: weeks[offset - pageSize]?.number, next: weeks[offset + pageSize]?.number,
     phases: block.phases.filter(p => overlap(p, range)).length, competitions,
-    goals: goals.filter(g => g.blockId ? g.blockId === block.id :
-      g.week ? weeks.some(w => w.start === g.week) : inside(g.due, range))
-      .map(({ title, baseline, target, unit, due, status, evidence }) => ({ title, baseline, target, unit, due, status, evidence }))
+    goals: goals.filter(g => block.goalIds?.includes(g.id) || (g.blockId ? g.blockId === block.id :
+      g.week ? weeks.some(w => w.start === g.week) : inside(g.due, range)))
+      .map(({ title, baseline, target, unit, due, status, evidence, indicator, evaluationId }) => ({ title, baseline, target, unit, due, status, evidence, indicator, evaluationId }))
   };
 }

@@ -34,7 +34,7 @@ type Revision = {
   copiedFromId?: string; copiedFromRevision?: number;
   sections: Partial<Sections>; goals: Goals;
 };
-type Stored = Revision & { model?: Sections; createdAt: Date; hasLinkHistory: boolean };
+type Stored = Revision & { locked:boolean; archived:boolean; model?: Sections; createdAt: Date; hasLinkHistory: boolean };
 const denied = () => new Error("Plan ou ressource inaccessible.");
 const conflict = () => new Error("Conflit de version. Actualisez le plan.");
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -77,7 +77,7 @@ const projection = `p.id AS "planId",p."athleteId",r.revision,r."templateId",r."
 
 async function load(tx: Tx, scope: Scope, id: string, revision?: number): Promise<Stored> {
   const { rows } = await tx.query<Stored>(`
-    SELECT ${projection}, m.sections AS model, EXISTS (
+    SELECT ${projection}, p.locked,p.archived,m.sections AS model, EXISTS (
       SELECT 1 FROM "AnnualPlanRevision" history
       WHERE history."planId"=p.id AND history.revision<=r.revision AND history."templateId" IS NOT NULL
     ) AS "hasLinkHistory"
@@ -683,14 +683,15 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
 }
 
 // Keep the same authenticated snapshot and approved slot keys as readConstraintWeeks.
-export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption, params: Params) {
+export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption, params: Params, full = false) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
     const { plan } = await snapshot(tx, scope, row);
     const { data, effectiveFrom: from, revision, checkedAt } = plan;
     const { blocks, block, week } = navigation(data.structure, from, params);
-    const structure = { ...data.structure, blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
+    const structure = { name:data.structure.name,start:data.structure.start,end:data.structure.end,weekStartsOn:data.structure.weekStartsOn,
+      blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
     const selected = data.structure.blocks.find(b => b.id === block?.id);
     if (!selected) return { structure, from, metrics: undefined };
 
@@ -703,9 +704,34 @@ export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption
     const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
     const results = await simulationResults(tx, completed, athleteId);
     const { meets } = await annualCalendar(tx, scope, row, data);
+    const types = await sessionTypes(tx, [...ids], athleteId);
     const summary = blockMetrics(selected, plan, original, events, facts,
-      meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number);
-    return { structure, from, metrics: { ...summary, priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
+      meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number, full, types);
+    const template = row.model?.structure.blocks.find(b => b.id === selected.id);
+    const priority = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
+    const relevant = new Set(summary.competitions.map(m => m.id));
+    const memberIds = athleteId ? [] : [...new Set([...priority.values()].flatMap(m =>
+      relevant.has(m.eventId) ? m.entries.map(e => e.athleteId) : []))];
+    const roster = new Map<string,string>();
+    if (memberIds.length) {
+      const { rows } = await tx.query<{id:string; label:string}>(`
+        SELECT a.id,concat_ws(' ',u."firstName",u."lastName") AS label
+        FROM "Athlete" a JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
+        WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active AND a.id=ANY($3::text[])`,
+        [scope.clubId,scope.groupId,memberIds]);
+      for (const a of rows) roster.set(a.id,a.label);
+    }
+    const competitions = summary.competitions.map(m => {
+      const match = m.id ? priority.get(m.id) : undefined;
+      const entry = match?.entries.find(e => e.athleteId === athleteId);
+      const audience = athleteId ? undefined : match?.entries.map(e => roster.get(e.athleteId)).filter(Boolean).join(", ");
+      return { ...m, audience, priority:entry?.priority ?? (athleteId && match?.entries.length ? undefined : match?.priority ?? m.priority) };
+    });
+    return { structure, from, metrics: { ...summary, competitions,
+      breaks:data.structure.preparation?.breaks.filter(b => b.start <= selected.end && b.end >= selected.start) ?? [],
+      block:selected, axes:data.structure.axes ?? [], personal:plan.goals, common:data.commonGoals,
+      inherited:plan.modes.structure === "INHERITED", template, readOnly:row.locked || row.archived,
+      priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
   });
 }
 
@@ -1048,7 +1074,7 @@ export async function undoGroupDraft(input: unknown, revision: number, requestId
 export async function changeAnnualSeason(input: unknown) {
   checkSize(input);
   const c = seasonUpdate.parse(input);
-  const { groupId, planId, expected, requestId, dives, goals, structure, competitions, volumes, strength } = c;
+  const { groupId, planId, expected, requestId, dives, goals, competitions, volumes, strength } = c;
   return run(groupId,true,async (tx,scope) => {
     const row = await load(tx,scope,planId);
     const digest = hash([scope,c]);
@@ -1063,6 +1089,27 @@ export async function changeAnnualSeason(input: unknown) {
       if ((publications[0]?.revision ?? null) !== c.expectedPublication) throw conflict();
     }
     if (dives && !row.athleteId) throw denied();
+    let structure = c.structure;
+    if (c.blockPlan) {
+      const { id, copy, ...fields } = c.blockPlan;
+      const { capabilities } = fields;
+      const current = resolve(row.sections,row.model).data.structure;
+      const b = current.blocks.find(item => item.id === id);
+      const validWeeks = new Set(seasonWeeks(current).filter(w => b && overlap(w,b) && w.end >= row.effectiveFrom).map(w => w.start));
+      if (capabilities?.some(r => r.levels.some(l => !validWeeks.has(l.week) &&
+          !b?.capabilities?.find(x => x.id === r.id)?.levels.some(old => old.week === l.week && old.value === l.value))))
+        throw new Error("Semaine hors du bloc.");
+      if (structure || !b || b.end < row.effectiveFrom) throw denied();
+      structure = { ...current, blocks:current.blocks.map(b => {
+        if (b.id === id) return { ...b, ...fields };
+        if (!copy || !capabilities?.length || b.end < row.effectiveFrom) return b;
+        const existing: NonNullable<typeof b.capabilities> = b.capabilities ?? (current.axes ?? []).filter(a => a.cells.some(cell => cell.id === b.id))
+          .map(a => ({ id:a.id, axisId:a.id, area:a.kind, levels:[] }));
+        const additions = capabilities.filter(r => !existing.some(other => other.id === r.id ||
+          (r.axisId ? r.axisId === other.axisId : r.label === other.label && r.area === other.area)));
+        return additions.length ? { ...b, capabilities:[...existing,...additions.map(r => ({...r,levels:[]}))] } : b;
+      }) };
+    }
     const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
     const draft = row.athleteId ? await individual(tx,scope,{
       groupId,planId,expected,requestId,action:"edit",goals,changes:{
@@ -1457,7 +1504,7 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     });
     const choices = await sessionChoices(tx, scope, athleteId, range.start, range.end);
     return { structure, from, calendar: {
-      priorities:data.structure.blocks.filter(b => overlap(b,range)).flatMap(b => blockPriorities(data,b.id,plan.goals)),
+      priorities:data.structure.blocks.filter(b => overlap(b,range)).flatMap(b => blockPriorities(data,b.id,plan.goals,week.start)),
       revision, checkedAt, week, from, slots, choices, total, restrictions, tests: summary.columns[0]?.tests ?? [],
       meets: meets.filter(e => e.date >= range.start && e.date <= data.structure.end).slice(0, 5),
       inherited: plan.modes.slots === "INHERITED",

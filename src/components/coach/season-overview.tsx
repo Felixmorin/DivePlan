@@ -17,8 +17,8 @@ function Events({ view, items, location = false }: { view: View; items: Meet[]; 
 
 function Details({ view, block, edit }: { view: View; block: SeasonBlock; edit: (b: SeasonBlock, p?: Phase) => void }) {
   const { plan, season, state } = view;
-  const goals = season.goals.filter(g => g.blockId ? g.blockId === block.id :
-    g.week ? state.weeks.some(w => w.start === g.week && overlap(w,block)) : inside(g.due,block));
+  const goals = season.goals.filter(g => block.goalIds?.includes(g.id) || (g.blockId ? g.blockId === block.id :
+    g.week ? state.weeks.some(w => w.start === g.week && overlap(w,block)) : inside(g.due,block)));
   const absences = season.absences.filter(d => inside(d, block));
   const [selected, setSelected] = useState<Summary>();
   const uncovered = block.meets.filter(e => !block.phases.some(p => inside(e.date,p)));

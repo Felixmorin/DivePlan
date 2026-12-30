@@ -34,8 +34,12 @@ export function Tracking({ view }: { view: View }) {
     </div>;
 }
 
-export function FormGoal({ value, change, view, id }: {
-  value: Goal; change: (next: Goal) => void; view: View; id: string;
+export function FormGoal({ value, change, view, id, submitOnly }: {
+  submitOnly?:boolean;
+  value: Goal; change: (next: Goal) => void; view: {
+    season: { planned:{ start:string; end:string }; blocks:{ id:string; name:string }[]; meets:{ id?:string; title:string; date:string }[] };
+    state: Pick<View["state"],"weeks">;
+  }; id: string;
 }) {
   const { season, state } = view;
   function field(key: "title"|"unit"|"due"|"baseline"|"target"|"evidence", text: string, type = "text") {
@@ -74,7 +78,7 @@ export function FormGoal({ value, change, view, id }: {
       {Object.entries(choices).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
     </select></label>;
   }
-  return <form id={id} className={styles.form} onSubmit={submit} onChange={e => { if (e.currentTarget.matches(":valid")) readGoal(e.currentTarget); }}>
+  return <form id={id} className={styles.form} onSubmit={submit} onChange={e => { if (!submitOnly && e.currentTarget.matches(":valid")) readGoal(e.currentTarget); }}>
     {field("title","Objectif")}
     <label>Description<textarea name="description" maxLength={2000} defaultValue={value.description}/></label>
     <label>Indicateur de réussite<input name="indicator" maxLength={200} defaultValue={value.indicator}/></label>

@@ -30,8 +30,17 @@ const axes = z.array(z.strictObject({
   id, name:label, kind:z.enum(["physical","technical"]), goalIds:z.array(id).max(250),
   cells:z.array(z.strictObject({ id, focus:z.enum(["Développer","Maintenir","Acquérir","Consolider","Raffiner"]) })).max(500)
 })).max(150);
+const capability = z.strictObject({
+  id, axisId:id.optional(), label:label.optional(), area:z.enum(["technical","physical","mental","tactical"]),
+  hidden:z.boolean().optional(),
+  levels:z.array(z.strictObject({ week:day, value:z.int().min(0).max(3) })).max(1001)
+}).refine(row => row.axisId || row.label, "Libellé requis.");
+const blockFields = {
+  objective:trainingPeriod.objective, indicator:z.string().max(200).optional(), priorities:trainingPeriod.priorities,
+  capabilities:z.array(capability).max(200).optional(), goalIds:z.array(id).max(250).optional()
+};
 const block = z.strictObject({
-  ...trainingPeriod, type: label.optional(), phases: z.array(z.strictObject(trainingPeriod)).max(200)
+  ...trainingPeriod, ...blockFields, type: label.optional(), phases: z.array(z.strictObject(trainingPeriod)).max(200)
 });
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
@@ -96,9 +105,10 @@ export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
+  blockPlan:z.strictObject({ id, copy:z.boolean().optional(), ...blockFields }).optional(),
   dives: dives.optional(), requestId: uuid, expected: version, expectedPublication: version.nullable().optional(), structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
   volumes: sections.shape.volumes.optional(), strength: sections.shape.strength.optional()
-}).refine(c => c.dives || c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
+}).refine(c => c.blockPlan || c.dives || c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
 export type SeasonUpdate = z.infer<typeof seasonUpdate>;
 export const publication = z.strictObject({
   ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,
@@ -202,7 +212,18 @@ export function validate(data: Sections, personal: Goals, effectiveFrom: string)
         throw new Error("Le bloc « "+block.name+" » traverse la limite de la période « "+p.name+" ».");
     }
   }
-  for (const b of season.blocks) checkPeriods(b, b.phases);
+  for (const b of season.blocks) {
+    checkPeriods(b, b.phases);
+    unique(b.goalIds ?? []);
+    if (b.goalIds?.some(id => !commonGoals.some(g => g.id === id))) throw new Error("Objectif annuel inconnu.");
+    unique(b.capabilities?.map(c => c.id) ?? []);
+    unique(b.capabilities?.map(c => c.axisId) ?? []);
+    for (const c of b.capabilities ?? []) {
+      if (c.axisId && !season.axes?.some(a => a.id === c.axisId)) throw new Error("Axe de développement inconnu.");
+      unique(c.levels.map(l => l.week));
+      if (c.levels.some(l => !weeks.has(l.week))) throw new Error("Semaine inconnue.");
+    }
+  }
   unique(data.competitions);
   unique(volumes.map(v => v.week));
   unique(strength.map(v => v.week));
@@ -271,7 +292,11 @@ export function duplicateSchedule(data: Sections, target: Sections["structure"])
     return value;
   }
   return {
-    structure: target, commonGoals: [], competitions: [],
+    structure: { ...target, blocks:target.blocks.map(b => ({
+      ...b, goalIds:undefined, capabilities:b.capabilities?.map(c => ({
+        ...c, levels:c.levels.map(l => ({ ...l, week:week(l.week) }))
+      }))
+    })) }, commonGoals: [], competitions: [],
     volumes: data.volumes.map(v => ({ ...v, week: week(v.week) })),
     strength: data.strength.map(s => ({ ...s, week: week(s.week) })),
     slots: data.slots.map(({ id, date, time, position, duration, equipment, content, volume }) =>

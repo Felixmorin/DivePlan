@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
 import type { SeasonUpdate } from "@/lib/annual-plan/contracts";
-import { recordObservation, undoGroupDraft, publishGroupSeason, type Decisions, preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
+import { readAnnualBlock, recordObservation, undoGroupDraft, publishGroupSeason, type Decisions, preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
 
 export async function competitionChoices(groupId: string, start: string, end: string) {
   return (await preparationContext(groupId,start,end)).meets;
@@ -47,6 +47,12 @@ export async function reviewPublication(plan: Identity, revision: number, decisi
     unstable_rethrow(error);
     return { error:"Publication impossible. Actualisez l’aperçu et vérifiez les versions et vos droits." };
   }
+}
+
+export async function exportBlockWeeks(plan: import("@/lib/annual-plan/navigation").PlanOption, block:string, revision:number) {
+  const { metrics } = await readAnnualBlock(plan,{block},true);
+  if (!metrics || metrics.id !== block || metrics.revision !== revision) throw new Error("Bloc à actualiser.");
+  return metrics.columns;
 }
 
 export async function saveSeason(change: SeasonUpdate) {

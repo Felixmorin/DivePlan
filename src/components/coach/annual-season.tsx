@@ -28,7 +28,7 @@ import type { SeasonBlock } from "@/lib/annual-plan/season";
 import styles from "./annual-season.module.css";
 
 type Props = View & { options: PlanOption[] };
-function Picker({ value, label, entries, pick, avatar, active }: { value: string; label: string; active: string;
+export function Picker({ value, label, entries, pick, avatar, active }: { value: string; label: string; active: string;
   entries: { id: string; text: string; type?: string }[]; pick: (id: string) => void; avatar?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -91,7 +91,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
 
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
-        aria-current={id === "season" ? "page" : undefined}>{id === "block" ? "Blocs" : id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
+        aria-current={id === "season" ? "page" : undefined}>{id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
     </nav>
     </header>
   </>;

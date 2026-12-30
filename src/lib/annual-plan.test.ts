@@ -821,6 +821,10 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(page.total.wellness, 4);
     assert.equal(page.total.responses, 59);
     assert.equal(page.columns.length, 26);
+    const exported = (await api.readAnnualBlock(option,{block:"long"},true)).metrics!;
+    assert.equal(exported.columns.length,page.weeks);
+    assert.equal(exported.total.actualHours,60);
+    assert.equal(exported.columns.flatMap(c => c.ratings).length,59);
     assert.equal(page.columns[0].focus, "GC");
     assert.equal(page.columns[0].end, "2037-01-04");
     assert.equal(page.total.average, null);
@@ -1525,6 +1529,67 @@ test("annual plans on a populated disposable database", async t => {
     assert.ok((await api.manageAnnualSeason(key,2,"restore")).locked);
     assert.equal((await api.readPublishedSeason(key,1)).structure.name,model.structure.name);
     assert.equal((await api.readPublishedSeason(key,2)).structure.name,"Été");
+  });
+  await t.test("block priorities preserve zero, drafts, overrides and version checks", async () => {
+    const root = fresh();
+    const attached = { athleteId:"a", planId:randomUUID(), effectiveFrom:model.structure.start };
+    const proposal = { ...root, expected:0, action:"publish", sections:model, add:[attached] };
+    await save({ ...proposal, confirmation:await confirmed(proposal) });
+    const owner = { planId:root.planId, groupId:root.groupId };
+    const child = { ...owner, planId:attached.planId };
+    const team = { ...owner, athleteId:null, ...model.structure,label:"G" };
+    const person = { ...team, ...child, athleteId:"a" };
+    const view = async (p:typeof team | typeof person) => (await api.readAnnualBlock(p,{block:"block"})).metrics!;
+    const original = await view(team);
+    assert.equal(original.columns.length,2);
+    for (const length of [3,5,15]) {
+      const start = "2040-01-02";
+      const end = new Date(Date.parse(start)+(length*7-1)*86400000).toISOString().slice(0,10);
+      const block = { id:"window", name:"Plage", start, end, phases:[
+        {id:"first",name:"Phase 1",start,end},
+      ] };
+      const structure = { ...model.structure, start, end, weekStartsOn:1 as const, blocks:[block] };
+      const identity = {...fresh(), athleteId:"a"};
+      const option = {...identity, label:"A", ...structure};
+      const sections = {...model,structure,slots:[],volumes:[],competitions:[]};
+      await save({ ...identity, action:"create",sections,goals:[] });
+      const matrix = (await api.readAnnualBlock(option,{block:block.id})).metrics!;
+      assert.equal(matrix.columns.length,length);
+      assert.ok(matrix.columns.every(c => c.phases[0] === "Phase 1" && c.dives === null && c.actualHours === null));
+      assert.equal(matrix.columns.at(-1)?.end,end);
+    }
+    const levels = original.columns.map((c,i) => ({week:c.weekStart,value:i === 0 ? 0 : 3}));
+    assert.deepEqual(levels.map(l => l.week),["2026-12-30","2027-01-04"]);
+    const blockPlan = {id:"block",objective:"Position",capabilities:[{id:"entry",label:"Entrée",area:"technical",levels}]};
+    const command = {...owner,expected:1,requestId:randomUUID(),blockPlan};
+    await assert.rejects(api.changeAnnualSeason({...command,blockPlan:{...blockPlan,id:"unknown"}}));
+    const outside = {week:"2027-01-11",value:2};
+    const entry = blockPlan.capabilities[0];
+    await assert.rejects(api.changeAnnualSeason({...command,blockPlan:{...blockPlan,capabilities:[{...entry,levels:[outside]}]}}));
+    await assert.rejects(api.changeAnnualSeason({...command,blockPlan:{...blockPlan,capabilities:[{...blockPlan.capabilities[0],levels:[...levels,levels[0]]}]}}));
+    await assert.rejects(api.changeAnnualSeason({...command,blockPlan:{...blockPlan,capabilities:[{...blockPlan.capabilities[0],levels:[{week:levels[0].week,value:4}]}]}}));
+    await api.changeAnnualSeason(command);
+    await api.changeAnnualSeason(command);
+    await assert.rejects(api.changeAnnualSeason({...command,requestId:randomUUID()}),/Conflit/);
+    assert.equal((await view(team)).block.capabilities?.[0].levels[0].value,0);
+    assert.equal((await view(person)).block.capabilities,undefined);
+    const review = await api.publishGroupSeason(owner,2);
+    await api.publishGroupSeason(owner,2,{},review.confirmation);
+    const received = await view(person);
+    assert.ok(received.inherited);
+    const custom = {...blockPlan,capabilities:[{...blockPlan.capabilities[0],hidden:true,levels:levels.slice(0,1)}]};
+    await api.changeAnnualSeason({...child,requestId:randomUUID(),expected:received.revision,blockPlan:custom});
+    const edited = await view(person);
+    assert.equal(edited.inherited,false);
+    assert.equal(edited.block.capabilities?.[0].hidden,true);
+    assert.equal(edited.block.capabilities?.[0].levels.length,1);
+    assert.equal(edited.template?.capabilities?.[0].levels.length,levels.length);
+    assert.equal(edited.block.capabilities?.[0].levels[0].value,0);
+    assert.equal(edited.block.capabilities?.[0].levels[1],undefined);
+    assert.equal(edited.block.phases[0].name,original.block.phases[0].name);
+    await api.manageAnnualSeason(child,edited.revision,"lock");
+    assert.equal((await view(person)).readOnly,true);
+    await assert.rejects(api.changeAnnualSeason({...child,requestId:randomUUID(),expected:edited.revision,blockPlan}));
   });
   await t.test("season editor checks goals, access, deferred publication and local overrides", async () => {
     const root = fresh();

@@ -41,11 +41,16 @@ export function compareStages(plan:Target, blocks:Block[], actual:number|undefin
   return { due,next,gap };
 }
 
-export function blockPriorities(data:Sections, id:string, personal:Goals = []) {
+export function blockPriorities(data:Sections, id:string, personal:Goals = [], week?:string) {
   const objectives = [...data.commonGoals,...personal];
   const b = data.structure.blocks.find(b => b.id === id);
-  const goals = new Set(objectives.filter(g => g.blockId === id).map(g => g.id));
+  const goals = new Set(objectives.filter(g => g.blockId === id || b?.goalIds?.includes(g.id)).map(g => g.id));
   const priorities = [...b?.priorities ?? []];
+  if (week) for (const skill of b?.capabilities ?? []) {
+    const rank = skill.levels.find(l => l.week === week)?.value;
+    const name = skill.label || data.structure.axes?.find(a => a.id === skill.axisId)?.name;
+    if (rank && name) priorities.push(name+" · priorité "+rank);
+  }
   for (const a of data.structure.axes ?? []) {
     const cell = a.cells.find(c => c.id === id);
     if (cell) {

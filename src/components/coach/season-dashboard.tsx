@@ -18,7 +18,7 @@ const tabs = [
 type Props = { view:View; show:(p:Panel)=>void };
 function objectives({ season }:View, block?:SeasonBlock) {
   return season.goals.filter(g => g.status !== "CANCELLED" && (block ?
-    g.blockId === block.id || (!g.blockId && g.week && block.weeks.some(n => season.weekly.find(w => w.number === n)?.key === g.week)) :
+    block.goalIds?.includes(g.id) || g.blockId === block.id || (!g.blockId && g.week && block.weeks.some(n => season.weekly.find(w => w.number === n)?.key === g.week)) :
     g.status !== "ACHIEVED")).sort((a,b) => (a.priority ?? "Z").localeCompare(b.priority ?? "Z") || a.due.localeCompare(b.due));
 }
 function blockName(view:View,block:SeasonBlock) {

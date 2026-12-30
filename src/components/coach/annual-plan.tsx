@@ -6,7 +6,8 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { AnnualBlock, TestWeek, type Metrics } from "./annual-block";
+import { BlockPlanner } from "./block-planner";
+import { TestWeek, type Metrics } from "./annual-block";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
 import { SeasonView } from "./annual-season";
 import type { Season } from "@/lib/annual-plan/season";
@@ -114,6 +115,9 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   if (tab === "season" && season) {
     return <SeasonView key={plan.planId} plan={plan} state={state} season={season} options={options}/>;
   }
+  if (tab === "block" && block && metrics?.id === block.id) {
+    return <BlockPlanner key={plan.planId + ":" + block.id} plan={plan} data={metrics} state={state} options={options}/>;
+  }
   return (
     <div className="annual-shell">
       <header className="annual-header">
@@ -161,7 +165,6 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
               </Selector>
             ) : <EmptyState title="Aucun bloc défini" />
           )}
-          {tab === "block" && block && metrics?.id === block.id && <AnnualBlock plan={plan} data={metrics} week={week.number} />}
           {tab === "week" && <p className="font-bold">Semaine {week.number} · {range(week)}</p>}
         </Card>
         {(tab !== "block" || !block) && <WeekPanel plan={plan} state={state} />}
