@@ -9,6 +9,11 @@ export const weekCommand = context.extend({
   requestId: z.uuid().toLowerCase(), expected: z.int().positive(), week: z.int().positive(),
   change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("assign"), sourcePlan: z.uuid(), sourceRevision:z.int().positive(), id:z.string() }),
+    z.strictObject({ kind: z.literal("notes"), notes: z.string().max(2000) }),
+    z.strictObject({ kind: z.literal("batch"), ids: z.array(z.string()).min(1).max(14),
+      intensity: slot.shape.intensity, sessionType: slot.shape.sessionType,
+      content: slot.shape.content.optional(), objective: slot.shape.objectives.unwrap().element.optional(),
+      distribute: z.boolean().optional() }),
     z.strictObject({ kind: z.literal("save"), slot }),
     z.strictObject({ kind: z.literal("remove"), id: z.string() }),
     z.strictObject({ kind: z.literal("schedule"), id: z.string() }),
@@ -85,7 +90,25 @@ export function updateSchedule(data: Sections, goals: Goals, change: Change, wee
   from: string, requestId: string, individual: boolean) {
   const inWeek = (s: Slot) => inside(s.date, week) && s.date >= from;
   const slots = data.slots;
-  if (change.kind === "goal" || change.kind === "removeGoal") {
+  if (change.kind === "notes") {
+    const target = data.volumes.find(v => v.week === week.start);
+    data.volumes = target ? data.volumes.map(v => v === target ? {...v,notes:change.notes} : v) :
+      [...data.volumes,{ week:week.start, volume:null, notes:change.notes }];
+  } else if (change.kind === "batch") {
+    const ids = new Set(change.ids);
+    const selected = slots.filter(s => inWeek(s) && ids.has(s.id));
+    if (ids.size !== change.ids.length || selected.length !== ids.size) throw new Error("Créneau inaccessible.");
+    data.slots = slots.map(original => {
+      if (!ids.has(original.id)) return original;
+      const s = {...original};
+      if (change.content) s.content = change.content;
+      if (change.intensity) s.intensity = change.intensity;
+      if (change.sessionType) s.sessionType = change.sessionType;
+      if (change.objective && !s.objectives?.some(o => o.title === change.objective?.title))
+        s.objectives = [...s.objectives ?? [], change.objective];
+      return s;
+    });
+  } else if (change.kind === "goal" || change.kind === "removeGoal") {
     const list = individual ? goals : data.commonGoals;
     const id = change.kind === "goal" ? change.goal.id : change.id;
     const previous = list.find(g => g.id === id);

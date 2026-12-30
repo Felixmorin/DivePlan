@@ -1556,6 +1556,29 @@ test("annual plans on a populated disposable database", async t => {
     await apply({ kind: "removeGoal", id: weeklyGoal.id });
     assert.equal((await personalWeek()).goals.length, 0);
 
+    const inherited = (await personalWeek()).inherited;
+    await apply({kind:"notes",notes:"Bilan individuel"});
+    assert.equal((await personalWeek()).notes,"Bilan individuel");
+    assert.equal((await personalWeek()).inherited,inherited);
+    assert.notEqual((await week(1)).notes,"Bilan individuel");
+    const selected = (await personalWeek()).slots.filter(r => r.applicable).map(r => r.slot);
+    assert.ok(selected.length >= 2);
+    const batch = {kind:"batch",ids:selected.map(s => s.id),sessionType:"Technique",
+      objective:{title:"Entrées",priority:"A"}};
+    await assert.rejects(apply({...batch,ids:[...batch.ids,randomUUID()]}), /Créneau/);
+    assert.equal((await personalWeek()).notes,"Bilan individuel");
+    await apply(batch);
+    const edited = await personalWeek();
+    for (const s of selected) {
+      const updated = edited.slots.find(r => r.slot.id === s.id)!.slot;
+      assert.equal(updated.sessionType,"Technique");
+      assert.equal(updated.objectives?.find(o => o.title === "Entrées")?.priority,"A");
+      assert.equal(updated.volume,s.volume);
+      assert.equal(updated.planningEventId,s.planningEventId);
+      assert.equal(updated.sessionId,s.sessionId);
+    }
+    assert.ok(!(await week(1)).slots.some(r => r.slot.objectives?.some(o => o.title === "Entrées")));
+
     // Switch from the event to its session explicitly, then remove only the slot.
     const linked = (await personalWeek()).slots.find(r => r.match.sessionId === "s")!;
     await apply({ kind: "save", slot: { ...linked.slot, planningEventId: undefined, sessionId: "s" } });
@@ -1584,6 +1607,22 @@ test("annual plans on a populated disposable database", async t => {
     assert.equal(imported.slot.volume,37);
     assert.notEqual(imported.slot.id,uniqueSlot.id);
     assert.ok(!imported.slot.sessionId && !imported.slot.planningEventId);
+    const readDistribution = async () => (await api.readAnnualWeek(personal,{week:"2"})).calendar;
+    const missingVolume = {...uniqueSlot,volume:null,dryland:10};
+    const clear = {...savePersonal,expected:(await readDistribution()).revision,requestId:randomUUID(),
+      change:{kind:"save",slot:missingVolume}};
+    await api.changeAnnualWeek(clear,(await api.changeAnnualWeek(clear)).preview!.confirmation);
+    const beforeDistribution = await readDistribution();
+    const suggestion = beforeDistribution.slots.find(r => r.slot.id === uniqueSlot.id)!.proposal;
+    assert.ok(suggestion != null);
+    const distribute = {...clear,expected:beforeDistribution.revision,requestId:randomUUID(),
+      change:{kind:"batch",ids:[uniqueSlot.id],distribute:true}};
+    const confirmation = (await api.changeAnnualWeek(distribute)).preview!.confirmation;
+    assert.equal((await readDistribution()).slots.find(r => r.slot.id === uniqueSlot.id)?.slot.volume,null);
+    await api.changeAnnualWeek(distribute,confirmation);
+    await api.changeAnnualWeek(distribute,confirmation);
+    assert.equal((await readDistribution()).slots.find(r => r.slot.id === uniqueSlot.id)?.slot.volume,suggestion);
+    assert.equal((await secondWeek()).slots.find(r => r.slot.id === imported.slot.id)?.slot.volume,37);
     await assert.rejects(api.readAnnualWeek({ ...second, athleteId: "a" }, {}));
     full = false;
     try {

@@ -409,3 +409,10 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - annual-plan.tsx et annual-season.tsx réutilisent le bandeau de Saison et Bloc. annual-week.tsx et son module CSS alignent le titre et les commandes. service.ts fournit le mode d’héritage de la structure sans charger le bilan de saison.
 - 297 tests du projet réussis, TypeScript et ESLint ciblé réussis. Comparaison visuelle en session coach à valider. Étape suivante 48.
+
+### Correctif 47 — Planification hebdomadaire compacte
+
+- annual-week.tsx et annual-week.module.css regroupent la navigation, les priorités, les cartes et l’éditeur ancré. annual-season.tsx limite le sélecteur des membres à la barre de la semaine. Les adaptations et le suivi sont repliés au chargement.
+- week.ts et service.ts ajoutent les commandes révisionnées batch et notes. Le bilan utilise volumes.notes. Les propositions de volume sont recalculées à la confirmation. L’édition groupée crée de nouvelles valeurs de créneaux afin de préserver le modèle hérité. Aucune migration.
+- annual-plan.test.ts couvre le bilan individuel, les identifiants hors semaine, les liens conservés, la répartition, la confirmation et la répétition des commandes. TypeScript et ESLint ciblé réussis. ESLint global avec deux avertissements hors périmètre. Suite du dépôt · 325 réussites sur 327. Les deux échecs de configuration de saison liés à server-only sont reproduits sur HEAD. Les 15 tests du fichier passent avec l’import des actions serveur isolé.
+- Contrôle Chrome sur rendu isolé à 1 290 et 390 px. Publication et parcours complet avec compte entraîneur à valider. Étape suivante 48.

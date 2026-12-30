@@ -1,23 +1,22 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useDraftNotice } from "./use-season-editor";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, Plus, X, Clock, Pencil, EllipsisVertical, Zap, ChartColumn, Bed, Users, PanelLeft, Search, AlertCircle } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Plus, X, Clock, Pencil, EllipsisVertical, Zap, Bed, Users, Search, AlertCircle, ChevronDown, Target, MoreHorizontal } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { editWeek } from "@/app/coach/planification/week-actions";
 import type { readAnnualWeek, changeAnnualWeek } from "@/lib/annual-plan/service";
 import { intensities, sessionTypes, type Goals } from "@/lib/annual-plan/contracts";
-import { classifyVolume, suggestedVolumes, daysOf, type Slot, type Change, type WeekCommand } from "@/lib/annual-plan/week";
+import { classifyVolume, daysOf, type Slot, type Change, type WeekCommand } from "@/lib/annual-plan/week";
 import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
-import blockStyles from "./annual-block.module.css";
 import css from "./annual-week.module.css";
 
 export type Calendar = Awaited<ReturnType<typeof readAnnualWeek>>["calendar"];
 type Preview = NonNullable<Awaited<ReturnType<typeof changeAnnualWeek>>["preview"]>;
 type Goal = Goals[number];
-type Editor = { kind: "slot"; slot: Slot } | { kind: "goal"; goal?: Goal } | { kind: "copy" } | { kind:"prepare"; id?:string } | {kind:"menu"; slot:Slot};
+type Editor = { kind: "slot"; slot: Slot; anchor?: DOMRect } | { kind:"batch"; title?:string } | { kind:"members" } | { kind:"actions" } | { kind: "goal"; goal?: Goal; title?:string } | { kind: "copy" } | { kind:"prepare"; id?:string } | {kind:"menu"; slot:Slot};
 type Props = { plan: PlanOption; state: Navigation; data: Calendar };
 type Submit = (value: Change) => void;
 const categories = { TECHNICAL: "Technique", PHYSICAL: "Physique", TACTICAL: "Tactique", MENTAL: "Mental" };
@@ -33,10 +32,25 @@ const amount = (value?: number | null) => value ?? "—";
 const createUrl = (id: string) => "/coach/sessions/new?annualSlot=1&planningEventId=" + encodeURIComponent(id);
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 
-function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: Submit }) {
+const heights: Record<string,string> = {"1M":"1 m","3M":"3 m",PLT:"Tour"};
+const heightCode = (gear:string) => {
+  const name = gear.replace(/\s/g,"").toUpperCase().replace(/^TREMPLIN/,"");
+  return ["TOUR","PLATEFORME"].includes(name) ? Object.keys(heights)[2] : name;
+};
+const priorityNames = { A:"Majeure", B:"Secondaire", C:"Mineure" };
+
+function focusOf(slot: Slot) {
+  return slot.content === slot.position ? "" : slot.content;
+}
+
+function SlotForm({ slot, data, submit, quick }: { slot: Slot; data: Calendar; submit: Submit; quick:boolean }) {
   const row = data.slots.find(r => r.slot.id === slot.id);
-  const titles = [...new Set([...data.priorities,...data.common,...data.goals,...(slot.objectives ?? [])]
+  const titles = [...new Set([...data.priorities,...(data.objective ? [data.objective] : []),...data.common,...data.goals,...(slot.objectives ?? [])]
     .map(v => typeof v === "string" ? v : v.title))];
+  const [advanced, setAdvanced] = useState(!quick);
+  const [focus, setFocus] = useState(focusOf(slot) || slot.objectives?.[0]?.title ||
+    data.priorities[0] || data.objective || data.common[0]?.title || data.goals[0]?.title || "");
+  const [intensity,setIntensity] = useState(slot.intensity);
   const [date, setDate] = useState(slot.date);
   const [gear, setGear] = useState(slot.equipment?.join(", ") ?? "");
   const options = data.choices.filter(o => o.local.startsWith(date) && !data.slots.some(other =>
@@ -45,36 +59,63 @@ function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: 
   const [association, setAssociation] = useState(linked);
   const key = (item: Calendar["choices"][number]) => (item.event ? "e:" : "s:") + item.id;
   const pending = row?.match.state === "SCHEDULED" && slot.planningEventId;
-  return <form onSubmit={event => {
+  const proposal = row?.proposal;
+  const restricted = data.restrictions.some(r => r.status !== "Normal" && date >= r.start && date <= r.end);
+  const [volume,setVolume] = useState(String(slot.volume ?? ""));
+  const [priorities,setPriorities] = useState(() => new Map<string,Goal["priority"]>(slot.objectives?.map(o => [o.title,o.priority])));
+  const rank = (title:string) => data.goals.find(g => g.title === title)?.priority ??
+    data.common.find(g => g.title === title)?.priority ?? data.ranks[title] ?? "B";
+  const gearList = gear === (slot.equipment?.join(", ") ?? "") ? slot.equipment ?? [] :
+    gear.split(",").map(s => s.trim()).filter(Boolean);
+  function priorityFor(title:string) {
+    if (priorities.has(title)) return priorities.get(title);
+    if (title === focus.trim() && title !== focusOf(slot)) return rank(title);
+  }
+  return <form onInvalid={e => {
+    if (e.target instanceof HTMLElement && e.target.closest("[hidden]")) setAdvanced(true);
+  }} onSubmit={event => {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
     const ref = association && association === linked ? { sessionId: slot.sessionId, planningEventId: slot.planningEventId } :
       association.startsWith("s:") ? { sessionId: association.slice(2) } : association ? { planningEventId: association.slice(2) } : {};
     submit({ kind: "save", slot: {
-      intensity: (text(f,"intensity") || undefined) as Slot["intensity"],
+      intensity,
       sessionType: (text(f,"type") || undefined) as Slot["sessionType"],
       dryland: text(f,"dryland") ? Number(f.get("dryland")) : undefined,
-      objectives: titles.flatMap((title,i) => {
-        const priority = text(f,"priority"+i) as Goal["priority"];
+      objectives: !slot.objectives && !titles.some(priorityFor) ? undefined : titles.flatMap(title => {
+        const priority = priorityFor(title);
         return priority ? [{title,priority}] : [];
       }),
       id: slot.id, date, position: text(f, "position") as Slot["position"], time: text(f, "time"),
       duration: Number(f.get("duration")), volume: text(f, "volume") ? Number(f.get("volume")) : null,
-      equipment: text(f, "equipment").split(",").map(s => s.trim()).filter(Boolean), content: text(f, "content"), ...ref
+      equipment: gearList.length || slot.equipment ? gearList : undefined, content: focus.trim(), ...ref
     } });
   }}>
-    {!!data.priorities?.length && <details><summary>Suggestions du bloc</summary>
-      {data.priorities.map(p => <button type="button" key={p} onClick={e => {
-        const field = e.currentTarget.form?.elements.namedItem("content");
-        if (field instanceof HTMLTextAreaElement) {
-          field.value = [field.value,p].filter(Boolean).join(" · ").slice(0,field.maxLength);
-          field.dispatchEvent(new Event("input",{bubbles:true}));
-        }
-      }}>+ {p}</button>)}</details>}
-    <h2>{row ? "Modifier" : "Ajouter"} · {label(slot.date)} · {slot.position}</h2>
+    <h2 className={quick ? css.sr : undefined}>{row ? "Modifier" : "Ajouter"} · {label(slot.date)} · {slot.position}</h2>
     {data.restrictions.filter(r => date >= r.start && date <= r.end).map(r => <p key={r.id}>
       {r.status} · {r.instruction} · Les modifications nécessitent une réévaluation.
     </p>)}
+    <div className={css.quickFields}>
+      <label>Focus<input required maxLength={200} value={focus} list="week-focus"
+        onChange={e => setFocus(e.target.value)} placeholder="Focus principal"/></label>
+      <datalist id="week-focus">{titles.map(t => <option key={t} value={t}/>)}</datalist>
+      <div><b>Hauteur</b><div className={css.segment}>
+        {Object.entries(heights).map(([code,title]) => {
+          const chosen = gearList.some(item => heightCode(item) === code);
+          return <button key={code} type="button" aria-pressed={chosen}
+            onClick={() => setGear((chosen ? gearList.filter(v => heightCode(v) !== code) : [...gearList,code]).join(", "))}>{title}</button>;
+        })}
+      </div></div>
+      <label>Volume<input name="volume" type="number" aria-label="Volume en plongeons" min="0" value={volume}
+        onChange={e => setVolume(e.target.value)} /></label>
+      {!restricted && proposal != null && slot.volume == null && <button type="button" className={css.suggest} onClick={() => setVolume(String(proposal))}>
+        Suggestion selon la durée · {proposal}</button>}
+      <div><b>Intensité</b><div className={css.segment}>
+        {intensities.map((v,i) => <button type="button" key={v} data-level={i} title={v} aria-label={v} aria-pressed={intensity === v}
+          onClick={() => setIntensity(intensity === v ? undefined : v)}><Zap size={16}/></button>)}
+      </div></div>
+    </div>
+    <div hidden={!advanced} className={css.advanced}>
     <div className={css.fields}>
       <label>Jour<select value={date} onChange={e => { setDate(e.target.value); if (e.target.value !== slot.date) setAssociation(""); }}>
         {daysOf(data.week, data.week.start).filter(d => d >= data.from).map(d => <option key={d} value={d}>{label(d)}</option>)}
@@ -86,12 +127,8 @@ function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: 
     <label>Agrès et préparation<input name="equipment" maxLength={200} value={gear} onChange={e => setGear(e.target.value)}
       placeholder="1M, 3M, PLT, Muscu" /></label>
     <div className={css.actions}>
-      {["1M", "3M", "PLT", "Muscu"].map(item => {
-        const values = gear.split(",").map(v => v.trim()).filter(Boolean);
-        const selected = values.includes(item);
-        return <button key={item} type="button" aria-pressed={selected}
-          onClick={() => setGear((selected ? values.filter(v => v !== item) : [...values, item]).join(", "))}>{item}</button>;
-      })}
+      <button type="button" aria-pressed={gearList.includes("Muscu")}
+        onClick={() => setGear((gearList.includes("Muscu") ? gearList.filter(v => v !== "Muscu") : [...gearList,"Muscu"]).join(", "))}>Muscu</button>
     </div>
     {row?.adapted && row.reference && <div className={css.actions}>
       {(["content","volume","time","duration","sessionType","intensity","equipment","dryland"] as const).map(key => {
@@ -102,22 +139,17 @@ function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: 
           onClick={() => submit({kind:"save",slot:{...slot,[key]:model[key]}})}>Rétablir · {fields[key]}</button>;
       })}
     </div>}
-    <label>Contenu<textarea required name="content" maxLength={200} defaultValue={slot.content || data.priorities[0] || data.common[0]?.title || data.goals[0]?.title}
-      placeholder="Éducatifs, tops, compulsoires, ceinture…" /></label>
     <div className={css.fields}>
-      <label>Intensité prévue<select name="intensity" defaultValue={slot.intensity}>
-        <option value="">Non classée</option>{intensities.map(t => <option key={t}>{t}</option>)}
-      </select></label>
       <label>Type<select name="type" defaultValue={slot.sessionType}>
         <option value="">Non classé</option>{sessionTypes.map(t => <option key={t}>{t}</option>)}
       </select></label>
       <label>À sec (min)<input name="dryland" type="number" min="0" max="1440" defaultValue={slot.dryland}/></label>
-      <label>Volume (plongeons)<input name="volume" type="number" min="0" defaultValue={slot.volume ?? ""} placeholder="Inconnu" /></label>
     </div>
-    {titles.map((title,i) => <label key={title}>{title}
-      <select name={"priority"+i} defaultValue={slot.objectives?.find(o => o.title === title)?.priority ?? ""}>
-        <option value="">Non associé</option><option value="A">Majeure</option>
-        <option value="B">Secondaire</option><option value="C">Mineure</option>
+    {titles.map(title => <label key={title}>{title}
+      <select value={priorityFor(title) ?? ""}
+        onChange={e => setPriorities(new Map(priorities).set(title,e.target.value as Goal["priority"]))}>
+        <option value="">Non associé</option>
+        {Object.entries(priorityNames).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>)}
     <label>Lier une séance ou un horaire du jour<select value={association} onChange={e => setAssociation(e.target.value)}>
       <option value="">Sans lien</option>
@@ -126,18 +158,20 @@ function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: 
     </select></label>
     {date !== slot.date && linked && !association && <p>Le changement de date retire la liaison. Vérifiez les séances du nouveau jour.</p>}
     {row && <p>Retirer le lien ou le créneau conserve la séance et son horaire.</p>}
-    <div className={css.actions}>
-      <Button type="submit">Vérifier</Button>
-      {row && <Button type="button" variant="outline" onClick={() => submit({ kind: "remove", id: slot.id })}>Supprimer le créneau</Button>}
-    </div>
+    {row && <Button type="button" variant="outline" onClick={() => submit({ kind: "remove", id: slot.id })}>Supprimer le créneau</Button>}
     {row?.match.sessionId ? <Link href={"/coach/sessions/" + row.match.sessionId}>Ouvrir la séance liée →</Link> :
       pending ? <Link href={createUrl(pending)}>Continuer dans Séances →</Link> :
       row?.match.state === "UNLINKED" && <Button variant="outline" type="button"
         onClick={() => submit({ kind: "schedule", id: slot.id })}>Créer une séance pour le créneau enregistré</Button>}
+    </div>
+    <div className={css.bottom}>
+      <button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{advanced ? "Moins d’options" : "Plus d’options"}</button>
+      <Button type="submit">Appliquer</Button>
+    </div>
   </form>;
 }
 
-function GoalForm({ goal, data, submit }: { goal?: Goal; data: Calendar; submit: Submit }) {
+function GoalForm({ goal, title, data, submit }: { goal?: Goal; title?:string; data: Calendar; submit: Submit }) {
   return <form onSubmit={event => {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
@@ -149,9 +183,9 @@ function GoalForm({ goal, data, submit }: { goal?: Goal; data: Calendar; submit:
     } });
   }}>
     <h2>Objectif de la semaine {data.week.number}</h2>
-    <label>Intitulé<input name="title" required maxLength={200} defaultValue={goal?.title} /></label>
+    <label>Intitulé<input name="title" required maxLength={200} defaultValue={goal?.title ?? title} /></label>
     <label>Priorité<select name="priority" defaultValue={goal?.priority ?? "B"}>
-      <option value="A">Majeure</option><option value="B">Secondaire</option><option value="C">Mineure</option>
+      <option value="A">{priorityNames.A}</option><option value="B">{priorityNames.B}</option><option value="C">{priorityNames.C}</option>
     </select></label>
     <label>Catégorie<select name="category" defaultValue={goal?.category}>
       {Object.entries(categories).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -174,6 +208,56 @@ function GoalForm({ goal, data, submit }: { goal?: Goal; data: Calendar; submit:
   </form>;
 }
 
+function BatchForm({ rows,titles,title,rank,submit }: {
+  rows: Calendar["slots"]; titles:string[]; title?:string; rank?:Goal["priority"]; submit:Submit;
+}) {
+  const [chosen,setChosen] = useState(title ?? "");
+  const [distribute,distributeVolume] = useState(false);
+  const [message,setMessage] = useState("");
+  const [ids,setIds] = useState<string[]>([]);
+  const selected = rows.filter(r => ids.includes(r.slot.id));
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    const content = text(f,"content") || undefined;
+    const sessionType = text(f,"type") as Slot["sessionType"];
+    const intensity = text(f,"intensity") as Slot["intensity"];
+    if (!ids.length || !(content || chosen || sessionType || intensity || distribute))
+      return setMessage("Sélectionnez les séances et les intentions à appliquer.");
+    if (distribute && selected.every(r => r.proposal == null))
+      return setMessage("Sélectionnez au moins une séance avec un volume proposé.");
+    submit({kind:"batch",ids,content,sessionType:sessionType || undefined,intensity:intensity || undefined,distribute,
+      objective:chosen ? { title:chosen,priority:text(f,"rank") as "A"|"B"|"C" } : undefined});
+  }}>
+    <h2>Modifier plusieurs séances</h2>
+    <label>Associer une priorité<select value={chosen} onChange={e => setChosen(e.target.value)}>
+      <option value="">Aucune modification</option>{titles.map(t => <option key={t}>{t}</option>)}
+    </select></label>
+    {chosen && <label>Importance<select name="rank" defaultValue={rank ?? "B"}>
+      {Object.entries(priorityNames).map(([v,name]) => <option value={v} key={v}>{name}</option>)}
+    </select></label>}
+    <label>Remplacer le focus<input name="content" maxLength={200} placeholder="Conserver le focus de chaque séance"/></label>
+    <div className={css.fields}>
+      <label>Type<select name="type"><option value="">Conserver</option>{sessionTypes.map(v => <option key={v}>{v}</option>)}</select></label>
+      <label>Intensité<select name="intensity"><option value="">Conserver</option>{intensities.map(v => <option key={v}>{v}</option>)}</select></label>
+    </div>
+    {rows.some(r => r.proposal != null) && <label><span><input type="checkbox" checked={distribute}
+      onChange={e => {
+        distributeVolume(e.target.checked);
+        if (e.target.checked && !ids.length) setIds(rows.filter(r => r.proposal != null).map(r => r.slot.id));
+      }}/> Répartir les volumes manquants au prorata du temps en piscine</span></label>}
+    <button type="button" onClick={() => setIds(ids.length === rows.length ? [] : rows.map(r => r.slot.id))}>
+      {ids.length === rows.length ? "Tout désélectionner" : "Tout sélectionner"}</button>
+    {rows.map(({slot:s,proposal,adjusted,adapted}) => <label key={s.id}><span>
+      <input type="checkbox" checked={ids.includes(s.id)} onChange={e => setIds(e.target.checked ? [...ids,s.id] : ids.filter(id => id !== s.id))}/>
+      {" "+label(s.date)+" · "+s.time+" · "+s.content}{adapted && " · Adapté"}
+      {adjusted != null ? " · "+adjusted+" plong." : proposal != null && " · Suggestion "+proposal}
+    </span></label>)}
+    {message && <p role="alert">{message}</p>}
+    <Button>Vérifier la sélection</Button>
+  </form>;
+}
+
 function Confirmation({ preview, command, confirm }: {
   preview: Preview; command: WeekCommand; confirm: () => void;
 }) {
@@ -183,9 +267,14 @@ function Confirmation({ preview, command, confirm }: {
     change.kind === "schedule" ? "Créer un horaire de groupe et ouvrir Séances" :
     change.kind === "remove" ? "Supprimer ce créneau du plan" : change.kind === "removeGoal" ? "Supprimer cet objectif" :
     change.kind === "assign" ? "Copier les intentions vers le plan individuel" :
+    change.kind === "batch" ? "Modifier "+change.ids.length+" séances" :
+    change.kind === "notes" ? "Enregistrer le bilan de la semaine" :
     change.kind === "prepare" ? "Créer les brouillons dans Séances" : change.kind === "goal" ? change.goal.title : label(change.slot.date) + " · " + change.slot.position + " · " + change.slot.time + " · " + change.slot.content;
   return <div className={css.review}>
     <h2>{title}</h2>
+    {change.kind === "notes" && <p>{change.notes || "Retirer le bilan de cette semaine"}</p>}
+    {change.kind === "batch" && <p>{[change.content,change.objective?.title,change.sessionType,change.intensity,
+      change.distribute && "Répartir les volumes manquants"].filter(Boolean).join(" · ")}</p>}
     {change.kind === "save" && (change.slot.sessionId || change.slot.planningEventId) && <p>Les heures de la séance et de l’horaire se modifient dans leur fiche.</p>}
     {change.kind === "copy" && preview.copies.some(c => c.reason) && <p role="status">
       {preview.copies.filter(c => c.reason).length} conflit(s) · {preview.copies.filter(c => !c.reason).length} à copier
@@ -211,20 +300,50 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
   const router = useRouter();
   const recorded = useDraftNotice();
   const modal = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  const [metrics, showMetrics] = useState(false);
   const [query,setQuery] = useState("");
-  const [collapsed,collapse] = useState(false);
+  const [allTitles,showTitles] = useState(false);
+  const [tracking,showTracking] = useState(false);
+  const trackingPanel = useRef<HTMLDetailsElement>(null);
   const [editor, setEditor] = useState<Editor>();
   const [review, setReview] = useState<{ command: WeekCommand; preview: Preview }>();
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
   const dates = daysOf(week, data.from);
   const href = (n: number) => planHref(plan, "week", n, state.blockFor(n)?.id);
+  const anchor = editor?.kind === "slot" && !review ? editor.anchor : undefined;
+  useLayoutEffect(() => {
+    const el = modal.current;
+    if (!el || !anchor) return;
+    const rect = anchor;
+    function position() {
+      if (!el) return;
+      const {width,height} = el.getBoundingClientRect();
+      const left = Math.max(8,Math.min(rect.left + rect.width/2-width/2,innerWidth-width-8));
+      const below = rect.bottom + 10;
+      const top = below + height < innerHeight - 8 ? below :
+        rect.top > height+10 ? rect.top-height-10 : Math.max(8,innerHeight-height-8);
+      el.style.setProperty("--left",left+"px");
+      el.style.setProperty("--top",top+"px");
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(el);
+    position();
+    window.addEventListener("resize",position);
+    return () => { observer.disconnect(); window.removeEventListener("resize",position); };
+  },[anchor]);
   function edit(value: Editor) {
     setEditor(value);
     setReview(undefined);
     setError("");
-    modal.current?.showModal();
+    if (!modal.current?.open) modal.current?.showModal();
+    requestAnimationFrame(() => {
+      const el = modal.current;
+      if (!el?.open) return;
+      el.scrollTop = 0;
+      if (value.kind === "slot" || value.kind === "members")
+        el.querySelector<HTMLInputElement>("input[list],input[type=search]")?.select();
+    });
   }
   function send(command: WeekCommand, confirmation?: string) {
     setError("");
@@ -236,6 +355,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
       if (answer.result.preview) {
         setReview({command,preview:answer.result.preview});
         if (!modal.current?.open) modal.current?.showModal();
+        modal.current?.scrollTo(0,0);
         return;
       }
       modal.current?.close();
@@ -265,10 +385,19 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
 
   const duration = (n?: number | null) => n == null ? "—" : n < 60 ? n+" min" : Math.floor(n/60)+" h"+(n%60 ? " "+n%60 : "");
   const visible = slots.filter(r => r.match.state !== "NOT_APPLICABLE");
-  const pending = visible.filter(r => r.applicable && !r.match.sessionId && ["UNLINKED","SCHEDULED"].includes(r.match.state)
+  const pending = visible.filter(r => r.applicable && r.slot.duration >= 15 && r.slot.duration <= 600 &&
+    !r.match.sessionId && ["UNLINKED","SCHEDULED"].includes(r.match.state)
     && !data.choices.some(o => o.local === r.slot.date+"T"+r.slot.time && o.id !== r.slot.planningEventId));
   const applicable = visible.filter(r => r.applicable);
-  const suggestions = suggestedVolumes(applicable.map(r => ({...r.slot,volume:r.adjusted ?? null})),data.target);
+  const distributed = applicable.reduce((sum,r) => sum + (r.adjusted ?? 0),0);
+  const missing = applicable.filter(r => (!focusOf(r.slot) && !r.slot.objectives?.length) ||
+    r.adjusted == null && r.slot.duration > (r.slot.dryland ?? 0));
+  const excess = data.target == null ? 0 : distributed - data.target;
+  const incomplete = (n:number) => n+" séance"+(n === 1 ? "" : "s")+" à compléter";
+  function details() {
+    showTracking(true);
+    requestAnimationFrame(() => trackingPanel.current?.scrollIntoView({block:"start"}));
+  }
   const goals = [...data.common,...data.goals];
   const titles = [...new Set([...goals.map(g => g.title),...data.priorities,...visible.flatMap(r => r.slot.objectives?.map(o => o.title) ?? [])])];
   const days = dates.map(date => {
@@ -304,27 +433,20 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
       day:"numeric",month:month?"short":undefined,year:year?"numeric":undefined,timeZone:"UTC"});
     return fmt(start,start.slice(0,7)!==end.slice(0,7),start.slice(0,4)!==end.slice(0,4))+" – "+fmt(end,true,true);
   };
-  const priorityNames = { A:"Majeure", B:"Secondaire", C:"Mineure" };
   const changes = visible.filter(r => r.adapted);
   const choose = (p:PlanOption) => planHref(p,"week",week.number);
-  function selectMember(p:PlanOption) {
-    if (individual && !p.athleteId) {
-      try { sessionStorage.setItem("week-athlete:"+group,plan.planId); } catch { /* navigation remains available */ }
-    }
-    router.push(choose(p),{scroll:false});
-  }
+  const rankOf = (title:string) => goals.find(g => g.title === title)?.priority ?? data.ranks[title] ??
+    visible.flatMap(r => r.slot.objectives ?? []).find(o => o.title === title)?.priority;
+  const highlights = [...new Set([...data.priorities,...goals.map(g => g.title)])];
+  const roster = members.filter(p => p.athleteId || p.planId === group).map(p => ({
+    p, person:data.roster.find(r => r.id === p.planId)
+  }));
   const eligible = editor?.kind === "prepare" && editor.id ? pending.filter(r => r.slot.id === editor.id) : pending;
   const mySlot = editor?.kind === "menu" ? editor.slot : undefined;
   const selectedRow = slots.find(r => r.slot.id === mySlot?.id);
-  const groupOption = members.find(p => !p.athleteId);
-  function lastAthlete() {
-    try { return athletes.find(p => p.planId === sessionStorage.getItem("week-athlete:"+group)); }
-    catch { return undefined; }
-  }
-  const athleteOption = individual ? plan : athletes[0];
   return <section className={css.week} aria-busy={busy}>
-    <div className={blockStyles.heading+" "+css.toolbar} aria-busy={busy}>
-      <h1>Planification de la semaine</h1>
+    <div className={css.toolbar}>
+      <h1 className={css.sr}>Planification de la semaine</h1>
       <div className={css.nav}>
         {adjacent(-1,"Semaine précédente",<ChevronLeft size={17}/>)}
         <select aria-label="Aller à la semaine" value={week.number} onChange={e => router.push(href(Number(e.target.value)),{scroll:false})}>
@@ -333,133 +455,92 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
         {adjacent(1,"Semaine suivante",<ChevronRight size={17}/>)}
       </div>
       <strong>{dateRange(dates[0],week.end)}</strong>
-      {data.current === week.number && <span className={css.pill}>Semaine actuelle</span>}
-      {state.block && <Link className={css.block} href={planHref(plan,"block",week.number,state.block.id)}>{state.block.name}{data.phase && " · "+data.phase}</Link>}
-      <div className={css.toggle}>
-        <button aria-pressed={!individual} disabled={!groupOption} onClick={() => groupOption && selectMember(groupOption)}>Groupe</button>
-        <button aria-pressed={individual} disabled={!athleteOption} onClick={() => athleteOption && selectMember(lastAthlete() ?? athleteOption)}>Athlète</button>
-      </div>
-      <button disabled={!data.current} onClick={() => data.current && router.push(href(data.current))}>Aujourd’hui</button>
-      <button disabled={state.weeks.length<2} onClick={() => edit({kind:"copy"})}><Copy size={16}/> Copier la semaine</button>
+      {data.current === week.number && <span className={css.pill}>En cours</span>}
+      <button className={css.member} onClick={() => { setQuery(""); edit({kind:"members"}); }} aria-haspopup="dialog">
+        <Users size={17}/><span>{individual ? plan.label : "Plan du groupe"}</span>
+        <ChevronDown size={16}/>
+      </button>
+      <button disabled={state.weeks.length<2} onClick={() => edit({kind:"copy"})}><Copy size={16}/> Copier</button>
       <button className={css.primary} disabled={busy || !pending.length} onClick={() => edit({kind:"prepare"})}>
-        <Plus size={17}/> Préparer {pending.length} séance{pending.length !== 1 && "s"}
+        Préparer {pending.length} séance{pending.length !== 1 && "s"}
       </button>
     </div>
-    <div className={css.workspace} data-small={collapsed}>
-      <aside className={css.roster}>
-        <div className={css.bar}>{!collapsed && <h3>Athlètes</h3>}
-          <button aria-label={collapsed ? "Afficher les athlètes" : "Réduire les athlètes"} onClick={() => collapse(!collapsed)}><PanelLeft size={18}/></button>
-        </div>
-        {!collapsed && <label><Search size={16}/><input type="search" aria-label="Rechercher un athlète" placeholder="Rechercher un athlète" value={query} onChange={e => setQuery(e.target.value)}/></label>}
-        {members.filter(p => !p.athleteId || p.label.toLowerCase().includes(query.toLowerCase())).map(p => {
-          const person = data.roster.find(r => r.id === p.planId);
-          const count = person?.changes;
-          const warning = person?.issue ?? (p.planId === plan.planId ? restrictions.map(r => r.instruction).join(" · ") : "");
-          return <Link key={p.planId} href={choose(p)} onClick={e => {
-            if (!p.athleteId && individual && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-              e.preventDefault();
-              selectMember(p);
-            }
-          }} title={p.athleteId ? p.label : "Plan du groupe"}
-            aria-current={p.planId === plan.planId ? "true" : undefined}>
-            <b>{p.athleteId ? p.label.split(" ").map(v => v[0]).slice(0,2).join("") : <Users size={17}/>}</b>
-            {!collapsed && <span>{p.athleteId ? p.label : "Plan du groupe"}
-              {!!count && <small>{count} adaptation{count>1 && "s"}</small>}</span>}
-            {!!warning && <span title={warning} aria-label={warning}><AlertCircle size={15}/></span>}
-          </Link>;
-        })}
-        {!collapsed && <footer>{athletes.length} athlète{athletes.length !== 1 && "s"}</footer>}
-      </aside>
-      <div className={css.main}>
-        <select className={css.mobile} aria-label="Plan du groupe ou athlète" value={plan.planId}
-          onChange={e => selectMember(members.find(p => p.planId === e.target.value)!)}>
-          {members.map(p => <option key={p.planId} value={p.planId}>{p.athleteId ? p.label : "Plan du groupe"}</option>)}
-        </select>
-        <div className={css.panel}>
-          <div className={css.summary}>
-            <strong>{individual ? "Volume individuel" : "Plongeons / athlète"}</strong>
-            <span title="Volume initial de la saison">{amount(total.initial.volume)} planifiés</span>
-            <span>{amount(total.adjusted.volume)} ajustés</span>
-            <span title={total.partial ? "Données partielles" : "Journaux d’entraînement"}>{data.actual == null ? "—" : +data.actual.toFixed(1)} réalisés{total.partial && data.actual != null && "*"}</span>
-            <span>{amount(total.sessions)} / {total.adjusted.sessions} séances</span>
-            <span title="Durées des blocs des séances réalisées">Piscine {duration(data.minutes.pool)} · Sec {duration(data.minutes.dry)}</span>
-            <button onClick={() => setOpen(!open)} aria-expanded={open}><CalendarDays size={15}/> Détails</button>
-          </div>
-          {open && <div className={css.notice}>
-            <p>Plan v{data.revision} · {label(data.today)} · {total.partial ? "Données partielles" : "Séances vérifiées"} · Publié {amount(total.published.volume)} · Cible {amount(data.target)}</p>
-            {!individual && <p>Réalisé moyen sur les athlètes contributeurs · Durée par séance · {total.absences} absences</p>}
-            {data.focus && <p>Focus à sec · {data.focus}</p>}
-            {data.meets.map(e => <p key={e.id}>{label(e.date)} · {e.title} {e.location}</p>)}
-            <Link href={planHref(plan,"competitions",week.number,state.block?.id)}>Préparation compétition</Link>
-          </div>}
+    <div className={css.bar}>
+      <strong>Priorités du bloc</strong>
+      {(allTitles ? highlights : highlights.slice(0,3)).map(title => <button key={title} data-priority={rankOf(title) ?? "none"}
+        title={[rankOf(title) && priorityNames[rankOf(title)!],title].filter(Boolean).join(" · ")} onClick={() => edit({kind:"batch",title})}>{title}</button>)}
+      {highlights.length>3 && <button onClick={() => showTitles(!allTitles)}>{allTitles ? "Réduire" : "+"+(highlights.length-3)}</button>}
+      <button className={css.square} aria-label="Ajouter une priorité hebdomadaire" onClick={() => edit({kind:"goal"})}><Plus size={16}/></button>
+      {data.target != null && <span>Objectif · <strong>{data.target} plongeons{!individual && " / athlète"}</strong></span>}
+      <button className={css.link} aria-expanded={metrics} onClick={() => showMetrics(!metrics)}>Détails</button>
+    </div>
+    {metrics && <div className={css.notice}>
+      {state.block && <Link href={planHref(plan,"block",week.number,state.block.id)}>{state.block.name}{data.phase && " · "+data.phase}</Link>}
+      {data.objective && <p>{data.objective}</p>}
+      {visible.map(({slot,reference,adjusted,dives,done,people,absent,match}) => {
+        const level = classifyVolume({...slot,volume:adjusted ?? null},reference);
+        return <p key={slot.id}><strong>{label(slot.date)} · {slot.time}</strong> · {states[match.state] ?? match.state}
+          {" · Intention "+amount(slot.volume)+" · Ajusté "+amount(adjusted)}
+          {level !== "—" && " · Volume "+level}
+          {dives != null && " · Réalisé "+dives}
+          {people != null && " · "+amount(done)+"/"+people+" présences · "+amount(absent)+" absences"}
+          {slot.dryland != null && " · À sec "+duration(slot.dryland)}
+          {" · Piscine "+duration(slot.duration-(slot.dryland ?? 0))}
+        </p>;
+      })}
+      <button onClick={details}>Objectifs et suivi</button>
+    </div>}
+    <div className={css.panel} data-editing={!!anchor}>
           <div className={css.scroll} role="region" aria-label="Calendrier hebdomadaire" tabIndex={0}>
-            <div className={css.days} style={{gridTemplateColumns:days.map(d => d.rest ? "3.6rem" : "minmax(12.4rem,1fr)").join(" ")}}>
+            <div className={css.days} style={{gridTemplateColumns:days.map(d => d.rest ? "minmax(4.8rem,.43fr)" : "minmax(10rem,1fr)").join(" ")}}>
               {days.map(({date,rows,choices,meets,rules,rest}) => {
-                const active = rows.filter(r => r.applicable);
-                const volume = active.length && active.every(r => r.adjusted != null) ? active.reduce((n,r) => n+(r.adjusted ?? 0),0) : null;
+                const canAdd = slots.filter(r => r.slot.date === date).length < 2;
                 return <section className={css.day} key={date} aria-label={label(date)} data-rest={rest} data-today={date === data.today}
                   onDragOver={e => e.preventDefault()} onDrop={e => {
                     e.preventDefault();
-                    if (drag && drag.date !== date && rows.length < 2) move(drag,date);
+                    if (drag && drag.date !== date && canAdd) move(drag,date);
                     setDrag(undefined);
                   }}>
-                  {rest ? <button title="Ouvrir le jour de repos" onClick={() => expand([...expanded,date])}>
-                    {short(date)}<br/>{Number(date.slice(-2))}<Bed size={20}/><Plus size={15}/>
+                  {rest ? <button className={css.rest} title="Ouvrir le jour de repos" onClick={() => expand([...expanded,date])}>
+                    <strong>{short(date)} {Number(date.slice(-2))}</strong><span><Bed size={16}/> Repos</span>
                   </button> : <>
                     <header>
                       <h3>{short(date)} {Number(date.slice(-2))}</h3>
-                      {rows.length ? <span className={css.pill}>{amount(volume)} plongeons</span> :
-                        <button onClick={() => expand(expanded.filter(d => d !== date))}>Repos</button>}
+                      {canAdd && <button aria-label={"Ajouter une séance "+label(date)} onClick={() => add(date)}><Plus size={17}/></button>}
                     </header>
+                    {!rows.length && !choices.length && !meets.length && !rules.length && <button
+                      onClick={() => expand(expanded.filter(d => d !== date))}>Repos</button>}
                     {meets.map(e => <Link key={e.id} className={css.warning} href={planHref(plan,"competitions",week.number)}>{e.title}</Link>)}
                     {rules.map(r => <Link key={r.id} className={css.warning} href={href(week.number)+"&constraints=1"}>{r.status} · {r.instruction} {r.stale && " · À réévaluer"}</Link>)}
                     {rows.map(row => {
                       const { slot:s,match,adapted } = row;
-                      const change = () => edit({kind:"slot",slot:s});
+                      const change = (e: React.MouseEvent<HTMLButtonElement>) =>
+                        edit({kind:"slot",slot:s,anchor:e.currentTarget.getBoundingClientRect()});
                       const end = new Date(Date.parse(date+"T"+s.time+"Z")+s.duration*60000).toISOString().slice(11,16);
-                      const level = classifyVolume({...s,volume:row.adjusted ?? null},row.reference);
-                      const objective = s.objectives?.[0];
+                      const focus = focusOf(s) || s.objectives?.[0]?.title;
                       const url = match.sessionId ? "/coach/sessions/"+match.sessionId : undefined;
-                      const ready = ["READY","COMPLETED"].includes(match.state);
                       return <article key={s.id} className={css.card} draggable={!url && !s.planningEventId}
                         onDragStart={() => setDrag(s)} onDragEnd={() => setDrag(undefined)}>
-                        <div className={css.line}>
-                          <strong>{s.position}</strong>
-                          {url ? <Link data-tone={ready?"mint":"blue"} href={url}>{states[match.state] ?? "Liée"}</Link> :
-                            <span data-tone="blue">{match.state === "UNLINKED" || match.state === "SCHEDULED" ? "À préparer" : states[match.state]}</span>}
-                          {adapted && <span data-tone="purple">Adapté</span>}
-                          <button aria-label={"Modifier "+label(date)+" "+s.position} onClick={change}><Pencil size={14}/></button>
+                        <div className={css.time}>
+                          <Clock size={15}/>{s.time} – {end}
                           <button aria-label={"Actions "+label(date)+" "+s.position} onClick={() => edit({kind:"menu",slot:s})}><EllipsisVertical size={16}/></button>
                         </div>
-                        <div className={css.time}><Clock size={14}/>{s.time} – {end}</div>
-                        <div className={css.tags}>
-                          <label data-tone={s.intensity === "Élevée" ? "red" : s.intensity === "Modérée" ? "gold" : s.intensity ? "mint" : "grey"}>
-                            <Zap size={13}/>Int. {s.intensity?.toLowerCase() ?? "—"}
-                            <select aria-label={"Intensité "+label(date)+" "+s.position} value={s.intensity ?? ""} disabled={busy}
-                              onChange={e => submit({kind:"save",slot:{...s,intensity:(e.target.value || undefined) as Slot["intensity"]}})}>
-                              <option value="">Non classée</option>{intensities.map(v => <option key={v}>{v}</option>)}
-                            </select>
-                          </label>
-                          <button onClick={change} title="Plongeons par minute comparés au créneau de référence" data-tone={level === "élevé" ? "purple" : level === "modéré" ? "blue" : "grey"}>
-                            <ChartColumn size={13}/>Vol. {level}</button>
-                          <label className={css.type}>{s.sessionType ?? "+ Type"}
-                            <select aria-label={"Type "+label(date)+" "+s.position} value={s.sessionType ?? ""} disabled={busy}
-                              onChange={e => submit({kind:"save",slot:{...s,sessionType:(e.target.value || undefined) as Slot["sessionType"]}})}>
-                              <option value="">Non classé</option>{sessionTypes.map(v => <option key={v}>{v}</option>)}
-                            </select>
-                          </label>
-                        </div>
-                        <button className={css.content} onClick={change}>
-                          {s.dryland != null && s.dryland > 0 && <span>Sec {s.dryland} min</span>}
-                          {s.dryland !== s.duration && <span>{s.dryland == null ? "Durée totale" : "Piscine"} {s.duration-(s.dryland ?? 0)} min {s.equipment?.join(" · ")}</span>}
-                          <span>{s.content}</span>
+                        <button id={"week-slot-"+s.id} className={focus ? css.content : css.empty} onClick={change} disabled={busy}>
+                          {focus ? <>
+                            <strong>{focus}<Pencil size={14}/></strong>
+                            <span className={css.tags}>
+                              {s.equipment?.map(v => <span key={v} data-tone="blue">{heights[heightCode(v)] ?? v}</span>)}
+                              {row.applicable && row.adjusted != null && <span>{row.adjusted} plong.</span>}
+                              {s.intensity && <span data-tone={s.intensity === "Élevée" ? "red" : s.intensity === "Modérée" ? "gold" : "mint"}>
+                                <Zap size={14}/> Int. {s.intensity.toLowerCase()}</span>}
+                              {s.sessionType && <span>{s.sessionType}</span>}
+                              {adapted && <span data-tone="purple">Adapté</span>}
+                              {!row.applicable && <span>Retirée</span>}
+                            </span>
+                          </> : <><Plus size={16}/> Définir la séance</>}
                         </button>
-                        {objective && <button data-priority={objective.priority} onClick={change}>{priorityNames[objective.priority]} · {objective.title}</button>}
-                        <button className={css.pill} onClick={change} title={"Initial "+amount(row.reference?.volume)+" · Intention "+amount(s.volume)}>
-                          {row.dives != null && (individual ? row.dives : row.done ? +(row.dives/row.done).toFixed(1) : "—")+" / "}
-                          {row.applicable ? amount(row.adjusted)+" plongeons" : "Retiré"}
-                        </button>
-                        {row.people != null && (row.done || row.absent) ? <small>{amount(row.done)}/{row.people} réalisés · {amount(row.absent)} abs.</small> : null}
+                        {url ? <Link className={css.status} href={url}>{states[match.state] ?? "Liée"} ↗</Link> :
+                          !["UNLINKED","SCHEDULED"].includes(match.state) && <small>{states[match.state]}</small>}
                         {match.date && match.date !== date && <small>Déplacée au {label(match.date)}</small>}
                       </article>;
                     })}
@@ -473,31 +554,65 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
                         edit({kind:"slot",slot});
                       }}>
                       {o.local.slice(11)} · {o.title} · Lier</button>;})}
-                    {rows.length < 2 && <button className={css.add} onClick={() => add(date)}><Plus size={15}/> Ajouter une séance</button>}
                   </>}
                 </section>;
               })}
             </div>
           </div>
+      <div className={css.progress}>
+        <strong>{distributed}{data.target != null && " / "+data.target} plongeon{distributed !== 1 && "s"} réparti{distributed !== 1 && "s"}</strong>
+        {data.target != null && data.target>0 && <progress value={Math.min(distributed,data.target)} max={data.target} aria-label="Volume réparti"/>}
+        {excess>0 && <span className={css.warning}>+{excess} au-dessus de la cible</span>}
+        {!!missing.length && <button onClick={() => {
+          const slot = missing[0].slot;
+          const trigger = document.getElementById("week-slot-"+slot.id);
+          trigger?.scrollIntoView({block:"nearest",inline:"nearest"});
+          edit({kind:"slot",slot,anchor:trigger?.getBoundingClientRect()});
+        }}>{incomplete(missing.length)}</button>}
+        <button className={css.more} aria-label="Actions de la semaine" onClick={() => edit({kind:"actions"})}><MoreHorizontal size={19}/></button>
+      </div>
+    </div>
+    <div className={css.folds}>
+      <details>
+        <summary><Users size={18}/> Adaptations individuelles <small>{athletes.length} athlète{athletes.length!==1 && "s"}</small><ChevronDown size={18}/></summary>
+        <div className={css.adaptations}>
+          {roster.filter(({p}) => p.athleteId).map(({p,person}) =>
+            <Link key={p.planId} href={choose(p)} aria-current={p.planId === plan.planId ? "true" : undefined}>
+              <strong>{p.label}</strong>
+              {person && <span>{person.changes} adaptation{person.changes>1 && "s"}</span>}
+              {person?.issue && <span className={css.warning}>{person.issue}</span>}
+              <span>{p.planId === plan.planId ? "Sélectionné" : "Personnaliser →"}</span>
+            </Link>)}
+          {!athletes.length && <p>Aucun plan individuel rattaché.</p>}
+          {individual && <>
+            <strong>{data.inherited ? "Créneaux hérités du groupe" : "Plan individuel"} · {plan.label}</strong>
+            {changes.map(({slot:s,reference}) => <div key={s.id}>
+              <button onClick={() => edit({kind:"slot",slot:s})}>{short(s.date)} · {s.time} · {s.content} · {amount(s.volume)}</button>
+              {reference && <button onClick={() => submit({kind:"save",slot:reference})}>Rétablir le groupe</button>}
+            </div>)}
+            <Link href={href(week.number)+"&constraints=1"}>{restrictions.length ? "Restrictions · "+restrictions.length : "Restrictions et absences"}</Link>
+          </>}
         </div>
+      </details>
+      <details ref={trackingPanel} open={tracking} onToggle={e => showTracking(e.currentTarget.open)}>
+        <summary><Target size={18}/> Objectifs et suivi<ChevronDown size={18}/></summary>
         <section className={css.goals}>
-          <div className={css.bar}>
-            <h2>Objectifs de la semaine — {plan.label}</h2>
-            {!!data.priorities.length && <span className={css.pill}>Hérités du bloc</span>}
+          <div className={css.head}>
+            <h2>Objectifs de la semaine</h2>
             <button onClick={() => edit({kind:"goal"})}><Plus size={15}/> Objectif</button>
           </div>
           {!titles.length && <p>Aucun objectif cette semaine.</p>}
           {titles.map(title => {
             const goal = goals.find(g => g.title === title);
             const linked = visible.filter(r => r.slot.objectives?.some(o => o.title === title));
-            const rank = linked[0]?.slot.objectives?.find(o => o.title === title)?.priority ?? goal?.priority;
+            const rank = rankOf(title);
             const personal = goal && data.goals.includes(goal);
             return <div key={title} className={css.objective}>
               <b data-priority={rank}>{rank ? priorityNames[rank] : "À prioriser"}</b>
               <button onClick={() => {
                 if (goal && (personal || !individual)) edit({kind:"goal",goal});
                 else if (linked.length) edit({kind:"slot",slot:linked[0].slot});
-                else edit({kind:"goal"});
+                else edit({kind:"goal",title});
               }}>
                 {title} <small>· {personal ? "Individuel" : goal ? "Groupe" : "Bloc"}</small>
               </button>
@@ -514,21 +629,57 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
               {goal && <span title={goal.evidence}>{amount(goal.baseline)} → {goal.target} {goal.unit} · {statuses[goal.status]}</span>}
             </div>;
           })}
-          {individual && <div className={css.adaptations}><strong>Adaptations individuelles</strong>
-            {changes.map(({slot:s}) => <button key={s.id} onClick={() => edit({kind:"slot",slot:s})}>{s.content} · {s.equipment?.join(" ")} · {amount(s.volume)} ({short(s.date)})</button>)}
-            <Link href={href(week.number)+"&constraints=1"}>{restrictions.length ? "Restrictions · "+restrictions.length : "Restrictions et absences"}</Link>
-          </div>}
+          <div className={css.summary}>
+            <strong>{individual ? "Volume individuel" : "Plongeons / athlète"}</strong>
+            <span title="Volume initial de la saison">{amount(total.initial.volume)} planifiés</span>
+            <span>{amount(total.adjusted.volume)} ajustés</span>
+            <span title={total.partial ? "Données partielles" : "Journaux d’entraînement"}>{data.actual == null ? "—" : +data.actual.toFixed(1)} réalisés{total.partial && data.actual != null && "*"}</span>
+            <span>{amount(total.sessions)} / {total.adjusted.sessions} séances</span>
+            <span title="Durées des blocs des séances réalisées">Piscine {duration(data.minutes.pool)} · Sec {duration(data.minutes.dry)}</span>
+          </div>
+          <div className={css.notice}>
+            <p>Plan v{data.revision} · {label(data.today)} · {total.partial ? "Données partielles" : "Séances vérifiées"} · Publié {amount(total.published.volume)} · Cible {amount(data.target)}</p>
+            {!individual && <p>Réalisé moyen sur les athlètes contributeurs · Durée par séance · {total.absences} absences</p>}
+            {data.focus && <p>Focus à sec · {data.focus}</p>}
+            {data.meets.map(e => <p key={e.id}>{label(e.date)} · {e.title} {e.location}</p>)}
+            <Link href={planHref(plan,"competitions",week.number,state.block?.id)}>Préparation compétition</Link>
+          </div>
+          <form className={css.notes} onSubmit={e => {
+            e.preventDefault();
+            submit({kind:"notes",notes:text(new FormData(e.currentTarget),"notes")});
+          }}>
+            {individual && data.volumesInherited && <p>Enregistrer ce bilan personnalise les volumes de la saison pour cet athlète.</p>}
+            <label>Notes et bilan hebdomadaire<textarea name="notes" maxLength={2000} defaultValue={data.notes}/></label>
+            <button disabled={busy}>Enregistrer le bilan</button>
+          </form>
         </section>
-      </div>
+      </details>
     </div>
     {error && !editor && <p role="alert">{error} <button onClick={() => router.refresh()}>Actualiser</button></p>}
-    <dialog ref={modal} className={css.dialog} aria-label="Modifier la semaine" onCancel={e => { if (busy) e.preventDefault(); }} onClose={() => { setEditor(undefined); setReview(undefined); }}>
-      <button className={css.close} aria-label="Fermer" disabled={busy} onClick={() => modal.current?.close()}><X size={18} /></button>
+    <dialog ref={modal} className={css.dialog} data-quick={!!anchor} aria-label={anchor ? "Intentions de la séance" : "Modifier la semaine"} onClick={e => {
+      if (!busy && e.target === e.currentTarget && anchor) modal.current?.close();
+    }} onCancel={e => { if (busy) e.preventDefault(); }} onClose={() => { setEditor(undefined); setReview(undefined); }}>
+      <button className={css.close} hidden={!!anchor} aria-label="Fermer" disabled={busy} onClick={() => modal.current?.close()}><X size={18} /></button>
       <fieldset disabled={busy} key={editor?.kind}>
-        {review ? <>
-          <Confirmation {...review} confirm={() => send(review.command, review.preview.confirmation)} />
-          <button onClick={() => setReview(undefined)}>Retour</button>
-        </> : mySlot ? <div className={css.review}>
+        <div hidden={!!review}>
+        {editor?.kind === "members" ? <>
+          <h2>Plan du groupe ou athlète</h2>
+          <label className={css.search}><Search size={16}/><input type="search" placeholder="Rechercher un athlète"
+            aria-label="Rechercher un athlète" value={query} onChange={e => setQuery(e.target.value)}/></label>
+          {roster.filter(({p}) => !p.athleteId || p.label.toLowerCase().includes(query.trim().toLowerCase())).map(({p,person}) =>
+            <Link key={p.planId} className={css.person} href={choose(p)} aria-current={p.planId === plan.planId ? "true" : undefined}>
+              <b>{p.athleteId ? p.label.split(" ").map(v => v[0]).slice(0,2).join("") : <Users size={16}/>}</b>
+              {p.athleteId ? p.label : "Plan du groupe"}
+              {person && <small>{person.changes} adaptation{person.changes>1 && "s"}</small>}
+              {person?.issue && <span title={person.issue} aria-label={person.issue}><AlertCircle size={15}/></span>}
+            </Link>)}
+        </> : editor?.kind === "actions" ? <div className={css.review}>
+          <h2>Actions de la semaine</h2>
+          <button disabled={!applicable.length} onClick={() => edit({kind:"batch"})}>Modifier plusieurs séances · Répartir le volume</button>
+          <button disabled={!data.current} onClick={() => data.current && router.push(href(data.current))}>Aujourd’hui</button>
+          {state.block && <Link href={planHref(plan,"block",week.number,state.block.id)}>{state.block.name}</Link>}
+        </div> : editor?.kind === "batch" ? <BatchForm rows={applicable} titles={titles} title={editor.title}
+          rank={editor.title ? rankOf(editor.title) : undefined} submit={submit}/> : mySlot ? <div className={css.review}>
           <h2>{label(mySlot.date)} · {mySlot.position}</h2>
           <Button onClick={() => edit({kind:"slot",slot:mySlot})}>Modifier les intentions ou déplacer</Button>
           {selectedRow?.match.sessionId && <Link href={"/coach/sessions/"+selectedRow.match.sessionId}>Ouvrir la séance</Link>}
@@ -553,20 +704,24 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
         </div> : editor?.kind === "prepare" ? <form onSubmit={e => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
+          if (!eligible.some((_,i) => f.has("include"+i))) return setError("Sélectionnez une séance à préparer.");
           submit({kind:"prepare",items:eligible.flatMap(({slot},i) => f.has("include"+i) ?
             [{id:slot.id,title:text(f,"title"+i),volume:text(f,"volume"+i)?Number(f.get("volume"+i)):null}] : [])});
         }}>
           <h2>Préparer les séances</h2>
           {restrictions.map(r => <p key={r.id}>{r.status} · {r.instruction}</p>)}
-          {eligible.map(({slot:s,previous},i) => <section key={s.id}>
-            <label><span><input type="checkbox" name={"include"+i} defaultChecked/> {label(s.date)} · {s.time} · {s.duration} min</span>
-              <input required name={"title"+i} maxLength={200} defaultValue={s.content || data.priorities[0]}/></label>
+          {eligible.map(({slot:s,previous,adjusted,proposal},i) => <section key={s.id}>
+            <label><span><input type="checkbox" name={"include"+i} defaultChecked onChange={e => {
+                for (const field of e.currentTarget.closest("section")!.querySelectorAll<HTMLInputElement>("input:not([type=checkbox])"))
+                  field.disabled = !e.target.checked;
+              }}/> {label(s.date)} · {s.time} · {s.duration} min</span>
+              <input required name={"title"+i} maxLength={200} defaultValue={focusOf(s) || s.objectives?.[0]?.title || data.priorities[0] || data.objective}/></label>
             <p>{[s.sessionType,s.intensity,s.equipment?.join(", "),...(s.objectives?.map(o => o.title) ?? [])].filter(Boolean).join(" · ")}</p>
             {previous && previous.content !== s.content && <button type="button" title={previous.content} onClick={e => {
               const input = e.currentTarget.form?.elements.namedItem("title"+i);
               if (input instanceof HTMLInputElement) input.value = previous.content;
             }}>Reprendre le contenu du {label(previous.date)} · {previous.content}</button>}
-            <label>Plongeons proposés<input name={"volume"+i} type="number" min="0" defaultValue={suggestions[applicable.findIndex(r => r.slot.id === s.id)] ?? ""}/></label>
+            <label>Plongeons proposés<input name={"volume"+i} type="number" min="0" max={data.limited.includes(s.id) ? adjusted ?? undefined : undefined} defaultValue={adjusted ?? proposal ?? ""}/></label>
             <button type="button" onClick={() => edit({kind:"slot",slot:s})}>Modifier les intentions</button>
           </section>)}
           <Button>Vérifier les brouillons</Button>
@@ -586,8 +741,13 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
             .filter(([id]) => individual || id !== "adaptations").map(([id,title]) =>
             <label key={id}><span><input type="checkbox" name={id} defaultChecked={id!=="drafts"}/> {title}</span></label>)}
           <Button>Aperçu des conflits</Button>
-        </form> : editor?.kind === "slot" ? <SlotForm key={editor.slot.id} data={data} slot={editor.slot} submit={submit} /> :
-          editor?.kind === "goal" && <GoalForm key={editor.goal?.id} data={data} goal={editor.goal} submit={submit} />}
+        </form> : editor?.kind === "slot" ? <SlotForm key={editor.slot.id} quick={!!editor.anchor} data={data} slot={editor.slot} submit={submit} /> :
+          editor?.kind === "goal" && <GoalForm title={editor.title} key={editor.goal?.id} data={data} goal={editor.goal} submit={submit} />}
+        </div>
+        {review && <>
+          <Confirmation {...review} confirm={() => send(review.command, review.preview.confirmation)} />
+          <button onClick={() => !editor ? modal.current?.close() : setReview(undefined)}>Retour</button>
+        </>}
       </fieldset>
       {busy && <p role="status">Vérification…</p>}
       {error && <p role="alert">{error}</p>}

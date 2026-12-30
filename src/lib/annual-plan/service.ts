@@ -7,7 +7,7 @@ import { totals as trainingTotals, trainingSlots, preparationError, checkSelecti
 import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
 import { APP_TIME_ZONE, parseMontrealDateTimeInput, toMontrealDateInputValue } from "../timezone";
-import { weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
+import { suggestedVolumes, weekCommand, updateSchedule, daysOf, copyPreview } from "./week";
 import { overlap, plannedVolume, breakdown, inside, totals, type Season, type Session } from "./season";
 import { rankCompetitionAthletes, type CompetitionScore } from "../competition-results";
 import type { CompetitionTurn } from "../competition-simulation";
@@ -1503,6 +1503,24 @@ export async function saveAnnualCompetition(input: unknown) {
   });
 }
 
+function volumeSuggestions(plan: Awaited<ReturnType<typeof snapshot>>["plan"], week: {start:string;end:string}, events: Awaited<ReturnType<typeof history>>) {
+  const rules = adjustment(events);
+  const active = activeRules(events).filter(rule => rule.status !== "Normal");
+  const slots = adjusted(applicable(plan).filter(s => inside(s.date, week)),rules);
+  const target = plan.data.volumes.find(v => v.week === week.start)?.volume;
+  const proposals = suggestedVolumes(slots, target);
+  const linked = new Set(plan.matches.filter(m => m.sessionId).map(m => m.slotId));
+  const result = new Map<string,number>();
+  for (const [i,s] of slots.entries()) {
+    const value = proposals[i];
+    if (value == null || s.volume != null || s.duration === s.dryland || s.sessionId ||
+        linked.has(s.id) ||
+        active.some(r => inside(s.date,r))) continue;
+    result.set(s.id,value);
+  }
+  return result;
+}
+
 export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption, params: Params) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
@@ -1526,7 +1544,20 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     const summary = blockMetrics({ id: "week", name: "", ...range, phases: [] }, plan, first, events,
       facts, [], [], !!athleteId, week.number);
     const total = summary.total;
-    const bySlotId = new Map(adjusted(applicable(plan), adjustment(events)).map(s => [s.id, s.volume]));
+    const proposals = volumeSuggestions(plan, week, events);
+    const blocksThisWeek = data.structure.blocks.filter(b => overlap(b,range));
+    const priorities = blocksThisWeek.flatMap(b => blockPriorities(data,b.id,plan.goals,week.start));
+    const ranks = new Map<string,"A"|"B"|"C">();
+    for (const goal of [...data.commonGoals,...plan.goals]) {
+      if (goal.priority && priorities.includes(goal.title)) ranks.set(goal.title,goal.priority);
+    }
+    for (const title of priorities) {
+      const level = / · priorité ([123])$/.exec(title)?.[1];
+      if (level) ranks.set(title,level === "3" ? "A" : level === "2" ? "B" : "C");
+    }
+    const target = data.volumes.find(v => v.week === week.start);
+    const limits = adjustment(events);
+    const bySlotId = new Map(adjusted(applicable(plan), limits).map(s => [s.id, s.volume]));
     const stale = new Set(staleRules(plan, events));
     const restrictions = activeRules(events).filter(r => overlap(r, range)).map(r => ({ ...r, stale: stale.has(r.id) }));
     const base = new Map((row.model ?? first.data).slots.map(s => [s.id,s]));
@@ -1545,7 +1576,7 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
       const adapted = !!athleteId && !!row.model && plan.modes.slots === "CUSTOM" && hash(reference ?? null) !== hash(slot);
       const last = prior.get(new Date(slot.date).getUTCDay()+slot.position);
       const previous = last && { date:last.date,content:last.content };
-      return [{ slot, match, reference, previous, adapted, applicable: bySlotId.has(slot.id), adjusted: bySlotId.get(slot.id),
+      return [{ slot, match, reference, previous, adapted, proposal: proposals.get(slot.id), applicable: bySlotId.has(slot.id), adjusted: bySlotId.get(slot.id),
         done: fact?.done, dives: fact?.dives, people: fact?.people, absent: fact?.absent }];
     });
     const choices = await sessionChoices(tx, scope, athleteId, range.start, range.end);
@@ -1575,12 +1606,14 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     return { structure, from, calendar: {
       today, current: current?.number, roster, minutes, actual: total.meanDives,
       phase: data.structure.blocks.flatMap(b => b.phases).find(p => inside(inside(today,range) ? today : range.start,p))?.name,
-      priorities:data.structure.blocks.filter(b => overlap(b,range)).flatMap(b => blockPriorities(data,b.id,plan.goals,week.start)),
+      priorities, ranks:Object.fromEntries(ranks),
       revision, checkedAt, week, from, slots, choices, total, restrictions, tests: summary.columns[0]?.tests ?? [],
       meets: meets.filter(e => e.date >= range.start && e.date <= data.structure.end).slice(0, 5),
       structureInherited: plan.modes.structure === "INHERITED",
       inherited: plan.modes.slots === "INHERITED",
-      target: data.volumes.find(v => v.week === week.start)?.volume,
+      target:target?.volume, notes:target?.notes, objective:target?.objective,
+      volumesInherited: plan.modes.volumes === "INHERITED",
+      limited: slots.filter(r => limits.has(slotKey(r.slot))).map(r => r.slot.id),
       common: data.commonGoals.filter(g => g.week === week.start),
       goals: plan.goals.filter(g => g.week === week.start),
       focus: data.strength.find(s => s.week === week.start)?.focus
@@ -1647,20 +1680,21 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
     const week = plan.weeks.find(w => w.number === c.week);
     if (!week) throw denied();
     const personal = !!head.athleteId;
-    const goalChange = change.kind === "goal" || change.kind === "removeGoal";
+    const slotIndependent = change.kind === "goal" || change.kind === "removeGoal" || change.kind === "notes";
     const data = resolve(head.sections, head.model).data;
-    const previousSlots = goalChange ? hash(data.slots) : null;
-    if (personal && !goalChange && plan.modes.slots === "INHERITED") {
+    const previousSlots = slotIndependent ? hash(data.slots) : null;
+    if (personal && !slotIndependent && plan.modes.slots === "INHERITED") {
       data.slots = data.slots.filter(s => s.date >= head.effectiveFrom);
     }
     // An inherited session assigned only to peers cannot become a personal reference.
     const unassigned = new Set(plan.matches.filter(m => m.state === "NOT_APPLICABLE").map(m => m.slotId));
-    const customizing = !goalChange && personal && plan.modes.slots === "INHERITED";
+    const customizing = !slotIndependent && personal && plan.modes.slots === "INHERITED";
     if (customizing) {
       data.slots = data.slots.filter(s => !unassigned.has(s.id));
       if (change.kind === "save" && unassigned.has(change.slot.id)) throw denied();
     }
     const skipped = customizing ? unassigned.size : 0;
+    if (change.kind === "batch" && change.ids.some(id => unassigned.has(id))) throw denied();
     const destination = change.kind === "copy" ? plan.weeks.find(w => w.number === change.destination) : undefined;
     const occupiedTimes = destination ? await sessionChoices(tx, scope, head.athleteId,
       daysOf(destination, head.effectiveFrom)[0], destination.end) : [];
@@ -1697,7 +1731,17 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
       change.kind === "copy" && change.drafts ? copies.flatMap(({next,reason,replaceId},i) => reason ? [] :
         [{id:replaceId ?? requestId+"."+i,title:next.content,volume:next.volume}]) : [];
     const draftRules = drafts.length && head.athleteId ? adjustment(await history(tx,planId)) : new Map<string,number>();
-    const token = hash([scope, c, copies, [...unassigned].sort(), [...draftRules].sort()]);
+    const distribution = change.kind === "batch" && change.distribute
+      ? volumeSuggestions(plan, week, personal ? await history(tx,planId) : []) : new Map<string,number>();
+    if (change.kind === "batch" && change.distribute) {
+      if (!change.ids.some(id => distribution.has(id))) throw conflict();
+      const selected = new Set(change.ids);
+      data.slots = data.slots.map(s => {
+        const volume = distribution.get(s.id);
+        return volume != null && selected.has(s.id) && s.volume == null ? {...s,volume} : s;
+      });
+    }
+    const token = hash([scope, c, copies, [...unassigned].sort(), [...draftRules].sort(), [...distribution]]);
     if (confirmation && token !== confirmation) throw conflict();
     if (drafts.length) {
       const selectedIds = new Set(drafts.map(d => d.id));
@@ -1737,10 +1781,11 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
     }
     let rows: Revision[];
     if (head.athleteId) {
-      const unchanged = goalChange && hash(data.slots) === previousSlots;
+      const unchanged = slotIndependent && hash(data.slots) === previousSlots;
       const model = head.model?.slots.filter(s => s.date >= head.effectiveFrom);
       const restored = model && hash(model) === hash(data.slots);
-      const changes = unchanged ? {} : { slots: restored ? { mode:"INHERITED" as const } :
+      const changes = change.kind === "notes" ? { volumes: { mode:"CUSTOM" as const, value:data.volumes } } :
+        unchanged ? {} : { slots: restored ? { mode:"INHERITED" as const } :
         { mode: "CUSTOM" as const, value: data.slots } };
       rows = [await individual(tx, scope, { action: "edit", expected, changes, goals, planId, requestId, groupId: c.groupId })];
     } else {
@@ -1749,8 +1794,8 @@ export async function changeAnnualWeek(input: unknown, confirmation?: string) {
     const detaches = change.kind === "save" && plan.data.slots.some(s => s.id === change.slot.id &&
       (s.sessionId || s.planningEventId) && (s.sessionId !== change.slot.sessionId || s.planningEventId !== change.slot.planningEventId));
     const destructive = detaches || change.kind === "remove" || change.kind === "removeGoal";
-    if (!confirmation && (personal || destructive || drafts.length || change.kind === "copy" || change.kind === "schedule")) return { preview: {
-      confirmation: token, copies, skipped, inherited: !goalChange && plan.modes.slots === "INHERITED"
+    if (!confirmation && (personal || destructive || change.kind === "batch" || drafts.length || change.kind === "copy" || change.kind === "schedule")) return { preview: {
+      confirmation: token, copies, skipped, inherited: !slotIndependent && plan.modes.slots === "INHERITED"
     } };
     await persist(tx, scope, rows, requestId, digest);
     return { saved: true, eventId: slot?.planningEventId };

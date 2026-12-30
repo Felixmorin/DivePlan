@@ -75,6 +75,8 @@ function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
   const same = options.filter(p => p.start === plan.start && p.end === plan.end);
   const owners = new Map<string, PlanOption>();
   for (const option of [plan,...same.filter(p => p.groupId === plan.groupId), ...same, ...options]) {
+    if (tab === "week" && option.templateId && option.planId !== plan.planId &&
+        options.some(p => p.planId === option.templateId)) continue;
     const key = option.athleteId ? "athlete:" + option.groupId + ":" + option.athleteId : "group:" + option.groupId;
     if (!owners.has(key)) owners.set(key, option);
   }
@@ -95,12 +97,14 @@ function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
       <Picker active={plan.planId} value={plan.label} label="Athlète ou groupe" avatar={plan.label.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase()}
         entries={Array.from(owners.values(),p => ({ id:p.planId, text:p.label, type:p.athleteId ? "Athlète" : "Groupe" }))} pick={select}/>
       <Picker active={plan.planId} value={plan.name} label="Saison" entries={seasons.map(p => ({ id:p.planId,text:describe(p) }))} pick={select}/>
-      {!plan.athleteId && (show ? <button type="button" className={styles.roster} onClick={() => show({kind:"people"})}>
+      {tab === "week" && !plan.athleteId && <span className={styles.roster}>
+        <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</span>}
+      {tab !== "week" && !plan.athleteId && (show ? <button type="button" className={styles.roster} onClick={() => show({kind:"people"})}>
         <Users size={16}/>{followers.length} athlète{followers.length !== 1 && "s"}</button> :
         <Picker roster active={plan.planId} label="Athlètes du groupe" pick={select}
           value={followers.length+" athlète"+(followers.length !== 1 ? "s" : "")}
           entries={[{id:plan.planId,text:"Plan du groupe"},...followers.map(p => ({id:p.planId,text:p.label}))]}/>)}
-      {source && <button type="button" className={styles.roster} onClick={() => show ? show({kind:"tracking"}) : select(source.planId)}>
+      {tab !== "week" && source && <button type="button" className={styles.roster} onClick={() => show ? show({kind:"tracking"}) : select(source.planId)}>
         {inherited ? "Hérité de " : "Personnalisé depuis "}{source.label}</button>}
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
