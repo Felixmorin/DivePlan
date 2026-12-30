@@ -1,5 +1,6 @@
 import { Undo2, Redo2 } from "lucide-react";
 import { todayAt } from "./season-summary";
+import { CompetitionRow } from "./season-competitions";
 import { WeeklyVolume } from "./season-volume";
 import css from "./season-dashboard.module.css";
 import type { Panel } from "./season-editor";
@@ -7,7 +8,7 @@ import { gaps } from "@/app/coach/planification/configuration/periods";
 import { usePlanningTooltip, weekDetails } from "./planning-element-tooltip";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { inside, overlap } from "@/lib/annual-plan/season";
-import { date, range, full, meetDescription, weekOf } from "./season-format";
+import { date, range, full, weekOf } from "./season-format";
 import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
 import type { Season, SeasonBlock, Summary, Meet } from "@/lib/annual-plan/season";
 import { months, iso, type Structure } from "@/app/coach/planification/configuration/periods";
@@ -189,38 +190,6 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
     if (previous?.name === name && Date.parse(b.start)-Date.parse(previous.end) === 86400000) previous.end = b.end;
     else periods.push({ start:b.start,end:b.end,name,blockId:b.id });
   }
-  const [laneWidth,setLaneWidth] = useState(900);
-  const meets = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = meets.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setLaneWidth(Math.max(1,entry.contentRect.width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  },[volumeOnly]);
-  const ends:number[] = [];
-  const markers = competitions.map(event => {
-    const x = coordinate(event.date) * laneWidth;
-    const finish = coordinate(event.end ?? event.date,true) * laneWidth;
-    const right = x > laneWidth - 110;
-    const start = right ? x - 104 : x - 12;
-    let row = ends.findIndex(end => end <= start);
-    if (row === -1) row = ends.length;
-    ends[row] = Math.max(finish,x + (right ? 12 : 100));
-    const description = meetDescription(event);
-    const target:Panel = {kind:"competition",meetId:event.id};
-    return <button key={event.id ?? event.date + event.title} style={{left:x/laneWidth*100+"%",top:row*41+3}}
-      className={css.meet} data-reverse={right} aria-label={description} {...trigger("meet-"+(event.id ?? event.date+event.title), () => ({
-        type:"Compétition", name:event.title, start:event.date, end:event.end || event.date,
-        location:event.location, priority:event.priority, partial:!event.location || !event.priority,
-        objective:event.id && season.goals.find(g => g.competitionId === event.id && g.status !== "CANCELLED")?.title
-      }))} onClick={() => show(target)}>
-      <i data-rank={event.priority}><b>{event.priority ?? "?"}</b></i>
-      <span><span>{event.title}</span><small>{event.end && event.end !== event.date && event.end.slice(0,7) === event.date.slice(0,7)
-        ? Number(event.date.slice(-2))+" – "+date(event.end,false) : range({start:event.date,end:event.end || event.date},false)}</small></span>
-      <em style={{width:Math.max(1,finish-x)+"px"}}/>
-    </button>;
-  });
   const cursor = inside(today,season.planned) ? coordinate(today)*100 : null;
   return <section className={css.timeline} aria-label="Chronologie de la saison">
     <div className={css.chartHeader}>
@@ -283,9 +252,8 @@ export function Timeline({ athletes, volumeOnly, view, pick, show, selection, ed
         <strong>Blocs</strong><div className={css.blocks} data-blocks>
           {visible.length ? visible.map(b => bar(b)) : <em>Aucun bloc défini</em>}
         </div>
-        <strong>Compétitions</strong><div ref={meets} className={css.events} style={{height:Math.max(1,ends.length)*41+6}}>
-          {markers.length ? markers : <em>Aucune compétition assignée</em>}
-        </div>
+        <CompetitionRow meets={competitions} coordinate={coordinate} viewport={viewport} goals={season.goals}
+          select={meet => show({kind:"competition",meetId:meet.id})}/>
         </>}
         <WeeklyVolume trigger={trigger} rows={season.weekly} position={position} today={today} group={!view.plan.athleteId}
           open={week => show({kind:"week",week})} track={track}/>

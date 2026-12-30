@@ -66,7 +66,7 @@
   position:sticky; left:0; display:flex; align-items:center; background:white;
   border-right:1px solid var(--line); padding-inline:12px; z-index:6; font-weight:650;
 }
-.axis > :is(.months,.weekNumbers,.periods,.phases,.blocks,.events,.weeks),.plot { position:relative; min-width:0 }
+.axis > :is(.months,.weekNumbers,.periods,.phases,.blocks,.weeks),.plot { position:relative; min-width:0 }
 .axis > :nth-child(n+4):not(.plot,.weeks,.legend) { border-top:1px solid var(--line) }
 .months { height:var(--month-height) }
 .months span,.weeks span { position:absolute; text-align:center; inset-block:0; align-content:center; font-weight:650; text-transform:capitalize; overflow:hidden; white-space:nowrap }
@@ -108,23 +108,6 @@
 }
 .blocks { height:56px }
 .axis em { display:block; padding:10px; font-style:normal; color:var(--muted,#526682) }
-.events .meet {
-  display:flex; align-items:center; position:absolute; text-align:left; gap:9px; width:107px;
-  height:36px; transform:translateX(-9px); line-height:1.2; font-size:13px; font-weight:650;
-}
-.events .meet[data-reverse=true] { flex-direction:row-reverse; transform:translateX(calc(-100% + 9px)); text-align:right }
-.meet span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.meet small { font-weight:450; display:block; font-size:12px }
-.meet i {
-  background:#65798f; width:18px; height:18px; border-radius:3px; display:grid;
-  place-items:center; transform:rotate(45deg); color:white; font-size:11px; flex:none; font-style:normal;
-}
-.meet i[data-rank=A] { background:#ee3736 }
-.meet i[data-rank=B] { background:#ffab19; color:#422900 }
-.meet b { transform:rotate(-45deg) }
-.events .meet em { position:absolute; bottom:-3px; height:2px; background:#7992ac; padding:0; left:9px }
-.events .meet[data-reverse=true] em { left:calc(100% - 9px) }
-.meet:hover span { color:var(--teal); text-decoration:underline }
 .legend,.plot {
   --planned-blue:#0879e5;
   --realized:var(--green,#009b89);
@@ -247,7 +230,6 @@
 }
 
 .months span { padding-top:5px; font-size:14px; font-weight:650 }
-.meet small { overflow:hidden; text-overflow:ellipsis }
 .axis > strong { font-size:14px }
 @container season (max-width:740px) {
   .nav { flex-wrap:nowrap; overflow-x:auto; justify-content:start }
@@ -255,7 +237,3 @@
   .summary > * { min-width:0; max-width:100% }
   .selected div:last-child a:last-child { padding:6px 10px }
 }
-
-.events .meet span > span { display:block }
-.events .meet small { font-size:11px }
-

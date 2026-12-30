@@ -1,3 +1,4 @@
+import { countPoolContexts } from "../pool-list";
 import { APP_TIME_ZONE } from "../timezone";
 import type { Scope, Tx } from "./sources";
 import type { blockFacts } from "./block";
@@ -13,6 +14,46 @@ type Activity = {
   partial: boolean;
   absences: number;
 };
+
+// Use the pool summary's participants and repetitions, regardless of completion.
+// Aggregate assignments first so a shared block is read once per section.
+export async function calendarPoolVolumes(tx: Tx, scope: Scope, athleteId: string | null, period: Period) {
+  const { rows } = await tx.query<{
+    day:string; context:string; repetitions:number; participants:number;
+  }>(`
+    WITH blocks AS (
+      SELECT b.id,to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $7,'YYYY-MM-DD') AS day,
+        count(DISTINCT a.id) FILTER (WHERE x."athleteId" IS NULL AND c.status::text IS DISTINCT FROM 'SKIPPED')::int AS participants
+      FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
+      LEFT JOIN "PlanningEvent" e ON e.id=s."planningEventId"
+      JOIN "SessionBlock" b ON b."sessionId"=s.id AND b.type='POOL'
+      JOIN "SessionBlockAssignment" ba ON ba."sessionBlockId"=b.id
+      JOIN "Athlete" a ON a.id=ba."athleteId" AND a."clubId"=w."clubId" AND a."groupId"=w."groupId" AND a.active
+      JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
+      LEFT JOIN "AthleteSessionAbsence" x ON x."sessionId"=s.id AND x."athleteId"=a.id
+      LEFT JOIN "AthleteSessionCompletion" c ON c."sessionId"=s.id AND c."athleteId"=a.id
+      WHERE w."clubId"=$1 AND w."groupId"=$2 AND s."coachId"=$3
+        AND ($4::text IS NULL OR a.id=$4) AND s."calendarHiddenAt" IS NULL
+        AND s.status::text NOT IN ('CANCELLED','NOT_DONE')
+        AND (s."planningEventId" IS NULL OR (e."clubId"=$1 AND (e."groupId"=$2 OR e."groupId" IS NULL)
+          AND (e."athleteId" IS NULL OR e."athleteId"=a.id) AND e."cancelledAt" IS NULL))
+        AND s.date >= ($5::date::timestamp AT TIME ZONE $7 AT TIME ZONE 'UTC')
+        AND s.date < (($6::date + 1)::timestamp AT TIME ZONE $7 AT TIME ZONE 'UTC')
+      GROUP BY b.id,s.date
+    )
+    SELECT b.day,b.participants,coalesce(p.label,p.height::text) AS context,
+      sum(d.repetitions)::int AS repetitions
+    FROM blocks b JOIN "PoolSection" p ON p."poolTrainingId"=b.id
+    JOIN "PoolDive" d ON d."poolSectionId"=p.id
+    GROUP BY b.day,b.id,b.participants,p.id,p.label,p.height`,
+    [scope.clubId,scope.groupId,scope.coachId,athleteId,period.start,period.end,APP_TIME_ZONE]);
+  const byDate = new Map<string,number>();
+  for (const row of rows) {
+    const dives = row.repetitions * Math.max(1,countPoolContexts(row.context)) * row.participants;
+    byDate.set(row.day,(byDate.get(row.day) ?? 0) + dives);
+  }
+  return byDate;
+}
 
 export async function trainingHistory(tx: Tx, scope: Scope, athleteId: string | null, season: Period, today: string) {
   const end = season.end < today ? season.end : today;
@@ -109,7 +150,10 @@ function groupDives(slots: Slot[], participants: Map<string,number | undefined>)
   return total;
 }
 
-export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[], facts: Fact[], today: string, history: Activity[] = [], groupSize?: number) {
+export function weeklyVolume(
+  plan: Schedule, original: Sections, adjusted: Slot[], facts: Fact[], today: string,
+  history: Activity[] = [], groupSize?: number, calendar: ReadonlyMap<string,number> = new Map()
+) {
   const bySession = new Map(facts.map(f => [f.id,f]));
   const applicable = plan.data.slots.flatMap((slot,i) => {
     const match = plan.matches[i];
@@ -119,6 +163,7 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
     const id = plan.matches[i].sessionId;
     return [slot.id,id ? bySession.get(id)?.people : groupSize];
   }));
+  const calendarDays = Array.from(calendar);
   return plan.weeks.map(week => {
     const period = { ...week, start:week.start < plan.effectiveFrom ? plan.effectiveFrom : week.start };
     const base = applicable.filter(s => inside(s.slot.date,period));
@@ -127,9 +172,13 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
     const baseline = original.slots.filter(s => inside(s.date,period));
     const initial = planned(baseline, original.volumes, week, false);
     const current = planned(slots, plan.data.volumes, week, !!base.length && !slots.length);
-    // The model expresses each target per athlete. Linked sessions may have a
-    // smaller roster than the group used for standalone weekly targets.
-    if (participants && current.dives != null && current.dives > 0) {
+    // A programmed session is counted by its calendar day, including when
+    // already linked to an annual slot. Manual targets only fill empty weeks.
+    const daily = calendarDays.filter(([date]) => inside(date,period));
+    const fromCalendar = daily.length > 0;
+    if (fromCalendar) {
+      current.dives = daily.reduce((total,[,count]) => total + count,0);
+    } else if (participants && current.dives != null && current.dives > 0) {
       const target = plan.data.volumes.find(item => item.week === week.start)?.volume;
       current.dives = target == null ? groupDives(slots,participants) : groupSize ? target * groupSize : null;
     }
@@ -172,7 +221,7 @@ export function weeklyVolume(plan: Schedule, original: Sections, adjusted: Slot[
       hours: measured ? minutes / 60 : null,
       dives: volumes.length ? volumes.reduce((sum,n) => sum + n,0) : null
     };
-    return { ...period, key:week.start, initial, current, actual,
+    return { ...period, key:week.start, initial, current, actual, fromCalendar,
       partial:partial || activities.some(row => row.partial),
       incompleteDives: pool.some(f => f.complete < f.pool) || unlinkedDives };
   });

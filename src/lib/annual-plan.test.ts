@@ -500,6 +500,47 @@ test("annual plans on a populated disposable database", async t => {
       INSERT INTO "AthleteSessionCompletion" ("athleteId","sessionId",status,rating)
         VALUES ('b','s','COMPLETED','Difficile'), ('z','s','COMPLETED','Moyen');
     `);
+    // Same denominator as the pool recap: 10 for each of two eligible
+    // athletes in the shared block; the other club's assignment is ignored.
+    const plannedFor = async (owner: typeof athlete) => (await api.readAnnualSeason(owner)).season.weekly;
+    assert.equal((await plannedFor(athlete))[0].current.dives,10);
+    assert.equal((await plannedFor(team))[0].current.dives,20);
+    await db.exec(`
+      INSERT INTO "TrainingSession"(id,date,title,duration,"weekId","coachId",status)
+        VALUES ('future-pool','2027-01-08 19:00','Pool',60,'w','c','READY');
+      INSERT INTO "SessionBlock"(id,"sessionId",type,title,duration,position)
+        VALUES ('shared','future-pool','POOL','Shared',30,1),('solo','future-pool','POOL','Solo',30,2);
+      INSERT INTO "SessionBlockAssignment"(id,"sessionBlockId","athleteId") VALUES
+        ('shared-a','shared','a'),('shared-b','shared','b'),('solo-a','solo','a');
+      INSERT INTO "PoolTraining"("blockId") VALUES ('shared'),('solo');
+      INSERT INTO "PoolSection"(id,"poolTrainingId",height,label) VALUES
+        ('heights','shared','ONE_METER','1m, 3m'),('single','solo','ONE_METER',NULL);
+      INSERT INTO "PoolDive"(id,"poolSectionId","diveCode","diveName",position,repetitions,"order")
+        VALUES ('multi','heights','101A','D1','A',8,1),('solo-dive','single','201A','D2','A',5,1);
+    `);
+    try {
+      const [firstWeek,nextWeek] = await plannedFor(team);
+      assert.equal(firstWeek.current.dives,20);
+      assert.equal(nextWeek.current.dives,37);
+      assert.equal(nextWeek.fromCalendar,true);
+      assert.equal((await plannedFor(athlete))[1].current.dives,21);
+      assert.equal((await plannedFor(linked))[0].current.dives,16);
+      await db.exec(`UPDATE "PoolDive" SET repetitions=9 WHERE id='multi'`);
+      assert.equal((await plannedFor(team))[1].current.dives,41);
+      await db.exec(`UPDATE "TrainingSession" SET status='CANCELLED' WHERE id='future-pool'`);
+      const fallback = (await plannedFor(team))[1];
+      assert.equal(fallback.fromCalendar,false);
+      assert.equal(fallback.current.dives,100);
+    } finally {
+      await db.exec(`
+        DELETE FROM "PoolDive" WHERE id IN ('multi','solo-dive');
+        DELETE FROM "PoolSection" WHERE id IN ('heights','single');
+        DELETE FROM "PoolTraining" WHERE "blockId" IN ('shared','solo');
+        DELETE FROM "SessionBlockAssignment" WHERE "sessionBlockId" IN ('shared','solo');
+        DELETE FROM "SessionBlock" WHERE "sessionId"='future-pool';
+        DELETE FROM "TrainingSession" WHERE id='future-pool';
+      `);
+    }
     const partial = await block(athlete);
     assert.equal(partial.total.dives, 0);
     assert.equal(partial.total.partial, true);
@@ -594,6 +635,8 @@ test("annual plans on a populated disposable database", async t => {
       ]);
       const absent = await block(athlete);
       assert.equal(absent.total.absences, 1);
+      assert.equal((await plannedFor(team))[0].current.dives,10);
+      assert.equal((await plannedFor(athlete))[0].current.dives,0);
       assert.equal(absent.total.sessions, 0);
       assert.equal(absent.total.dives, null);
       assert.equal(absent.total.wellness, null);

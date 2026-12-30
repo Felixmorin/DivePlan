@@ -276,6 +276,12 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
   function weeklyVolume(start:string) {
     const target = volumes.find(v => v.week === start);
     const calculated = season.volumes.find(v => v.week === start);
+    const week = season.weekly.find(w => w.key === start);
+    if (week?.fromCalendar) {
+      return <p key={start}>Plongeons planifiés · Piscine<br/>
+        <strong>{week.current.dives?.toLocaleString("fr-CA")} {plan.athleteId ? "pour cet athlète" : "pour le groupe"}</strong>
+        <br/>Total calculé à partir des blocs du calendrier.</p>;
+    }
     return <label key={start}>Volume prévu · plongeons{!plan.athleteId && " par athlète"}
       <input type="number" min="0" step="1" placeholder={target ? "Automatique" : String(calculated?.volume ?? "Automatique")}
         value={target?.volume ?? ""} onChange={e => {

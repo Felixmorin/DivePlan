@@ -36,7 +36,7 @@ export function TrainingHistory({ history, group }: { history: Season["history"]
         </table>
       </div>
       <p>Les heures correspondent à la durée des séances terminées ou avec des plongeons enregistrés.
-        {group && " Chaque séance compte une fois. Les plongeons réalisés incluent les saisies manuelles de tous les membres du groupe."}</p>
+        {group && " Chaque séance compte une fois. Le planifié additionne les répétitions des blocs Piscine du calendrier pour les athlètes affectés. Les plongeons réalisés incluent les saisies manuelles de tous les membres du groupe."}</p>
     </> : <p>Aucune activité enregistrée sur cette période.</p>}
   </section>;
 }
@@ -63,7 +63,7 @@ function comparison(w:VolumeWeek, future:boolean) {
   const recorded = (n:number | null) => future ? "À venir" : value(n);
   return [
     ["Plongeons réalisés", recorded(dives)],
-    ["Plongeons planifiés", target == null ? "À définir" : value(target)],
+    [w.fromCalendar ? "Plongeons planifiés · Piscine" : "Plongeons planifiés", target == null ? "À définir" : value(target)],
     ["Séances réalisées", recorded(w.actual.sessions)],
     ["Écart", (delta != null && delta > 0 ? "+" : "") + value(delta)],
     ...(target != null && target > 0 && dives != null ? [["Atteinte du volume",percent.format(dives / target)]] : [])
