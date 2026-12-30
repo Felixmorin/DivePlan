@@ -14,7 +14,7 @@ import blockStyles from "./annual-block.module.css";
 import type { Season } from "@/lib/annual-plan/season";
 import { AnnualCompetitions, type Competitions } from "./annual-competitions";
 import { AnnualWeek, type Calendar } from "./annual-week";
-import { navigation, planHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
+import { navigation, planHref, planTabHref, route, tabs, type Navigation, type PlanOption, type ShellStructure, type Tab } from "@/lib/annual-plan/navigation";
 
 // Civil dates are already local. Keep SSR and browser output identical across ICU versions.
 function range({ start, end }: { start: string; end: string }) {
@@ -142,7 +142,7 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
       </header>
       <nav aria-label="Vues du plan annuel" className="annual-switch">
         {Object.entries(tabs).map(([id, title]) => (
-          <Link key={id} href={planHref(plan, id as Tab, week.number, block?.id)}
+          <Link key={id} href={planTabHref(plan, id as Tab, state)}
             aria-current={id === tab ? "page" : undefined}>{title}</Link>
         ))}
       </nav>

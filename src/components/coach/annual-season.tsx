@@ -16,7 +16,7 @@ import Link from "@/components/ui/app-link";
 import { useToast } from "@/components/ui/toast-provider";
 
 import { seasonWeeks } from "@/lib/annual-plan/contracts";
-import { planHref, seasonSections, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
+import { planHref, planTabHref, seasonSections, tabs, type Tab, type PlanOption } from "@/lib/annual-plan/navigation";
 import { DeleteAnnualPlan } from "./delete-annual-plan";
 import { download, range } from "./season-format";
 import { Timeline, type Phase, type View } from "./season-timeline";
@@ -107,7 +107,7 @@ function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
       {tab !== "week" && source && <button type="button" className={styles.roster} onClick={() => show ? show({kind:"tracking"}) : select(source.planId)}>
         {inherited ? "Hérité de " : "Personnalisé depuis "}{source.label}</button>}
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
-      {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
+      {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planTabHref(plan,id as Tab,state)}
         aria-current={id === tab ? "page" : undefined}>{id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
     </nav>
   </header>;

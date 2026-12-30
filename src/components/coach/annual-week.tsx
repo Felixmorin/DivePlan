@@ -374,6 +374,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
   function submit(change: Change) {
     send({ change, week: week.number, expected: data.revision, planId: plan.planId, groupId: plan.groupId, requestId: crypto.randomUUID() });
   }
+  const currentWeek = state.weeks.find(w => w.number === data.current);
   const adjacent = (delta: number, name: string, icon: React.ReactNode) => {
     const n = week.number + delta;
     return state.weeks.some(w => w.number === n) ? <Link aria-label={name} href={href(n)}>{icon}</Link> :
@@ -459,6 +460,12 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
           {state.weeks.map(w => <option value={w.number} key={w.start}>Semaine {w.number}</option>)}
         </select>
         {adjacent(1,"Semaine suivante",<ChevronRight size={17}/>)}
+        <button type="button" className={css.goToday}
+          disabled={!currentWeek || currentWeek.number === week.number}
+          title={currentWeek ? "Revenir à la semaine "+currentWeek.number : "Aucune semaine active dans ce plan"}
+          onClick={() => currentWeek && router.push(href(currentWeek.number), { scroll:false })}>
+          Aujourd’hui
+        </button>
       </div>
       <strong>{dateRange(dates[0],week.end)}</strong>
       {data.current === week.number && <span className={css.pill}>En cours</span>}

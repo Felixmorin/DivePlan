@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navigation, planHref, selectPlan, type PlanOption } from "./navigation";
+import { navigation, planHref, planTabHref, selectPlan, type PlanOption } from "./navigation";
 
 const start = "2026-12-30";
 const end = "2027-01-12";
@@ -24,6 +24,18 @@ test("a link selects only a matching authorized owner and season", () => {
     assert.equal(choose(input), undefined);
   }
   assert.equal(selectPlan([], {}, start), undefined);
+});
+
+test("the week tab requests the current week without inheriting a previous block or week", () => {
+  for (const plan of [group, athlete]) {
+    for (const tab of ["season", "block", "competitions"]) {
+      const state = navigation(structure, start, { tab, week: "2", block: "b" });
+      assert.equal(planTabHref(plan, "week", state), planHref(plan, "week"));
+      assert.equal(planTabHref(plan, "block", state), planHref(plan, "block", 2, "b"));
+    }
+    const selected = navigation(structure, start, { tab: "week", week: "2", block: "b" });
+    assert.equal(planTabHref(plan, "week", selected), planHref(plan, "week", 2, "b"));
+  }
 });
 
 test("season and block open the exact week across New Year for both contexts", () => {

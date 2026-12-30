@@ -421,3 +421,13 @@ Dans `planning-editor-panel.tsx` et `planning-editor.module.css`, le panneau re�
 
 - annual-week.tsx et annual-week.module.css affichent les priorités, l’intensité et les états de planification par créneau et par jour. La barre compte les séances applicables selon le critère de complétude existant. Une semaine sans créneau reste à 0 %. Les états de la séance liée et le volume ajusté restent distincts de la progression.
 - TypeScript, ESLint ciblé et tests du plan annuel vérifiés. 71 tests sur 73 passent en lancement standard. Les 73 passent avec le marqueur server-only isolé et une URL PostgreSQL locale de test pour charger la configuration. Rendu Edge isolé sur ordinateur et à 390 px, groupe et athlète, semaines vide, partielle et complète, séances liées, double créneau et repos. Parcours de sauvegarde avec compte entraîneur à valider. Étape suivante 48.
+
+### Correctif 47 — Ouverture de la semaine active
+
+- annual-season.tsx et annual-plan.tsx utilisent planTabHref dans navigation.ts. L’entrée par l’onglet Semaine laisse readAnnualWeek sélectionner la semaine active à Montréal. Les liens directs gardent leur semaine et leur bloc. Le repli hors saison reste la première semaine accessible.
+- navigation.test.ts couvre les liens d’onglet des plans de groupe et d’athlète. Les 47 tests ciblés du plan annuel et de navigation, TypeScript et ESLint ciblé passent. Parcours avec compte entraîneur à valider. Étape suivante 48.
+
+### Correctif 47 — Bouton Aujourd’hui
+
+- annual-week.tsx et annual-week.module.css ajoutent un accès à la semaine courante à côté du sélecteur. Le bouton réutilise les semaines accessibles et le bloc du plan affiché. Il est désactivé sur la semaine active ou en son absence.
+- TypeScript, ESLint ciblé, 47 tests de navigation et du plan annuel et 8 scénarios isolés de rendu et de navigation Groupe et Athlète réussis. Parcours en session entraîneur à valider. Étape suivante 48.

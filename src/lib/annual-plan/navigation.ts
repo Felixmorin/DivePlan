@@ -72,3 +72,9 @@ export function navigation(structure: ShellStructure, from: string, params: Para
   return { tab, weeks, blocks, week, block: blockFor(week.number), blockFor };
 }
 export type Navigation = ReturnType<typeof navigation>;
+
+export function planTabHref(plan: PlanOption, tab: Tab, state: Navigation) {
+  // Let readAnnualWeek resolve today's week when entering the weekly view.
+  if (tab === "week" && state.tab !== "week") return planHref(plan, tab);
+  return planHref(plan, tab, state.week.number, state.block?.id);
+}

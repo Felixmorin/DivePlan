@@ -56,6 +56,7 @@
   padding:6px 14px;
 }
 .nav :is(a,button) { width:36px;padding:0 }
+.nav button.goToday { width:auto; padding-inline:10px; font-size:14px; font-weight:650; color:var(--accent) }
 .member { margin-left:auto;min-width:0;max-width:19rem }
 .member span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .toolbar .primary,.bottom button[type=submit] { background:var(--color-teal,#007b80); color:white; border-color:transparent; font-weight:700 }
@@ -346,9 +347,10 @@
   .toolbar .member { flex:1 0 100%; justify-content:flex-start }
   .toolbar .member span { flex:1;text-align:left }
   .toolbar .primary { flex:auto }
-  .toolbar .nav { gap:4px }
+  .toolbar .nav { gap:4px;max-width:100%;flex-wrap:wrap }
   .nav :is(button,a) { min-height:32px;width:32px }
   .nav select { width:7.7rem; font-size:19px }
+  .nav button.goToday { padding-inline:7px;font-size:13px }
   .folds small { padding:3px 5px; font-size:11px }
   .folds summary { flex-wrap:wrap }
   .bar .link { margin-left:auto }
