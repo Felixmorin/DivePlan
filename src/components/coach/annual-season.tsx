@@ -27,8 +27,8 @@ import type { Panel } from "./season-editor";
 import type { SeasonBlock } from "@/lib/annual-plan/season";
 import styles from "./annual-season.module.css";
 
-type Props = View & { options: PlanOption[] };
-export function Picker({ value, label, entries, pick, avatar, active }: { value: string; label: string; active: string;
+type Props = View & { options: PlanOption[]; blockBusy?:boolean; beforeSwitch?:()=>boolean };
+function Picker({ value, label, entries, pick, avatar, active }: { value: string; label: string; active: string;
   entries: { id: string; text: string; type?: string }[]; pick: (id: string) => void; avatar?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -61,7 +61,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
   const { plan, state, options } = view;
   const followers = options.filter(p => p.templateId === plan.planId);
   const source = options.find(p => p.planId === plan.templateId);
-  const { week, block } = state;
+  const { week, block, tab } = state;
   const router = useRouter();
   const section = useSearchParams().get("section");
   const same = options.filter(p => p.start === plan.start && p.end === plan.end);
@@ -77,7 +77,9 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
   }
   function select(id: string) {
     const target = options.find(p => p.planId === id);
-    if (target && target.planId !== plan.planId) request(() => router.push(planHref(target,"season",week.number,block?.id)+(section === "development" ? "&section=development" : ""), { scroll:false }));
+    if (!target || target.planId === plan.planId) return;
+    const suffix = tab === "season" && section === "development" ? "&section=development" : "";
+    request(() => router.push(planHref(target,tab,week.number,block?.id)+suffix,{scroll:false}));
   }
   return <>
     <header className={styles.header}>
@@ -91,7 +93,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
 
     <nav aria-label="Vues du plan annuel" className={styles.tabs}>
       {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block?.id)}
-        aria-current={id === "season" ? "page" : undefined}>{id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
+        aria-current={id === tab ? "page" : undefined}>{id === "week" ? "Semaines" : id === "season" ? "Saison" : title}</Link>)}
     </nav>
     </header>
   </>;
@@ -106,7 +108,8 @@ export function SeasonView(props: Props) {
   const [zoom,setZoom] = useState("Année");
   const params = useSearchParams();
   const router = useRouter();
-  const tab = Math.max(0,seasonSections.indexOf(params.get("section") ?? ""));
+  const blockView = state.tab === "block";
+  const tab = blockView ? -1 : Math.max(0,seasonSections.indexOf(params.get("section") ?? ""));
   function switchTab(i:number) {
     if (tab === i) return;
     setEditingPlan(undefined);
@@ -157,6 +160,7 @@ export function SeasonView(props: Props) {
     }
   }
   function show(next:Panel) {
+    if (props.blockBusy) return;
     if (panel && !next.add && panel.kind === next.kind && panel.week === next.week &&
         panel.goalId === next.goalId && panel.blockId === next.blockId && panel.phaseId === next.phaseId &&
         panel.meetId === next.meetId && !panel.add) return;
@@ -191,8 +195,12 @@ export function SeasonView(props: Props) {
     guard.current(() => location.assign(link.href));
   }}>
     <div className={styles.canvas} inert={!!panel && mobile}>
-    <Toolbar view={props} show={show} request={action => guard.current ? guard.current(action) : action()}/>
-    <div className={styles.titleLine} aria-busy={pending}>
+    <Toolbar view={props} show={show} request={action => {
+      if (props.beforeSwitch && !props.beforeSwitch()) return;
+      if (guard.current) guard.current(action);
+      else action();
+    }}/>
+    <div className={styles.titleLine} aria-busy={pending} inert={props.blockBusy}>
       <h1>Plan de saison</h1>
       {(!published || season.archived) && <span className={styles.badge} data-official={published} data-draft={!published && !season.archived}>{status}</span>}
       {!plan.athleteId && !published && !season.archived && <span className={styles.affected}>
@@ -216,7 +224,7 @@ export function SeasonView(props: Props) {
         </div>
         {tab === 0 ? <button aria-pressed={inline} disabled={!open || pending || !!panel} onClick={() => setEditingPlan(editing ? undefined : plan.planId)}>
           {inline ? <><Check/>Terminer l’édition</> : <><Pencil/>Modifier</>}
-        </button> : <button disabled={!open} onClick={() => show({kind:"edit"})}><Pencil/>Modifier</button>}
+        </button> : <button disabled={!open || pending || !!panel} onClick={() => show({kind:"edit",blockId:blockView ? state.block?.id : undefined})}><Pencil/>Modifier</button>}
         <button aria-label="Exporter au format CSV" title="Exporter le plan au format CSV" onClick={() => {
           try { download(view); notify("Votre plan est prêt"); }
           catch { notify("Export CSV impossible. Réessayez.","error"); }
@@ -250,7 +258,7 @@ export function SeasonView(props: Props) {
       display(undefined);
     }}/> :
       modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
-    <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
+    {!blockView && <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>}
     {(tab === 0 || tab === 2) && <Timeline key={plan.planId+"-"+season.revision+"-"+inline} editing={inline} zoom={zoom} setZoom={setZoom} view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
     {inline && season.inherited.includes("structure") && <p role="status">La modification de la structure personnalise uniquement le plan de cet athlète.</p>}

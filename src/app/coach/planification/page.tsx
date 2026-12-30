@@ -5,7 +5,7 @@ import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AnnualConstraints } from "@/components/coach/annual-constraints";
-import { readAnnualCompetitions, readAnnualWeek, readAnnualBlock, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
+import { readAnnualCompetitions, readAnnualWeek, readAnnualConstraints, listAnnualPlans, readAnnualSeason, readAnnualStructure } from "@/lib/annual-plan/service";
 import { navigation, seasonSections, planHref, route, selectPlan, type Params } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 
@@ -40,7 +40,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   const testing = params.tab === "week" && params.tests === "1";
   const view = params.tab === "competitions" ? { ...await readAnnualCompetitions(plan, params), season: undefined, metrics: undefined }
     : params.tab === "week" ? { ...await readAnnualWeek(plan, params), season: undefined, metrics: undefined }
-    : params.tab === "block" ? { ...await readAnnualBlock(plan, params), season: undefined }
+    : params.tab === "block" ? await readAnnualSeason(plan, false, params)
     : params.tab === "season" ? { ...await readAnnualSeason(plan, params.section === "development"), metrics: undefined }
     : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;

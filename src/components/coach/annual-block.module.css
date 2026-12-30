@@ -34,21 +34,10 @@
   overscroll-behavior: contain;
   background: white;
 }
-.page[data-wide=true] > header,.print { display:none }
-:global(.annual-page):has(.page) { background:white }
-.page > header { overflow:visible; padding:0; gap:12px; justify-content:flex-start; margin-bottom:14px }
-.page > header > button {
-  min-height:32px;
-  width:auto;
-  min-width:0;
-  height:34px;
-  font-size:14px;
-  padding:0 10px;
-}
-.page > header > button:first-child { border-color:transparent; padding-left:0 }
-.page > header > button b { width:30px; height:30px; font-size:12px }
-.page nav { align-self:center; margin:0; flex:1; min-width:0 }
-.page nav a { min-height:36px; font-size:14px; padding:0 13px }
+.print { display:none }
+.workspace { min-width:0; background:white }
+:global(.annual-page):has(.workspace) { background:white }
+.context > div { padding-bottom:0 }
 .page :is(button,select,summary,a,input[type=checkbox]) { cursor:pointer }
 .page button:disabled { opacity:.48; cursor:default }
 .page :is(button,a,select,summary,input,textarea):focus-visible {
@@ -61,7 +50,7 @@
 }
 .heading,.tools,.legend,.item { flex-wrap:wrap }
 .heading { gap:8px 20px }
-.heading h1 { font-size:clamp(23px,1.85vw,28px); font-weight:750; line-height:1.2; letter-spacing:-.035em }
+.heading h2 { font-size:clamp(23px,1.85vw,28px); font-weight:750; line-height:1.2; letter-spacing:-.035em }
 .selector,.actions { gap:8px; min-width:0 }
 .selector select,.selector button,.actions button,.drawer button,.popup button,.toast button,.save {
   display:inline-flex;
@@ -261,18 +250,13 @@
   .page * { transition:none !important; animation:none !important }
 }
 @media(max-width:1100px) {
-  .page nav { flex:0 0 100% }
   .heading { gap:8px }
   .actions { margin-left:0 }
   .page .scroll { max-height: max(300px,calc(100dvh - 380px)) }
 }
 @media(max-width:680px) {
   .page { --metric:clamp(132px,38vw,185px); padding-inline:0 }
-  .page > header { gap:4px }
-  .page > header > button { max-width:49%; padding-inline:5px; font-size:12px }
-  .page > header > button:nth-of-type(2) { min-width:0 }
   .heading,.tools,.live,.block,.scroll { min-width:0; max-width:100% }
-  .page nav a { flex:none; padding-inline:9px; min-height:32px; font-size:13px }
   .selector,.actions { width:100%; max-width:100% }
   .selector select { flex:1; width:0 }
   .actions,.tools { gap:3px }
@@ -295,9 +279,6 @@
   .actions button { padding-inline:3px; gap:2px; min-width:0 }
   .actions button svg { width:14px; height:14px }
   .tools button:first-child { padding-right:6px }
-  .page > header { gap:3px }
-  .page > header nav { flex:0 0 100%; width:100%; overflow-x:auto }
-  .page > header button { overflow:hidden }
 }
 @media(max-width:365px) {
   .actions button svg,.tools button:not(:last-child) svg { display:none }
@@ -306,7 +287,7 @@
 }
 @media print {
   @page { size:A4 landscape; margin:9mm }
-  body:has(.print) header,body:has(.print) aside,.page > :not(.print) { display:none !important }
+  .workspace:has(.print) .context,body:has(.print) header,body:has(.print) aside,.page > :not(.print) { display:none !important }
   .page,.page[data-wide=true] { display:block; position:static; padding:0; overflow:visible; print-color-adjust:exact }
   .print { display:block; --metric:175px }
   .print > div + div { break-before:page }

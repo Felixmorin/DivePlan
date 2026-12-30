@@ -17,7 +17,7 @@ import { navigation, type Params, type PlanOption } from "./navigation";
 import { createHash, randomUUID } from "node:crypto";
 import {
   activeRules, staleRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
-  type Event, type Impact
+  type Event, type Impact, type Schedule
 } from "./constraints";
 import { requireAthlete, requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
@@ -597,7 +597,7 @@ export async function recordObservation(input: unknown, item: unknown) {
   });
 }
 
-export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption, includeDevelopment = true) {
+export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption, includeDevelopment = true, blockParams?: Params) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
@@ -678,7 +678,12 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     };
     const blocksForNavigation = data.structure.blocks.filter(b => b.end >= from)
       .map(({ id, name, start, end }) => ({ id, name, start, end }));
-    return { structure: { ...data.structure, blocks: blocksForNavigation }, from, season };
+    // The publication controls and the matrix must describe the same revision.
+    const block = blockParams && await blockView(tx,scope,row,plan,blockParams,false,{
+      original:{ data:original, matches:initialMatches, weeks:seasonWeeks(original.structure), effectiveFrom:first.effectiveFrom },
+      events, facts, types, meets
+    });
+    return { structure: { ...data.structure, blocks: blocksForNavigation }, from, season, metrics:block?.metrics };
   });
 }
 
@@ -688,51 +693,67 @@ export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
     const { plan } = await snapshot(tx, scope, row);
-    const { data, effectiveFrom: from, revision, checkedAt } = plan;
-    const { blocks, block, week } = navigation(data.structure, from, params);
-    const structure = { name:data.structure.name,start:data.structure.start,end:data.structure.end,weekStartsOn:data.structure.weekStartsOn,
-      blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
-    const selected = data.structure.blocks.find(b => b.id === block?.id);
-    if (!selected) return { structure, from, metrics: undefined };
-
-    const original = revision === 1 ? plan : (await snapshot(tx, scope, await load(tx, scope, planId, 1))).plan;
-    const events = athleteId ? await history(tx, planId) : [];
-    const ids = new Set(plan.matches.flatMap(m =>
-      m.sessionId && m.date && m.date >= from && inside(m.date, selected) && m.state !== "CANCELLED" ? [m.sessionId] : []));
-    const facts = await blockFacts(tx, scope, athleteId, [...ids]);
-    const stale = staleRules(plan, events).length;
-    const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
-    const results = await simulationResults(tx, completed, athleteId);
-    const { meets } = await annualCalendar(tx, scope, row, data);
-    const types = await sessionTypes(tx, [...ids], athleteId);
-    const summary = blockMetrics(selected, plan, original, events, facts,
-      meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number, full, types);
-    const template = row.model?.structure.blocks.find(b => b.id === selected.id);
-    const priority = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
-    const relevant = new Set(summary.competitions.map(m => m.id));
-    const memberIds = athleteId ? [] : [...new Set([...priority.values()].flatMap(m =>
-      relevant.has(m.eventId) ? m.entries.map(e => e.athleteId) : []))];
-    const roster = new Map<string,string>();
-    if (memberIds.length) {
-      const { rows } = await tx.query<{id:string; label:string}>(`
-        SELECT a.id,concat_ws(' ',u."firstName",u."lastName") AS label
-        FROM "Athlete" a JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
-        WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active AND a.id=ANY($3::text[])`,
-        [scope.clubId,scope.groupId,memberIds]);
-      for (const a of rows) roster.set(a.id,a.label);
-    }
-    const competitions = summary.competitions.map(m => {
-      const match = m.id ? priority.get(m.id) : undefined;
-      const entry = match?.entries.find(e => e.athleteId === athleteId);
-      const audience = athleteId ? undefined : match?.entries.map(e => roster.get(e.athleteId)).filter(Boolean).join(", ");
-      return { ...m, audience, priority:entry?.priority ?? (athleteId && match?.entries.length ? undefined : match?.priority ?? m.priority) };
-    });
-    return { structure, from, metrics: { ...summary, competitions,
-      breaks:data.structure.preparation?.breaks.filter(b => b.start <= selected.end && b.end >= selected.start) ?? [],
-      block:selected, axes:data.structure.axes ?? [], personal:plan.goals, common:data.commonGoals,
-      inherited:plan.modes.structure === "INHERITED", template, readOnly:row.locked || row.archived,
-      priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
+    return blockView(tx,scope,row,plan,params,full);
   });
+}
+
+type SeasonSources = {
+  original: Schedule;
+  events: Event[];
+  facts: Awaited<ReturnType<typeof blockFacts>>;
+  types: Awaited<ReturnType<typeof sessionTypes>>;
+  meets: Season["meets"];
+};
+
+async function blockView(tx:Tx, scope:Scope, row:Stored, plan:Awaited<ReturnType<typeof snapshot>>["plan"],
+  params:Params, full:boolean, cache?:SeasonSources) {
+  const { planId, athleteId } = row;
+  const { data, effectiveFrom: from, revision, checkedAt } = plan;
+  const { blocks, block, week } = navigation(data.structure, from, params);
+  const structure = { name:data.structure.name,start:data.structure.start,end:data.structure.end,weekStartsOn:data.structure.weekStartsOn,
+    blocks: blocks.map(({ id, name, start, end }) => ({ id, name, start, end })) };
+  const selected = data.structure.blocks.find(b => b.id === block?.id);
+  if (!selected) return { structure, from, metrics: undefined };
+
+  const original = cache?.original ?? (revision === 1
+    ? plan
+    : (await snapshot(tx, scope, await load(tx, scope, planId, 1))).plan);
+  const events = cache?.events ?? (athleteId ? await history(tx, planId) : []);
+  const ids = new Set(plan.matches.flatMap(m =>
+    m.sessionId && m.date && m.date >= from && inside(m.date, selected) && m.state !== "CANCELLED" ? [m.sessionId] : []));
+  const facts = cache ? cache.facts.filter(f => ids.has(f.id)) : await blockFacts(tx,scope,athleteId,[...ids]);
+  const stale = staleRules(plan, events).length;
+  const completed = new Map(facts.filter(f => f.done).map(f => [f.id, f.date]));
+  const results = await simulationResults(tx, completed, athleteId);
+  const { meets } = cache ?? await annualCalendar(tx, scope, row, data);
+  const types = cache?.types ?? await sessionTypes(tx, [...ids], athleteId);
+  const summary = blockMetrics(selected, plan, original, events, facts,
+    meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number, full, types);
+  const template = row.model?.structure.blocks.find(b => b.id === selected.id);
+  const priority = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
+  const relevant = new Set(summary.competitions.map(m => m.id));
+  const memberIds = athleteId ? [] : [...new Set([...priority.values()].flatMap(m =>
+    relevant.has(m.eventId) ? m.entries.map(e => e.athleteId) : []))];
+  const roster = new Map<string,string>();
+  if (memberIds.length) {
+    const { rows } = await tx.query<{id:string; label:string}>(`
+      SELECT a.id,concat_ws(' ',u."firstName",u."lastName") AS label
+      FROM "Athlete" a JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
+      WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active AND a.id=ANY($3::text[])`,
+      [scope.clubId,scope.groupId,memberIds]);
+    for (const a of rows) roster.set(a.id,a.label);
+  }
+  const competitions = summary.competitions.map(m => {
+    const match = m.id ? priority.get(m.id) : undefined;
+    const entry = match?.entries.find(e => e.athleteId === athleteId);
+    const audience = athleteId ? undefined : match?.entries.map(e => roster.get(e.athleteId)).filter(Boolean).join(", ");
+    return { ...m, audience, priority:entry?.priority ?? (athleteId && match?.entries.length ? undefined : match?.priority ?? m.priority) };
+  });
+  return { structure, from, metrics: { ...summary, competitions,
+    breaks:data.structure.preparation?.breaks.filter(b => b.start <= selected.end && b.end >= selected.start) ?? [],
+    block:selected, axes:data.structure.axes ?? [], personal:plan.goals, common:data.commonGoals,
+    inherited:plan.modes.structure === "INHERITED", template, readOnly:row.locked || row.archived,
+    priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
 }
 
 type Individual = { planId: string; groupId: string; athleteId: string };

@@ -1571,7 +1571,14 @@ test("annual plans on a populated disposable database", async t => {
     await api.changeAnnualSeason(command);
     await api.changeAnnualSeason(command);
     await assert.rejects(api.changeAnnualSeason({...command,requestId:randomUUID()}),/Conflit/);
-    assert.equal((await view(team)).block.capabilities?.[0].levels[0].value,0);
+    const draft = await view(team);
+    assert.equal(draft.block.capabilities?.[0].levels[0].value,0);
+    const workspace = await api.readAnnualSeason(team,false,{tab:"block",block:"block"});
+    assert.equal(workspace.season.revision,draft.revision);
+    assert.equal(workspace.season.affected,1);
+    assert.notEqual(workspace.season.publications[0]?.revision,draft.revision);
+    assert.deepEqual(workspace.metrics?.columns,draft.columns);
+    assert.deepEqual(workspace.metrics?.block,draft.block);
     assert.equal((await view(person)).block.capabilities,undefined);
     const review = await api.publishGroupSeason(owner,2);
     await api.publishGroupSeason(owner,2,{},review.confirmation);

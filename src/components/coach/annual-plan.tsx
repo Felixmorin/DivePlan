@@ -115,8 +115,8 @@ export function AnnualPlan({ plan, options, structure, from, season, metrics, ca
   if (tab === "season" && season) {
     return <SeasonView key={plan.planId} plan={plan} state={state} season={season} options={options}/>;
   }
-  if (tab === "block" && block && metrics?.id === block.id) {
-    return <BlockPlanner key={plan.planId + ":" + block.id} plan={plan} data={metrics} state={state} options={options}/>;
+  if (tab === "block" && season && block && metrics?.id === block.id) {
+    return <BlockPlanner key={plan.planId + ":" + block.id} plan={plan} data={metrics} state={state} season={season} options={options}/>;
   }
   return (
     <div className="annual-shell">

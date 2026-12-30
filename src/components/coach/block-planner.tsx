@@ -4,17 +4,17 @@ import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type Re
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileText, ListFilter, Maximize, Minimize, Pencil, SlidersHorizontal, Undo2, X } from "lucide-react";
 import Link from "@/components/ui/app-link";
-import { planHref, tabs, type Navigation, type PlanOption, type Tab } from "@/lib/annual-plan/navigation";
+import { planHref, type Navigation, type PlanOption } from "@/lib/annual-plan/navigation";
 import { toMontrealDateInputValue } from "@/lib/timezone";
 import { exportBlockWeeks, saveSeason } from "@/app/coach/planification/season-actions";
-import { Picker } from "./annual-season";
+import { SeasonView } from "./annual-season";
+import type { Season } from "@/lib/annual-plan/season";
 import { FormGoal } from "./season-editor";
 import { range, goalKinds } from "./season-format";
 import { AnnualBlock, levels, priority, sections, sectionKeys, skillName, type Metrics, type Block, type Options, type Skill } from "./annual-block";
-import annual from "./annual-season.module.css";
 import s from "./annual-block.module.css";
 
-type Props = { plan:PlanOption; data:Metrics; state:Navigation; options:PlanOption[] };
+type Props = { plan:PlanOption; data:Metrics; state:Navigation; season:Season; options:PlanOption[] };
 type Draft = { block:Block; goals:Metrics["personal"] };
 type Selection = { id:string; start:number; end:number };
 type Panel = "Objectifs" | "Priorités" | "Filtres" | "Exporter PDF" | "Niveau de priorité";
@@ -164,14 +164,10 @@ function Objectives({ data, state, plan, draft, change, goal, setGoal }:Props & 
 }
 
 export function BlockPlanner(props:Props) {
-  const { plan,data,state,options } = props;
+  const { plan,data,state,options,season } = props;
   const router = useRouter();
   const { blocks,week,weeks } = state;
   const index = blocks.findIndex(b => b.id === data.id);
-  const owner = new Map<string,PlanOption>();
-  for (const p of [plan,...options.filter(p => p.start === plan.start && p.end === plan.end),...options])
-    if (!owner.has(p.groupId+":"+p.athleteId)) owner.set(p.groupId+":"+p.athleteId,p);
-  const seasons = options.filter(p => p.groupId === plan.groupId && p.athleteId === plan.athleteId);
   const storageKey = "annual:block:"+plan.planId;
   const [prefs,setPrefs] = useState(initial);
   const [wide,setWide] = useState(false);
@@ -289,10 +285,6 @@ export function BlockPlanner(props:Props) {
   function leave() {
     return !pending && (!dirty || confirm("Quitter le bloc et abandonner les modifications en attente ?"));
   }
-  function navigate(id:string) {
-    const target = options.find(p => p.planId === id);
-    if (target && target !== plan && leave()) router.push(planHref(target,"block",week.number,block.id),{scroll:false});
-  }
   function go(i:number) {
     const next = blocks[i];
     if (next && leave()) router.push(planHref(plan,"block",weeks.find(w => w.end >= next.start)?.number,next.id),{scroll:false});
@@ -379,22 +371,17 @@ export function BlockPlanner(props:Props) {
     });
   }
   const visible = printing === "all" ? complete ?? data.columns : columns;
-  return <div className={s.page} data-wide={wide} onClickCapture={e => {
+  return <div className={s.workspace} onClickCapture={e => {
     if ((e.target as Element).closest("a") && !leave()) {e.preventDefault(); e.stopPropagation();}
   }} onKeyDown={e => {
     if (e.key === "z" && (e.ctrlKey || e.metaKey) && history.length && !panel && writable) {e.preventDefault();undo();}
   }}>
-    <header className={annual.season+" "+annual.header}>
-      <Picker label="Athlète ou groupe" value={plan.label} active={plan.planId} avatar={plan.label.trim().split(/\s+/).slice(0,2).map(w => w[0]).join("")}
-        entries={Array.from(owner.values(),p => ({id:p.planId,text:p.label,type:p.athleteId ? "Athlète" : "Groupe"}))} pick={navigate}/>
-      <Picker label="Saison" value={plan.name} active={plan.planId} entries={seasons.map(p => ({id:p.planId,text:p.name+" · "+range(p)}))} pick={navigate}/>
-      <nav className={annual.tabs} aria-label="Vues du plan annuel">
-        {Object.entries(tabs).map(([id,title]) => <Link key={id} href={planHref(plan,id as Tab,week.number,block.id)}
-          aria-current={id === "block" ? "page" : undefined}>{title}</Link>)}
-      </nav>
-    </header>
+    <div className={s.context} hidden={wide}>
+      <SeasonView plan={plan} season={season} state={state} options={options} blockBusy={dirty || pending} beforeSwitch={leave}/>
+    </div>
+    <div className={s.page} data-wide={wide}>
     <div className={s.heading}>
-      <h1>Planification du bloc</h1>
+      <h2>Planification du bloc</h2>
       <div className={s.selector}>
         <button aria-label="Bloc précédent" disabled={index <= 0} onClick={() => go(index-1)}><ChevronLeft/></button>
         <select aria-label="Bloc" value={block.id} onChange={e => go(blocks.findIndex(b => b.id === e.target.value))}>
@@ -409,7 +396,7 @@ export function BlockPlanner(props:Props) {
       </div>
     </div>
     <p className={s.dates}>{range(data)} · {data.weeks} semaine{data.weeks !== 1 && "s"}
-      {pending ? " · Traitement en cours…" : data.readOnly ? " · Lecture seule" : plan.templateId ? data.inherited && !dirty ? " · Hérité du groupe" : " · Personnalisé" : !plan.athleteId ? " · Brouillon de groupe" : ""}
+      {pending ? " · Traitement en cours…" : data.readOnly ? " · Lecture seule" : plan.templateId ? data.inherited && !dirty ? " · Hérité du groupe" : " · Personnalisé" : ""}
       {dirty && " · Modifications non enregistrées"}</p>
     <div className={s.objective}>
       <b>Objectif principal</b><span title={main}>{main || "À définir"}</span>
@@ -504,5 +491,6 @@ export function BlockPlanner(props:Props) {
         <button disabled={pending} onClick={exportAll}>Toutes les sections</button>
       </>}
     </Drawer>}
+    </div>
   </div>;
 }
