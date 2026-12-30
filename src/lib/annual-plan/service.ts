@@ -1,4 +1,8 @@
 import "server-only";
+import { blockPriorities } from "./development";
+import { competitionTargets, checkDive, checkTargets, readDevelopment, insertObservation } from "./development-data";
+import { diveKey, observation } from "./contracts";
+
 import { totals as trainingTotals, trainingSlots, preparationError, checkSelection } from "./preparation";
 import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
@@ -234,7 +238,7 @@ async function sessionTypes(tx: Tx, ids: string[], athleteId: string | null) {
   return types;
 }
 
-async function simulationResults(tx: Tx, dates: Map<string, string>, athleteId: string | null) {
+async function simulationResults(tx: Tx, dates: Map<string, string>, athleteId: string | null, development?: Season["development"]) {
   if (!athleteId || !dates.size) return [];
   const { rows } = await tx.query<{ sessionId: string; turns: CompetitionTurn[]; scores: CompetitionScore[] }>(`
     SELECT c."sessionId", c.turns, coalesce(json_agg(json_build_object(
@@ -246,6 +250,12 @@ async function simulationResults(tx: Tx, dates: Map<string, string>, athleteId: 
   return rows.flatMap(row => {
     const result = rankCompetitionAthletes(row.turns, row.scores).find(a => a.athleteId === athleteId);
     if (!result) return [];
+    for (const p of result.passages) {
+      const d = development?.library.find(c => c.dive.code === p.turn.diveCode &&
+        c.dive.height !== "PLATFORM" && c.dive.height === p.turn.height);
+      if (d && development && p.points != null)
+        development.evidence[diveKey(d.dive)].results.push("Simulation · "+dates.get(row.sessionId)+" · "+p.points+" points");
+    }
     const dd = result.passages.map(p => p.turn.difficulty);
     return [{ date: dates.get(row.sessionId)!, score: result.missingPassages ? null : result.totalPoints,
       difficulty: dd.every(d => d != null) ? dd.reduce((sum, d) => sum + d, 0) : null }];
@@ -309,6 +319,7 @@ function elements(data?: Sections) {
       value:{ ...phase, blockId:block.id }, label:phase.name, section:"structure"
     });
   }
+  if (data.dives?.length) items.set("dives",{ value:data.dives, label:"Plan de progression des plongeons", section:"structure" });
   for (const section of keys) {
     if (section === "structure") continue;
     for (const value of data[section]) {
@@ -365,6 +376,7 @@ export async function publishGroupSeason(input: unknown, expected: number, decis
     if (Object.keys(decisions).some(id => !followers.some(f => f.planId === id))) throw conflict();
     const fingerprints = [];
     const check = await sources(tx,scope,[root,...followers,...followers.filter(f => f.official !== f.revision).map(f => f.published)]);
+    if (model.dives) throw denied();
     validate(model,[],root.effectiveFrom);
     const matches = check(model,root,"write");
     const rows: Revision[] = [];
@@ -536,7 +548,7 @@ export async function readPublishedSeason(input: unknown, revision: number) {
     return {
       meets:publication.competitions ?? check.competitions(plan.data.competitions),
       templateRevision:row.templateRevision,
-      structure:plan.data.structure, goals:[...plan.goals,...plan.data.commonGoals],
+      structure:plan.data.structure, dives:plan.data.dives, goals:[...plan.goals,...plan.data.commonGoals],
       volumes:plan.data.volumes, strength:plan.data.strength,
       slots:plan.data.slots
     };
@@ -552,7 +564,7 @@ function seasonCompetition(event: CalendarEvent, start: string, end: string) {
 
 // Calendar additions are live. Keep the initial revision, publications and
 // explicit athlete selections independent of subsequent calendar changes.
-async function annualCalendar(tx: Tx, scope: Scope, row: Stored, data: Sections) {
+async function annualCalendar(tx: Tx, scope: Scope, row: Revision, data: Sections) {
   const { start, end, preparation } = data.structure;
   const from = row.effectiveFrom > start ? row.effectiveFrom : start;
   const calendar = await meetCalendar(tx, scope, row.athleteId, from, end, preparation?.reference);
@@ -570,7 +582,22 @@ async function annualCalendar(tx: Tx, scope: Scope, row: Stored, data: Sections)
   return { calendar, meets };
 }
 
-export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption) {
+export async function recordObservation(input: unknown, item: unknown) {
+  checkSize(item);
+  const { groupId,planId } = context.parse(input);
+  const entry = observation.parse(item);
+  await run(groupId,true,async (tx,scope) => {
+    const row = await load(tx,scope,planId);
+    if (!row.athleteId) throw denied();
+    const { plan } = await snapshot(tx,scope,row);
+    if (entry.kind === "dive") await checkDive(tx,scope.clubId,row.athleteId,entry.dive);
+    if (entry.kind === "goal" && ![...plan.data.commonGoals,...plan.goals].some(g =>
+      g.id === entry.goalId && g.unit === entry.unit && g.measureMode !== "quality" && g.status !== "CANCELLED")) throw denied();
+    await insertObservation(tx,scope,planId,row.athleteId,entry,randomUUID());
+  });
+}
+
+export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOption, includeDevelopment = true) {
   return run(groupId, false, async (tx, scope) => {
     const row = await load(tx, scope, planId);
     if (row.athleteId !== athleteId) throw denied();
@@ -620,11 +647,14 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
       SELECT count(*)::int AS size FROM "Athlete" a
       JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
       WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active`,[scope.clubId,scope.groupId])).rows[0].size;
+    const followers = athleteId ? [] : await linkedPlans(tx,scope,planId);
+    const development = includeDevelopment ? await readDevelopment(tx,scope,planId,athleteId,followers,data,from,meets) : undefined;
     const season: Season = {
+      development,
       history: summarizeHistory(activity),
       weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize, calendar),
       ...await publicationState(tx, planId),
-      affected: athleteId ? 0 : (await linkedPlans(tx,scope,planId)).filter(f => impactOf(f,data)).length,
+      affected: athleteId ? 0 : followers.filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes, strength:data.strength,
       sessions:data.slots.map(({ date,time,content,duration,volume }) => ({ date,time,content,duration,volume })),
       volumes:weeks.map(w => ({
@@ -643,7 +673,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
       completed: totals({ sessions, meets: [] }, period),
       missing: plan.matches.filter(m => m.state === "UNAVAILABLE").length,
       goals: [...plan.goals, ...data.commonGoals],
-      results: await simulationResults(tx, completed, athleteId),
+      results: await simulationResults(tx, completed, athleteId,development),
       inherited: keys.filter(k => plan.modes[k] === "INHERITED")
     };
     const blocksForNavigation = data.structure.blocks.filter(b => b.end >= from)
@@ -675,7 +705,7 @@ export async function readAnnualBlock({ groupId, planId, athleteId }: PlanOption
     const { meets } = await annualCalendar(tx, scope, row, data);
     const summary = blockMetrics(selected, plan, original, events, facts,
       meets, [...plan.goals, ...data.commonGoals], !!athleteId, week.number);
-    return { structure, from, metrics: { ...summary, stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
+    return { structure, from, metrics: { ...summary, priorities:blockPriorities(data,selected.id,plan.goals), stale, checkedAt, revision, sequence: events.at(-1)?.sequence ?? 0, results } };
   });
 }
 
@@ -812,6 +842,7 @@ async function prepare(tx: Tx, scope: Scope, c: Publication) {
   // Collective confirmation updates working revisions. The publication
   // table alone determines which revision is official.
   if (expected) model.structure.draft = true;
+  if (model.dives) throw denied();
   validate(model, [], model.structure.start);
   const followers = expected ? (await tx.query<Revision>(`
     SELECT ${projection} FROM "AnnualPlan" p
@@ -870,6 +901,8 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
       // Copy the schedule, never the execution, evidence or personal objectives.
       data.competitions = [];
       delete data.portrait;
+      delete data.dives;
+      delete data.structure.axes;
       delete data.structure.preparation;
       data.commonGoals = [];
       for (const slot of data.slots) {
@@ -897,6 +930,10 @@ async function individual(tx: Tx, scope: Scope, c: Exclude<Command, Publication>
   }
   const { data } = resolve(row.sections, model);
   validate(data, row.goals, row.effectiveFrom);
+  if ((c.action === "create" || (c.action === "edit" && c.changes.dives)) && row.athleteId) {
+    const { meets } = await annualCalendar(tx, scope, row, data);
+    await checkTargets(tx,scope.clubId,row.athleteId,data.dives ?? [],meets);
+  }
   // A past model session can have been cancelled since publication. It is
   // outside this membership, but explicit personal references must be checked.
   if (!row.sections.slots) data.slots = data.slots.filter(s => s.date >= row.effectiveFrom);
@@ -967,6 +1004,7 @@ export async function mutateAnnualPlan(input: unknown) {
 }
 
 async function groupDraft(tx: Tx, scope: Scope, head: Revision, data: Sections): Promise<Revision> {
+  if (data.dives) throw denied();
   data.structure.draft = true;
   const draft = { ...head, revision:head.revision+1, sections:data, effectiveFrom:data.structure.start };
   validate(data,[],draft.effectiveFrom);
@@ -1010,7 +1048,7 @@ export async function undoGroupDraft(input: unknown, revision: number, requestId
 export async function changeAnnualSeason(input: unknown) {
   checkSize(input);
   const c = seasonUpdate.parse(input);
-  const { groupId, planId, expected, requestId, goals, structure, competitions, volumes, strength } = c;
+  const { groupId, planId, expected, requestId, dives, goals, structure, competitions, volumes, strength } = c;
   return run(groupId,true,async (tx,scope) => {
     const row = await load(tx,scope,planId);
     const digest = hash([scope,c]);
@@ -1024,9 +1062,11 @@ export async function changeAnnualSeason(input: unknown) {
       const { publications } = await publicationState(tx,planId);
       if ((publications[0]?.revision ?? null) !== c.expectedPublication) throw conflict();
     }
+    if (dives && !row.athleteId) throw denied();
     const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
     const draft = row.athleteId ? await individual(tx,scope,{
       groupId,planId,expected,requestId,action:"edit",goals,changes:{
+        ...(dives && { dives:{ mode:"CUSTOM",value:dives } }),
         ...(structure && { structure:{ mode:"CUSTOM",value:structure } }),
         ...(competitions && { competitions:{ mode:"CUSTOM",value:competitions } }),
         ...(volumes && { volumes:{ mode:"CUSTOM",value:volumes } }),
@@ -1364,6 +1404,7 @@ export async function readAnnualCompetitions({ groupId, planId, athleteId }: Pla
     const detail = selected?.type === "COMPETITION" && athleteId
       ? await competitionDetail(tx, scope, athleteId, selected) : null;
     return { structure, from, competition: {
+      targets: selected && athleteId ? await competitionTargets(tx,scope.clubId,athleteId,plan.data,selected.id) : [],
       events, selected, detail, revision: row.revision, checkedAt: plan.checkedAt
     } };
   });
@@ -1416,6 +1457,7 @@ export async function readAnnualWeek({ groupId, planId, athleteId }: PlanOption,
     });
     const choices = await sessionChoices(tx, scope, athleteId, range.start, range.end);
     return { structure, from, calendar: {
+      priorities:data.structure.blocks.filter(b => overlap(b,range)).flatMap(b => blockPriorities(data,b.id,plan.goals)),
       revision, checkedAt, week, from, slots, choices, total, restrictions, tests: summary.columns[0]?.tests ?? [],
       meets: meets.filter(e => e.date >= range.start && e.date <= data.structure.end).slice(0, 5),
       inherited: plan.modes.slots === "INHERITED",

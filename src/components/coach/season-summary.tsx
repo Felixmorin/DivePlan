@@ -54,10 +54,10 @@ export function GoalsAndResults({ view, show, locked }: { view:View; show:(p:Pan
   const results = season.results.filter(r => r.date >= since && r.date <= until);
   const goals = season.goals.filter(g => g.status !== "CANCELLED");
   const indicators = goals.map(g => {
-    const { series,metric } = measurements(g,results);
+    const { series,metric } = measurements(g,results,season.development?.measures.filter(m => m.day >= since && m.day <= until));
     const last = series.at(-1);
     const current = last?.value ?? (!days ? g.baseline : null);
-    return { goal:g, metric, current, label:last ? "Simulation · " + date(last.day,false) : current != null ? "Mesure initiale" : "Aucune mesure",
+    return { goal:g, metric, current, label:last ? "Mesure · " + date(last.day,false) : current != null ? "Mesure initiale" : "Aucune mesure",
       series:series.map(m => m.value) };
   });
   return <div className={styles.cards}>
@@ -94,13 +94,16 @@ export function GoalsAndResults({ view, show, locked }: { view:View; show:(p:Pan
   </div>;
 }
 
-export function measurements(g:View["season"]["goals"][number],results:View["season"]["results"]) {
+export function measurements(g:View["season"]["goals"][number],results:View["season"]["results"],
+  measures:NonNullable<View["season"]["development"]>["measures"] = []) {
     // Simulation totals are only comparable with a season-wide goal
     // expressed in that metric. Event-specific and per-dive scores differ.
     const key = (g.indicator || g.title).trim().toLowerCase();
     const metric = g.competitionId || g.blockId || g.week ? undefined :
       /^(dd|difficulté totale)( de simulation)?$/.test(key) && /^(dd|coefficients?)$/i.test(g.unit) ? "difficulty" :
       /^(score|points|score total)( de simulation)?$/.test(key) && /^(pts?\.?|points?)$/i.test(g.unit) ? "score" : undefined;
-    const series = metric ? results.filter(r => r[metric] != null).map(r => ({ day:r.date, value:r[metric]! })) : [];
-    return { series,metric };
+    const series = metric && g.measureMode !== "quality" ? results.filter(r => r[metric] != null).map(r => ({ day:r.date, value:r[metric]! })) : [];
+    const manual = measures.filter(m => m.goalId === g.id && m.unit === g.unit)
+      .reverse().map(m => ({ day:m.day,value:m.value }));
+    return { series:[...series,...manual].sort((a,b) => a.day.localeCompare(b.day)),metric };
 }

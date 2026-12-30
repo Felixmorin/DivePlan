@@ -1,3 +1,4 @@
+import { compareStages, progress, type Target } from "./annual-plan/development";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached,
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
-const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql") + sql("db/migrations/0041_planning_competition_type.sql");
+const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql") + sql("db/migrations/0041_planning_competition_type.sql") + sql("db/migrations/0042_development.sql");
 
 test("points, cibles, listes différentes et scores inconnus", () => {
   const dives = parseSheet("1;101a;1,4;6;\n2;101A;1;0;0");
@@ -80,6 +81,34 @@ const goal: contracts.Goals[number] = {
   id: "goal", category: "TECHNICAL", title: "Entrées", baseline: 0, target: 3, unit: "points",
   status: "ACHIEVED", evidence: "Vidéo", due: "2027-01-08", blockId: "block", week: "2027-01-04", evaluationId: "eval"
 };
+test("development uses comparable baselines and only reached milestones", () => {
+  assert.equal(progress({...goal,baseline:10,target:6},8),50);
+  assert.equal(progress({...goal,baseline:10,target:6},11),-25);
+  assert.equal(progress({...goal,baseline:0,target:10},12),120);
+  assert.equal(progress({...goal,baseline:0,target:0},0),null);
+  assert.equal(progress({...goal,measureMode:"maintain"},1),null);
+  assert.equal(progress({...goal,measureMode:"quality"},1),null);
+  assert.equal(progress({...goal,baseline:null},0),null);
+  assert.equal(progress(goal,null),null);
+  const blocks = model.structure.blocks;
+  const target:Target = {
+    dive:{ code:"101A",height:"ONE_METER",platform:null }, target:4,priority:"A",notes:"",criterion:"",
+    milestones:[{ blockId:"block",stage:3,criterion:"" }], meets:[]
+  };
+  const deadline = blocks[0].end;
+  assert.equal(compareStages(target,blocks,2,"2027-01-03").gap,"À surveiller");
+  assert.equal(compareStages(target,blocks,2,deadline).gap,"En retard");
+  assert.equal(compareStages(target,blocks,3,deadline).gap,"Conforme");
+  assert.equal(compareStages(target,blocks,4,deadline).gap,"En avance");
+  assert.equal(compareStages(target,blocks,undefined,deadline).gap,"Non évalué");
+  assert.equal(compareStages(target,[],2,deadline).gap,"Non planifié");
+  const moved = [{ ...blocks[0], end:"2027-01-11" }];
+  assert.equal(compareStages(target,moved,2,deadline).due,undefined);
+  assert.equal(compareStages(target,moved,2,deadline).next?.date,"2027-01-11");
+  const regression = {...target,deadline:"2027-01-11",target:1};
+  assert.equal(compareStages(regression,blocks,1,"2027-01-12").gap,"Conforme");
+});
+
 const fresh = () => ({ groupId: "g", planId: randomUUID(), requestId: randomUUID() });
 
 test("weekly volume respects partial dates, baseline, missing results, group counts and future weeks", () => {
@@ -212,7 +241,7 @@ test("annual plans on a populated disposable database", async t => {
     "20260923130000_athlete_dive_family_override", "20261002120000_actual_dive_corrections",
     "20261005130000_actual_dive_name_corrections", "20260902210000_planning_events",
     "20260911170000_link_sessions_to_planning_events", "20260923150000_athlete_session_absences",
-    "20260928120000_competition_dive_confidence", "20261013160000_cancel_training_sessions",
+    "20260917170000_golden_repetitions", "20260928120000_competition_dive_confidence", "20261013160000_cancel_training_sessions",
     "20261013170000_hide_cancelled_training_from_calendars",
     "20261021130000_remove_training_session_focus"]) {
     await db.exec(sql("prisma/migrations/" + dir + "/migration.sql"));
@@ -271,6 +300,8 @@ test("annual plans on a populated disposable database", async t => {
   modules["../timezone"] = await import("./timezone");
   modules["./publication-merge"] = await import("./annual-plan/publication-merge");
   modules["./weekly-volume"] = await import("./annual-plan/weekly-volume");
+  modules["./development-data"] = await import("./annual-plan/development-data");
+  modules["./development"] = await import("./annual-plan/development");
   modules["./season"] = await import("./annual-plan/season");
   const api = {} as typeof import("./annual-plan/service");
   runInNewContext(ts.transpileModule(sql("src/lib/annual-plan/service.ts"), {
@@ -287,6 +318,23 @@ test("annual plans on a populated disposable database", async t => {
   const receipts = await Promise.all([save(first), save(first)]);
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal((await read(a)).templateRevision, 1);
+  await t.test("development observations stay outside the draft and within the roster", async () => {
+    const option = (await api.listAnnualPlans()).find(p => p.athleteId === "a")!;
+    const dive = { code:"101A", height:"ONE_METER", platform:null };
+    const item = { kind:"dive", dive, stage:2, note:"Validation" };
+    const before = await api.readAnnualSeason(option);
+    await assert.rejects(api.recordObservation(a,{ kind:"goal",goalId:"absent",unit:"cm",value:11 }));
+    const groupOption = (await api.listAnnualPlans()).find(p => p.planId === group.planId)!;
+    const team = (await api.readAnnualSeason(groupOption)).season.development!.team;
+    assert.equal(team.length,2);
+    await api.recordObservation(a,item);
+    const after = await api.readAnnualSeason(option);
+    assert.equal(after.season.revision,before.season.revision);
+    assert.equal(Object.values(after.season.development!.evidence)[0].history[0].stage,2);
+    await assert.rejects(api.recordObservation(group,item));
+    await assert.rejects(api.recordObservation({ ...a, groupId:"g2" },item));
+    await assert.rejects(api.recordObservation(a,{ ...item,stage:5 }));
+  });
   await t.test("competition rounds, revisions, coach access and source isolation", async () => {
     const athlete = (await api.listAnnualPlans()).find(p => p.athleteId === "a")!;
     const view = async () => (await api.readAnnualCompetitions(athlete,{ block: "block", meet: "meet" })).competition;
@@ -683,6 +731,30 @@ test("annual plans on a populated disposable database", async t => {
     }
   });
 
+  await t.test("individual dive targets are versioned without overwriting validation", async () => {
+    const { planId, groupId, requestId } = fresh();
+    const key = { planId, groupId };
+    await save({ ...key,requestId,action:"create",athleteId:"a",sections:model,goals:[] });
+    const dive = { code:"101A", height:"ONE_METER", platform:null } as const;
+    const target = { dive,target:4,priority:"A",criterion:"",notes:"",
+      milestones:[{ blockId:"block",stage:2,criterion:"" }],meets:[] } as const;
+    const update = (expected:number, dives:unknown[]) => api.changeAnnualSeason({ ...key,requestId:randomUUID(),expected,dives });
+    await api.manageAnnualSeason(key,1,"publish");
+    await assert.rejects(update(1,[target]));
+    await api.manageAnnualSeason(key,1,"unlock");
+    await assert.rejects(update(1,[target,target]));
+    await assert.rejects(update(1,[{ ...target,milestones:[{ blockId:"other",stage:1,criterion:"" }] }]));
+    await update(1,[target,{ ...target,dive:{ ...dive,height:"THREE_METER" } }]);
+    const option = (await api.listAnnualPlans()).find(p => p.planId === planId)!;
+    await api.recordObservation(key,{ kind:"dive",dive,stage:3,note:"Validation" });
+    const data = (await api.readAnnualSeason(option)).season.development!;
+    assert.equal(data.targets.length,2);
+    assert.equal(data.targets[0].milestones[0].stage,2);
+    await update(2,[]);
+    const after = (await api.readAnnualSeason(option)).season.development!;
+    assert.equal(after.targets.length,0);
+    assert.equal(Object.values(after.evidence)[0].history[0].stage,3);
+  });
   await t.test("block aggregates stay bounded across a shared week and 60 linked sessions", async () => {
     const start = "2037-01-01";
     const end = "2037-08-05";

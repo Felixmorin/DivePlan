@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { route } from "@/lib/annual-plan/navigation";
 import type { SeasonUpdate } from "@/lib/annual-plan/contracts";
-import { undoGroupDraft, publishGroupSeason, type Decisions, preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
+import { recordObservation, undoGroupDraft, publishGroupSeason, type Decisions, preparationContext, changeAnnualSeason, manageAnnualSeason, readPublishedSeason } from "@/lib/annual-plan/service";
 
 export async function competitionChoices(groupId: string, start: string, end: string) {
   return (await preparationContext(groupId,start,end)).meets;
@@ -59,5 +59,15 @@ export async function saveSeason(change: SeasonUpdate) {
     const message = error instanceof Error ? error.message : "";
     return { error: /^(Conflit |Période |Objectif |Référence |Semaine |Doublon |Date |Preuve |Évaluation |Plan |Bornes |Rattachement )/.test(message)
       ? message : "Enregistrement impossible. Vérifiez les dates, les objectifs, les références et vos droits." };
+  }
+}
+
+export async function evaluateDevelopment(plan: Identity, item: unknown) {
+  try {
+    await recordObservation(plan,item);
+    return { ok:true };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { ok:false };
   }
 }

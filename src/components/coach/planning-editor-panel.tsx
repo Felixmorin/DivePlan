@@ -32,7 +32,7 @@ type Props = {
 
 function Measurement({ view,goal }: { view:View; goal:Goal }) {
   const today = todayAt(view.season.checkedAt);
-  const { series } = measurements(goal,view.season.results.filter(r => r.date <= today));
+  const { series } = measurements(goal,view.season.results.filter(r => r.date <= today),view.season.development?.measures);
   const latest = series.at(-1);
   return <details open>
     <summary>{latest ? "Dernière mesure · " + latest.value + " " + goal.unit + " · " + date(latest.day) : "Aucune mesure liée"}</summary>
@@ -446,9 +446,9 @@ export function PlanningEditorPanel({ view,panel,navigate,guardRef,committed,unl
         </>;
         return <>
           <div className={styles.card}><div><b>{goal.title || "Nouvel objectif"}</b>
-            <small>{goal.baseline ?? "Départ inconnu"} → {goal.target} {goal.unit} · {labels[goal.status]}</small>
+            <small>{goal.measureMode === "quality" ? goal.indicator ?? "Qualitatif" : (goal.baseline ?? "Départ inconnu")+" → "+goal.target+" "+goal.unit} · {labels[goal.status]}</small>
           </div></div>
-          {kind === "indicator" && <Measurement view={view} goal={goal}/>}
+          {!add && <Measurement view={view} goal={goal}/>}
           <FormGoal value={goal} view={view} id="planning-goal" change={next => {
             setGoal(next);
             touch(true);

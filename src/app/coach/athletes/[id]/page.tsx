@@ -1,3 +1,4 @@
+import { stages } from "@/lib/annual-plan/development";
 import { AthleteWellnessTrends } from "@/components/coach/athlete-wellness-trends";
 import { getCompetitionConfidence } from "@/lib/competition-confidence";
 import { getAthleteHistory, type HistoryParams, type AthleteHistoryPage } from "@/lib/athlete-history";
@@ -32,6 +33,7 @@ import { profileAttendanceRules } from "@/lib/athlete-attendance";
 export const dynamic = "force-dynamic";
 
 type AthleteProfile = {
+  development?:{ code:string; height:string; stage:number; day:string; note:string }[];
   id: string;
   firstName: string;
   lastName: string;
@@ -127,7 +129,16 @@ export default async function AthleteDetailPage({ params, searchParams }: { para
     const poolActual=diveRows.rows.filter(log=>log.sessionId===completion.sessionId).reduce((sum,log)=>sum+log.repetitionsCompleted,0);
     return {id:completion.sessionId,title:completion.title,date:completion.date,status:completion.status,rating:completion.rating,note:completion.note,poolPlanned,poolActual,blocks};
   });
+  const development = activeTab === "competition" ? (await query<NonNullable<AthleteProfile["development"]>[number]>(`
+    SELECT DISTINCT ON (o."diveCode",o.height,o."platformHeight") o."diveCode" AS code,
+      CASE WHEN o.height='ONE_METER' THEN '1 m' WHEN o.height='THREE_METER' THEN '3 m'
+        ELSE o."platformHeight"::text || ' m' END AS height,o.stage,
+      to_char(o."observedAt" AT TIME ZONE 'America/Toronto','YYYY-MM-DD') AS day,o.note
+    FROM "DevelopmentObservation" o JOIN "Coach" c ON c.id=o."coachId" AND c."clubId"=$2
+    WHERE o."athleteId"=$1 AND o.stage IS NOT NULL
+    ORDER BY o."diveCode",o.height,o."platformHeight",o."observedAt" DESC,o.id DESC`,[id,clubId])).rows : [];
   const profile: AthleteProfile = {
+    development,
     id:athlete.id,firstName:athlete.firstName,lastName:athlete.lastName,avatar:athleteAvatarUrl ?? avatarUrlForPage(athlete.avatar),level:athlete.level,active:athlete.active,groupId:athlete.groupId,groupName:athlete.groupName??"Sans groupe",birthDate:athlete.birthDate,
     volume:diveTotalResult.rows[0]?.volume??0,sessionHistory:sessionHistoryRows,
     nextSession:nextSessionRows.rows[0],recentSessions,
@@ -310,7 +321,13 @@ function AthleteDetail({ profile, groups = [], demo = false, activeTab = "overvi
     {profile.confidenceSchemaUnavailable?<p className="athlete-warning">Les évaluations sont temporairement indisponibles. Une migration de la base de données est requise pour les consulter ou en saisir.</p>:<CoachCompetitionEvaluationForm athleteId={profile.id} dives={activeListDives.map(({id,code,height,platformHeight})=>({id,code,height,platformHeight}))}/>}
   </div>;
   const historyTab = <CoachAthleteSessionHistory sessions={historyPage?.sessions ?? profile.sessionHistory} pagination={historyPage} athleteId={profile.id} attendance={profile.attendance} totalVolume={profile.volume} demo={demo}/>;
-  const competitionTab = <CoachCompetitionListsTab athleteId={profile.id} lists={profile.competitionLists} dives={profile.competitionDives.map((dive)=>({...dive,athleteEvaluation:profile.competitionConfidence.filter((item)=>item.competitionDiveId===dive.id&&item.evaluator==="ATHLETE").sort((a,b)=>b.evaluatedAt.localeCompare(a.evaluatedAt))[0]?.rating??null}))} demo={demo}/>;
+  const competitionTab = <>
+    {!!profile.development?.length && <section id="development" className="mb-4 rounded-lg border bg-white p-3">
+      <h2 className="font-bold">Progression réelle des plongeons</h2>
+      {profile.development.map(r => <p key={r.code+r.height} className="border-t py-1 text-sm">
+        <b>{r.code} · {r.height}</b> · {stages[r.stage]} · {r.day} {r.note}</p>)}
+    </section>}
+    <CoachCompetitionListsTab athleteId={profile.id} lists={profile.competitionLists} dives={profile.competitionDives.map((dive)=>({...dive,athleteEvaluation:profile.competitionConfidence.filter((item)=>item.competitionDiveId===dive.id&&item.evaluator==="ATHLETE").sort((a,b)=>b.evaluatedAt.localeCompare(a.evaluatedAt))[0]?.rating??null}))} demo={demo}/></>;
 
   return <CoachShell active="Athletes">
     <div className="athlete-dashboard">

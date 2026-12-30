@@ -14,6 +14,7 @@ type Session = {
 // One batch per kind of external reference, even for a group publication.
 // Historical IDs are evidence of the plan, not authorization to load live data.
 export async function sources(tx: Tx, scope: Scope, plans: SourcePlan[], readAthlete?: string | null) {
+  if (plans.some(p => !p.athleteId && p.sections.dives)) throw new Error("Plongeons individuels uniquement.");
   const slots = plans.flatMap(p => p.sections.slots ?? []);
   const events = new Set(plans.flatMap(p => p.sections.competitions ?? []));
   const sessions = new Set<string>();

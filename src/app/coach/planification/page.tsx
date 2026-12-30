@@ -41,7 +41,7 @@ export default async function PlanificationPage({ searchParams }: { searchParams
   const view = params.tab === "competitions" ? { ...await readAnnualCompetitions(plan, params), season: undefined, metrics: undefined }
     : params.tab === "week" ? { ...await readAnnualWeek(plan, params), season: undefined, metrics: undefined }
     : params.tab === "block" ? { ...await readAnnualBlock(plan, params), season: undefined }
-    : params.tab === "season" ? { ...await readAnnualSeason(plan), metrics: undefined }
+    : params.tab === "season" ? { ...await readAnnualSeason(plan, params.section === "development"), metrics: undefined }
     : { ...await readAnnualStructure(plan), season: undefined, metrics: undefined };
   const { structure, from } = view;
   const { tab, week, block } = navigation(structure, from, params);

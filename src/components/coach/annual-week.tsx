@@ -53,6 +53,14 @@ function SlotForm({ slot, data, submit }: { slot: Slot; data: Calendar; submit: 
       equipment: text(f, "equipment").split(",").map(s => s.trim()).filter(Boolean), content: text(f, "content"), ...ref
     } });
   }}>
+    {!!data.priorities?.length && <details><summary>Suggestions du bloc</summary>
+      {data.priorities.map(p => <button type="button" key={p} onClick={e => {
+        const field = e.currentTarget.form?.elements.namedItem("content");
+        if (field instanceof HTMLTextAreaElement) {
+          field.value = [field.value,p].filter(Boolean).join(" · ").slice(0,field.maxLength);
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+      }}>+ {p}</button>)}</details>}
     <h2>{row ? "Modifier" : "Ajouter"} · {label(slot.date)} · {slot.position}</h2>
     {data.restrictions.filter(r => date >= r.start && date <= r.end).map(r => <p key={r.id}>
       {r.status} · {r.instruction} · Les modifications nécessitent une réévaluation.
@@ -287,6 +295,7 @@ export function AnnualWeek({ data, plan, state }: Props & { options: PlanOption[
       </aside>}
     </div>
     <section className={css.goals}>
+      {!!data.priorities?.length && <p>Orientations du bloc · {data.priorities.join(" · ")}</p>}
       <div className={css.bar}><h2>Objectifs hebdomadaires</h2>
         <Button onClick={() => edit({ kind: "goal" })}>+ Objectif {individual ? "personnel" : "commun"}</Button></div>
       {!personal.length && !(individual && data.common.length) && <p>Aucun objectif cette semaine.</p>}

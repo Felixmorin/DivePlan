@@ -54,6 +54,8 @@ export function AnnualBlock({ plan, data, week }: Props) {
     <div className={styles.stats}>
       {stats.map(([title, n]) => <div key={title}>{title}<strong>{value(n)}</strong></div>)}
     </div>
+    {!!data.priorities?.length && <details open><summary>Priorités et jalons du bloc</summary>
+      {data.priorities.map(p => <p key={p}>{p}</p>)}</details>}
     <p>{data.start} – {data.end} · Séances liées et évaluations de fin de séance · Lecture du{" "}
       {new Intl.DateTimeFormat("fr-CA", { timeZone: "America/Toronto", dateStyle: "short", timeStyle: "short" })
         .format(new Date(data.checkedAt))} · v{data.revision}

@@ -10,15 +10,36 @@ const period = { id, name: label, start: day, end: day };
 const trainingPeriod = {
   ...period, objective: z.string().max(200).optional(), priorities: z.array(label).max(200).optional()
 };
+const stage = z.int().min(1).max(4);
+const diveIdentity = z.strictObject({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9.-]{1,12}$/),
+  height: z.enum(["ONE_METER","THREE_METER","PLATFORM"]),
+  platform: z.union([z.literal(5),z.literal(7.5),z.literal(10)]).nullable()
+}).refine(d => (d.height === "PLATFORM") === (d.platform !== null), "Hauteur invalide.");
+export const observation = z.discriminatedUnion("kind", [
+  z.strictObject({ kind:z.literal("goal"), goalId:id, unit:label, value:z.number() }),
+  z.strictObject({ kind:z.literal("dive"), dive:diveIdentity, stage, note:z.string().max(2000) })
+]);
+const dives = z.array(z.strictObject({
+  dive:diveIdentity, target:stage, priority:z.enum(["A","B","C"]), criterion:z.string().max(500),
+  notes:z.string().max(3000), deadline:day.optional(),
+  milestones:z.array(z.strictObject({ blockId:id, stage, criterion:z.string().max(500) })).max(500),
+  meets:z.array(z.strictObject({ eventId:id, listId:id.optional(), deadline:day, stage })).max(100)
+})).max(500);
+const axes = z.array(z.strictObject({
+  id, name:label, kind:z.enum(["physical","technical"]), goalIds:z.array(id).max(250),
+  cells:z.array(z.strictObject({ id, focus:z.enum(["Développer","Maintenir","Acquérir","Consolider","Raffiner"]) })).max(500)
+})).max(150);
 const block = z.strictObject({
   ...trainingPeriod, type: label.optional(), phases: z.array(z.strictObject(trainingPeriod)).max(200)
 });
 const structure = z.strictObject({
   name: label, start: day, end: day, weekStartsOn: z.union([z.literal(0), z.literal(1)]),
   periods: z.array(z.strictObject(trainingPeriod)).max(500).optional(),
-  draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)
+  axes: axes.optional(), draft: z.boolean().optional(), preparation: preparation.optional(), blocks: z.array(block).max(500)
 });
 const goal = z.strictObject({
+  measureMode:z.enum(["quantity","maintain","quality"]).optional(),
   id, title: label, description: z.string().max(2000).optional(), indicator: z.string().max(200).optional(),
   measurementSource: label.optional(), frequency: label.optional(),
   priority: z.enum(["A", "B", "C"]).optional(), domain: label.optional(), category: z.enum(["TECHNICAL", "PHYSICAL", "TACTICAL", "MENTAL"]),
@@ -47,12 +68,15 @@ export const sections = z.strictObject({
   })).max(1000),
   strength: z.array(z.strictObject({ week: day, focus: label })).max(1000),
   slots: z.array(slot).max(2000),
-  commonGoals: goals, portrait: portrait.optional()
+  dives: dives.optional(), commonGoals: goals, portrait: portrait.optional()
 });
+export function diveKey(d: z.infer<typeof diveIdentity>) {
+  return [d.code,d.height,d.platform].join("/");
+}
 export type Sections = z.infer<typeof sections>;
 export type Goals = z.infer<typeof goals>;
-export type Section = Exclude<keyof Sections, "portrait">;
-export const keys = Object.keys(sections.shape).filter(k => k !== "portrait") as Section[];
+export type Section = Exclude<keyof Sections, "portrait" | "dives">;
+export const keys = Object.keys(sections.shape).filter(k => k !== "portrait" && k !== "dives") as Section[];
 
 function change<T extends z.ZodType>(schema: T) {
   return z.discriminatedUnion("mode", [
@@ -61,7 +85,7 @@ function change<T extends z.ZodType>(schema: T) {
   ]).optional();
 }
 const changes = z.strictObject({
-  structure: change(structure), competitions: change(sections.shape.competitions),
+  dives: z.strictObject({ mode:z.literal("CUSTOM"), value:dives }).optional(), structure: change(structure), competitions: change(sections.shape.competitions),
   volumes: change(sections.shape.volumes), strength: change(sections.shape.strength),
   slots: change(sections.shape.slots)
 });
@@ -72,9 +96,9 @@ export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
-  requestId: uuid, expected: version, expectedPublication: version.nullable().optional(), structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
+  dives: dives.optional(), requestId: uuid, expected: version, expectedPublication: version.nullable().optional(), structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
   volumes: sections.shape.volumes.optional(), strength: sections.shape.strength.optional()
-}).refine(c => c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
+}).refine(c => c.dives || c.structure || c.goals || c.competitions || c.volumes || c.strength, "Modification vide.");
 export type SeasonUpdate = z.infer<typeof seasonUpdate>;
 export const publication = z.strictObject({
   ...base, action: z.literal("publish"), expected: version.or(z.literal(0)), sections,
@@ -95,6 +119,7 @@ const localSections = sections.partial();
 export function resolve(local: Partial<Sections>, model?: Sections) {
   // The template was parsed once on input. Only validate the sparse delta
   // for each participant of a collective publication.
+  if (model?.dives) throw new Error("Plongeons individuels uniquement.");
   const data = model ? { ...model, ...localSections.parse(local) } : sections.parse(local);
   const modes = Object.fromEntries(keys.map(key => [key, key in local ? "CUSTOM" : "INHERITED"]));
   return { data, modes };
@@ -191,6 +216,24 @@ export function validate(data: Sections, personal: Goals, effectiveFrom: string)
     const w = weeks.get(g.week ?? "");
     if (g.due < season.start || g.due > season.end || (g.blockId && !b) || (g.week && !w)
       || (b && w && (w.end < b.start || w.start > b.end))) throw new Error("Objectif hors contexte.");
+  }
+  const blocks = new Map(season.blocks.map(b => [b.id,b]));
+  unique(data.dives?.map(d => diveKey(d.dive)) ?? []);
+  for (const d of data.dives ?? []) {
+    unique(d.milestones.map(m => m.blockId));
+    unique(d.meets.map(m => m.eventId));
+    if (d.milestones.some(m => !blocks.has(m.blockId))) throw new Error("Bloc inconnu.");
+    if (d.milestones.some(m => blocks.get(m.blockId)!.end < effectiveFrom)) throw new Error("Bloc associé à un plongeon.");
+    if ([d.deadline,...d.meets.map(m => m.deadline)].some(date => date && (date < effectiveFrom || date > season.end)))
+      throw new Error("Date de validation hors saison.");
+  }
+  unique(season.axes?.map(a => a.id) ?? []);
+  for (const axis of season.axes ?? []) {
+    unique(axis.cells.map(c => c.id));
+    if (axis.cells.some(c => !blocks.has(c.id) || (axis.kind === "physical") !== ["Développer","Maintenir"].includes(c.focus)))
+      throw new Error("Bloc ou orientation incompatible.");
+    unique(axis.goalIds);
+    if (axis.goalIds.some(id => !all.some(g => g.id === id))) throw new Error("Objectif associé à un axe.");
   }
   unique(slots.map(s => s.id));
   unique(slots.map(s => s.date + s.position));

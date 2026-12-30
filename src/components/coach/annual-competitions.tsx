@@ -189,7 +189,7 @@ function EntryView({ plan, data, detail }: Props & { detail: Detail }) {
         })}
         <label>Notes mentales<textarea name="mental" defaultValue={review?.mental ?? ""} /></label>
         <label>Notes tactiques<textarea name="tactics" defaultValue={review?.tactics ?? ""} /></label>
-      </> : <SheetEditor entry={entry} detail={detail} current={editor === "goal" ? goal : result} planning={editor === "goal"} />}
+      </> : <SheetEditor data={data} entry={entry} detail={detail} current={editor === "goal" ? goal : result} planning={editor === "goal"} />}
       <label className="flex items-center gap-2"><input type="checkbox" name="confirmed" required />
         Je confirme l’épreuve, la ronde et les données de cette version.</label>
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>Valider et historiser</Button>
@@ -203,8 +203,8 @@ function Amount({ label,name,value,required }: { label: string; name: string; va
   return <label>{label}<input type="number" min={0} step="any" name={name} required={required} defaultValue={value ?? ""} /></label>;
 }
 
-function SheetEditor({ detail, current, planning, entry }: {
-  detail: Detail; current?: Round; planning: boolean; entry?: Entry;
+function SheetEditor({ data, detail, current, planning, entry }: {
+  data:Props["data"]; detail: Detail; current?: Round; planning: boolean; entry?: Entry;
 }) {
   const [text, setText] = useState(sheet(current?.dives ?? []));
   const [replay, setReplay] = useState("");
@@ -231,6 +231,12 @@ function SheetEditor({ detail, current, planning, entry }: {
         <Amount label={planning ? "Cible totale" : "Total de la feuille"} name="total" value={current?.total} />
       </div>
       {planning && <p>Points cibles = DD × note moyenne cible × facteur documenté. Sans facteur, saisir les points cibles ou laisser vide.</p>}
+      {planning && !!data.targets?.length && <details open>
+        <summary>Plongeons du plan et remplaçants possibles</summary>
+        {data.targets.map(({ dive, planned, stage, gap }) => <p key={dive.code+dive.height+dive.platform}>
+          {dive.code} · {dive.platform ?? (dive.height === "ONE_METER" ? 1 : 3)} m · {planned ? "Ciblé" : "Remplaçant"}
+          {" · "}{stage === 4 ? "Prêt" : "Validation requise"} · {gap}</p>)}
+      </details>}
       {planning && !!detail.lists.length && <label>Reprendre une liste de l’athlète
         <select value="" onChange={e => {
           const list = detail.lists[Number(e.target.value)];

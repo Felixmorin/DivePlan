@@ -24,3 +24,7 @@ const ddByHeight: Record<string, Partial<Record<CompetitionHeight, number>>> = {
 export function worldAquaticsDifficulty(code: string, height: CompetitionHeight): number | null {
   return ddByHeight[code.replace(/\s/g, "").toUpperCase()]?.[height] ?? null;
 }
+
+export function libraryCodes(height: CompetitionHeight) {
+  return Object.keys(ddByHeight).filter(code => ddByHeight[code][height] != null);
+}

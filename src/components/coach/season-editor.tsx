@@ -40,7 +40,7 @@ export function FormGoal({ value, change, view, id }: {
   const { season, state } = view;
   function field(key: "title"|"unit"|"due"|"baseline"|"target"|"evidence", text: string, type = "text") {
     const numeric = type === "number";
-    return <label>{text}<input type={type} name={key} required={key !== "baseline" && key !== "evidence"}
+    return <label>{text}<input type={type} name={key} required={key !== "baseline" && key !== "evidence" && !(value.measureMode === "quality" && (key === "unit" || key === "target"))}
       min={key === "due" ? season.planned.start : undefined} max={key === "due" ? season.planned.end : undefined}
       maxLength={200} step={numeric ? "any" : undefined} defaultValue={value[key] ?? ""}/></label>;
   }
@@ -51,8 +51,9 @@ export function FormGoal({ value, change, view, id }: {
   function readGoal(form: HTMLFormElement) {
     const data = new FormData(form);
     const str = (name: string) => String(data.get(name) ?? "").trim();
-    const next: Goal = { ...value, title: str("title"), target: Number(str("target")), unit: str("unit"),
+    const next: Goal = { ...value, title: str("title"), target: Number(str("target") || value.target), unit: str("unit") || (str("measureMode") === "quality" ? "Qualitatif" : ""),
       due: str("due"), baseline: str("baseline") ? Number(str("baseline")) : null,
+      measureMode: (str("measureMode") || "quantity") as Goal["measureMode"],
       category: str("category") as Goal["category"], status: str("status") as Goal["status"] };
     for (const key of ["description","indicator","domain","measurementSource","frequency"] as const) {
       if (str(key)) next[key] = str(key);
@@ -86,12 +87,13 @@ export function FormGoal({ value, change, view, id }: {
     <div className={styles.pair}>
       {choices("kind","Type",{ "": "Non précisé", ...goalKinds },value.kind)}
       {choices("category","Catégorie",disciplines,value.category)}
-      {field("baseline","Départ","number")}{field("target","Cible","number")}
-      {field("unit","Unité")}{field("due","Échéance","date")}
+      {value.measureMode !== "quality" && <>{field("baseline","Départ","number")}{field("target","Cible","number")}</>}
+      {value.measureMode !== "quality" && field("unit","Unité")}{field("due","Échéance","date")}
     </div>
     {choices("blockId","Bloc",{ "": "Toute la saison", ...Object.fromEntries(season.blocks.map(b => [b.id,b.name])) },value.blockId)}
     {choices("competitionId","Compétition",{ "": "Aucune", ...Object.fromEntries(season.meets.map(e => [e.id,e.title + " · " + date(e.date)])) },value.competitionId)}
     {choices("week","Semaine",{ "": "Toutes", ...Object.fromEntries(state.weeks.map(w => [w.start,"S" + w.number + " · " + range(w)])) },value.week)}
+    {choices("measureMode","Mesure",{ quantity:"Amélioration",maintain:"Maintien",quality:"Qualitatif" },value.measureMode ?? "quantity")}
     {choices("status","Statut",labels,value.status)}
     <label>Preuve de réalisation<textarea name="evidence" maxLength={2000} defaultValue={value.evidence}
       placeholder="Requise si atteint sans évaluation"/></label>

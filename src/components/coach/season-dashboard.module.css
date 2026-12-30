@@ -240,3 +240,12 @@
   .summary > * { min-width:0; max-width:100% }
   .selected div:last-child a:last-child { padding:6px 10px }
 }
+
+:global([data-development]) .nav { margin:6px 0; gap:10px }
+:global([data-development]) .nav button { min-height:35px; border-radius:6px 6px 0 0; font-size:15px }
+:global([data-development]) .nav [aria-current] { background:var(--mint) }
+
+@media (max-width:760px) {
+  :global([data-development]) .nav { flex-wrap:nowrap; overflow-x:auto; gap:2px }
+  :global([data-development]) .nav button { padding-inline:10px; font-size:14px; gap:6px }
+}

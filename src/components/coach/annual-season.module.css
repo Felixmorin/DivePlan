@@ -1093,3 +1093,24 @@ dialog.groupDialog::backdrop { background:rgb(42 55 72 / 42%); animation:dim 180
   .season .canvas .titleLine { row-gap:8px }
   .season .canvas .titleLine .affected { max-width:100% }
 }
+
+.season[data-development] { padding-inline:clamp(10px,1.45vw,24px); padding-bottom:12px }
+.season[data-development] .canvas { min-width:0 }
+.season[data-development] .titleLine { margin-block:10px 0; padding-block:0 }
+.season[data-development] .titleLine h1 { font-size:26px }
+.season[data-development] .header { gap:10px }
+.season[data-development] .picker { height:36px; min-height:36px }
+.season[data-development] .tabs { margin-top:0 }
+.season[data-development] .tabs a { min-height:38px }
+@media(max-width:760px) {
+  .season[data-development] .header { gap:6px }
+}
+
+@media(max-width:760px) {
+  .season[data-development] .canvas .header { flex-wrap:wrap }
+  .season[data-development] .canvas .header .picker { min-width:0; flex:1 1 45%; padding-inline:6px }
+  .season[data-development] .canvas .tabs { flex:1 0 100%; overflow:auto; min-width:0 }
+  .season[data-development] .canvas .titleLine { flex-wrap:wrap; gap:6px }
+  .season[data-development] .canvas .titleLine h1 { font-size:21px }
+  .season[data-development] .canvas .titleLine .actions { max-width:100%; flex-wrap:wrap }
+}

@@ -8,7 +8,7 @@ import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
 import { TrainingHistory } from "./season-volume";
-import { GoalsAndResults } from "./season-summary";
+import { Development } from "./development";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Check, Download, Plus, Trash2, Users } from "lucide-react";
@@ -63,6 +63,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
   const source = options.find(p => p.planId === plan.templateId);
   const { week, block } = state;
   const router = useRouter();
+  const section = useSearchParams().get("section");
   const same = options.filter(p => p.start === plan.start && p.end === plan.end);
   const owners = new Map<string, PlanOption>();
   for (const option of [plan,...same.filter(p => p.groupId === plan.groupId), ...same, ...options]) {
@@ -76,7 +77,7 @@ function Toolbar({ view, show, request }: { view: Props; request:(action:()=>voi
   }
   function select(id: string) {
     const target = options.find(p => p.planId === id);
-    if (target && target.planId !== plan.planId) request(() => router.push(planHref(target,"season",week.number,block?.id), { scroll:false }));
+    if (target && target.planId !== plan.planId) request(() => router.push(planHref(target,"season",week.number,block?.id)+(section === "development" ? "&section=development" : ""), { scroll:false }));
   }
   return <>
     <header className={styles.header}>
@@ -104,6 +105,7 @@ export function SeasonView(props: Props) {
   const editing = editingPlan === plan.planId;
   const [zoom,setZoom] = useState("Année");
   const params = useSearchParams();
+  const router = useRouter();
   const tab = Math.max(0,seasonSections.indexOf(params.get("section") ?? ""));
   function switchTab(i:number) {
     if (tab === i) return;
@@ -112,7 +114,8 @@ export function SeasonView(props: Props) {
       const url = new URL(location.href);
       if (i) url.searchParams.set("section",seasonSections[i]);
       else url.searchParams.delete("section");
-      window.history.pushState(null,"",url);
+      if (i === 1 && !season.development) router.push(url.pathname+url.search,{scroll:false});
+      else window.history.pushState(null,"",url);
     };
     if (guard.current) guard.current(visit);
     else visit();
@@ -181,7 +184,7 @@ export function SeasonView(props: Props) {
   function edit(b: SeasonBlock, phase?: Phase) {
     show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
   }
-  return <div className={styles.season} data-panel={!!panel} onClickCapture={e => {
+  return <div className={styles.season} data-development={tab === 1 || undefined} data-panel={!!panel} onClickCapture={e => {
     const link = (e.target as Element).closest("a[href]");
     if (!guard.current || !(link instanceof HTMLAnchorElement) || link.target || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
@@ -262,7 +265,9 @@ export function SeasonView(props: Props) {
       <Checks view={view} show={show} blocked={!published && blockedRevision === season.revision}
         review={() => display("publish")} unavailable={unavailable}/>
     </>}
-    {tab === 1 && <GoalsAndResults view={props} locked={!open || pending} show={show}/>}
+    {tab === 1 && !season.development && <p role="status">Chargement du développement…</p>}
+    {tab === 1 && season.development && <Development key={plan.planId+"-"+season.revision} view={props} locked={!open || pending || !!panel}
+      show={show} options={options}/>}
     {tab === 4 && <Reports view={view} show={show}/>}
     {tab === 3 && <section className={styles.logistics}>
       {tooltip}
