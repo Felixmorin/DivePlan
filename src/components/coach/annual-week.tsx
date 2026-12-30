@@ -2,8 +2,9 @@
 
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useDraftNotice } from "./use-season-editor";
+import { useToast } from "@/components/ui/toast-provider";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, Plus, X, Clock, Pencil, EllipsisVertical, Zap, Bed, Users, Search, AlertCircle, ChevronDown, Target, MoreHorizontal } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Plus, X, Clock, Pencil, EllipsisVertical, Zap, Bed, Users, Search, AlertCircle, ChevronDown, Target, MoreHorizontal, Waves, Dumbbell, CircleCheck } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { Button } from "@/components/ui/button";
 import { editWeek } from "@/app/coach/planification/week-actions";
@@ -299,6 +300,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
   const { week, slots, total, restrictions } = data;
   const router = useRouter();
   const recorded = useDraftNotice();
+  const { notify } = useToast();
   const modal = useRef<HTMLDialogElement>(null);
   const [metrics, showMetrics] = useState(false);
   const [query,setQuery] = useState("");
@@ -360,6 +362,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
       }
       modal.current?.close();
       if (!plan.athleteId && command.change.kind !== "assign") recorded(command,!answer.result.eventId && command.change.kind !== "prepare" && !(command.change.kind === "copy" && command.change.drafts));
+      if (plan.athleteId && command.change.kind === "save") notify("Séance enregistrée.", "success");
       if (command.change.kind === "assign") {
         const destination = options.find(p => p.planId === command.planId);
         if (destination) router.push(planHref(destination,"week",week.number));
@@ -392,8 +395,11 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
   const distributed = applicable.reduce((sum,r) => sum + (r.adjusted ?? 0),0);
   const missing = applicable.filter(r => (!focusOf(r.slot) && !r.slot.objectives?.length) ||
     r.adjusted == null && r.slot.duration > (r.slot.dryland ?? 0));
+  const defined = applicable.length - missing.length;
+  const percent = applicable.length ? Math.round(100 * defined / applicable.length) : 0;
+  const planned = applicable.length > 0 && !missing.length;
+  const sessionsLabel = (n:number) => n === 1 ? "séance définie" : "séances définies";
   const excess = data.target == null ? 0 : distributed - data.target;
-  const incomplete = (n:number) => n+" séance"+(n === 1 ? "" : "s")+" à compléter";
   function details() {
     showTracking(true);
     requestAnimationFrame(() => trackingPanel.current?.scrollIntoView({block:"start"}));
@@ -492,20 +498,29 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
     </div>}
     <div className={css.panel} data-editing={!!anchor}>
           <div className={css.scroll} role="region" aria-label="Calendrier hebdomadaire" tabIndex={0}>
-            <div className={css.days} style={{gridTemplateColumns:days.map(d => d.rest ? "minmax(4.8rem,.43fr)" : "minmax(10rem,1fr)").join(" ")}}>
+            <div className={css.days} style={{gridTemplateColumns:days.map(d => d.rest ? "minmax(5.25rem,.43fr)" : "minmax(var(--session-width,10rem),1fr)").join(" ")}}>
               {days.map(({date,rows,choices,meets,rules,rest}) => {
                 const canAdd = slots.filter(r => r.slot.date === date).length < 2;
-                return <section className={css.day} key={date} aria-label={label(date)} data-rest={rest} data-today={date === data.today}
+                const scheduled = rows.filter(r => r.applicable);
+                const count = scheduled.filter(r => !missing.includes(r)).length;
+                const dayStatus = !count ? "none" : count === scheduled.length ? "full" : "partial";
+                const today = date === data.today;
+                const badge = today && <span className={css.today}>Aujourd’hui</span>;
+                return <section className={css.day} key={date} aria-label={label(date)} data-rest={rest} data-today={today} aria-current={today ? "date" : undefined}
                   onDragOver={e => e.preventDefault()} onDrop={e => {
                     e.preventDefault();
                     if (drag && drag.date !== date && canAdd) move(drag,date);
                     setDrag(undefined);
                   }}>
                   {rest ? <button className={css.rest} title="Ouvrir le jour de repos" onClick={() => expand([...expanded,date])}>
-                    <strong>{short(date)} {Number(date.slice(-2))}</strong><span><Bed size={16}/> Repos</span>
+                    <strong>{short(date)} {Number(date.slice(-2))}</strong>{badge}<span><Bed size={16}/> Repos</span>
                   </button> : <>
                     <header>
-                      <h3>{short(date)} {Number(date.slice(-2))}</h3>
+                      <h3>{short(date)} {Number(date.slice(-2))}
+                        <span className={css.dot} data-state={dayStatus} role="img"
+                          aria-label={scheduled.length ? count+" sur "+scheduled.length+" "+sessionsLabel(scheduled.length) : "Aucune séance prévue"}/>
+                        {badge}
+                      </h3>
                       {canAdd && <button aria-label={"Ajouter une séance "+label(date)} onClick={() => add(date)}><Plus size={17}/></button>}
                     </header>
                     {!rows.length && !choices.length && !meets.length && !rules.length && <button
@@ -519,27 +534,41 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
                       const end = new Date(Date.parse(date+"T"+s.time+"Z")+s.duration*60000).toISOString().slice(11,16);
                       const focus = focusOf(s) || s.objectives?.[0]?.title;
                       const url = match.sessionId ? "/coach/sessions/"+match.sessionId : undefined;
+                      const complete = row.applicable && !missing.includes(row);
+                      const priority = focus ? s.objectives?.find(o => o.title === focus)?.priority ?? rankOf(focus) : undefined;
+                      const dry = s.dryland === s.duration;
+                      const Icon = dry ? Dumbbell : Waves;
+                      const category = dry ? "À sec" : s.dryland ? "Mixte" : "Piscine";
+                      const hasVolume = row.applicable && row.adjusted != null;
+                      const showTags = s.equipment?.length || hasVolume || s.intensity || s.sessionType || adapted;
                       return <article key={s.id} className={css.card} draggable={!url && !s.planningEventId}
                         onDragStart={() => setDrag(s)} onDragEnd={() => setDrag(undefined)}>
                         <div className={css.time}>
                           <Clock size={15}/>{s.time} – {end}
                           <button aria-label={"Actions "+label(date)+" "+s.position} onClick={() => edit({kind:"menu",slot:s})}><EllipsisVertical size={16}/></button>
                         </div>
-                        <button id={"week-slot-"+s.id} className={focus ? css.content : css.empty} onClick={change} disabled={busy}>
-                          {focus ? <>
-                            <strong>{focus}<Pencil size={14}/></strong>
+                        <button id={"week-slot-"+s.id} className={css.content} onClick={change} disabled={busy}
+                          data-empty={!focus && row.applicable} data-priority={row.applicable ? priority : undefined}>
+                          <strong>
+                            <Icon size={19} aria-hidden="true"/>
+                            <span>{focus && <span className={css.sr}>{category} · </span>}{focus || category}</span>
+                            {focus && <Pencil size={14} aria-hidden="true"/>}
+                          </strong>
+                          {showTags ? (
                             <span className={css.tags}>
-                              {s.equipment?.map(v => <span key={v} data-tone="blue">{heights[heightCode(v)] ?? v}</span>)}
-                              {row.applicable && row.adjusted != null && <span>{row.adjusted} plong.</span>}
-                              {s.intensity && <span data-tone={s.intensity === "Élevée" ? "red" : s.intensity === "Modérée" ? "gold" : "mint"}>
-                                <Zap size={14}/> Int. {s.intensity.toLowerCase()}</span>}
+                              {s.equipment?.map(v => <span key={v}>{heights[heightCode(v)] ?? v}</span>)}
+                              {hasVolume && <span>{row.adjusted} plong.</span>}
+                              {s.intensity && <span data-intensity={s.intensity} title={"Intensité "+s.intensity.toLowerCase()}>
+                                <Zap size={14} fill="currentColor" aria-hidden="true"/> Int. {s.intensity.toLowerCase()}</span>}
                               {s.sessionType && <span>{s.sessionType}</span>}
                               {adapted && <span data-tone="purple">Adapté</span>}
-                              {!row.applicable && <span>Retirée</span>}
                             </span>
-                          </> : <><Plus size={16}/> Définir la séance</>}
+                          ) : null}
+                          {!row.applicable ? <span>Retirée</span> : complete ?
+                            <span className={css.defined}>Définie</span> :
+                            <span className={css.define}><Plus size={15}/>{focus ? "Compléter la séance" : "Définir la séance"}</span>}
                         </button>
-                        {url ? <Link className={css.status} href={url}>{states[match.state] ?? "Liée"} ↗</Link> :
+                        {url ? <Link className={css.status} data-state={match.state} href={url}>{states[match.state] ?? "Liée"} ↗</Link> :
                           !["UNLINKED","SCHEDULED"].includes(match.state) && <small>{states[match.state]}</small>}
                         {match.date && match.date !== date && <small>Déplacée au {label(match.date)}</small>}
                       </article>;
@@ -559,16 +588,21 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
               })}
             </div>
           </div>
-      <div className={css.progress}>
-        <strong>{distributed}{data.target != null && " / "+data.target} plongeon{distributed !== 1 && "s"} réparti{distributed !== 1 && "s"}</strong>
-        {data.target != null && data.target>0 && <progress value={Math.min(distributed,data.target)} max={data.target} aria-label="Volume réparti"/>}
+      <div className={css.progress} data-planned={planned}>
+        <div className={css.planning} aria-live="polite">
+          <strong>{defined}/{applicable.length} {sessionsLabel(applicable.length)}</strong>
+          <progress value={defined} max={applicable.length || 1} aria-label="Planification de la semaine"/>
+          <span>{percent} %</span>
+        </div>
+        <strong>{distributed}{data.target != null && " / "+data.target} {distributed === 1 ? "plongeon réparti" : "plongeons répartis"}</strong>
         {excess>0 && <span className={css.warning}>+{excess} au-dessus de la cible</span>}
+        {planned && <span className={css.success}><CircleCheck size={16}/> Semaine planifiée</span>}
         {!!missing.length && <button onClick={() => {
           const slot = missing[0].slot;
           const trigger = document.getElementById("week-slot-"+slot.id);
           trigger?.scrollIntoView({block:"nearest",inline:"nearest"});
           edit({kind:"slot",slot,anchor:trigger?.getBoundingClientRect()});
-        }}>{incomplete(missing.length)}</button>}
+        }}>{missing.length} à compléter</button>}
         <button className={css.more} aria-label="Actions de la semaine" onClick={() => edit({kind:"actions"})}><MoreHorizontal size={19}/></button>
       </div>
     </div>
@@ -595,7 +629,7 @@ export function AnnualWeek({ data, plan, state, options }: Props & { options: Pl
         </div>
       </details>
       <details ref={trackingPanel} open={tracking} onToggle={e => showTracking(e.currentTarget.open)}>
-        <summary><Target size={18}/> Objectifs et suivi<ChevronDown size={18}/></summary>
+        <summary><Target className={css.trackingIcon} size={18}/> Objectifs et suivi<ChevronDown size={18}/></summary>
         <section className={css.goals}>
           <div className={css.head}>
             <h2>Objectifs de la semaine</h2>
