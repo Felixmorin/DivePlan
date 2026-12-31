@@ -9,6 +9,7 @@ import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PGlite } from "@electric-sql/pglite";
 import ts from "typescript";
+import { compareLoad, loadSummary, periodHistory } from "./annual-plan/load";
 import { trainingHistory, summarizeHistory, weeklyVolume } from "./annual-plan/weekly-volume";
 import { breakdown } from "./annual-plan/season";
 import * as preparationTools from "./annual-plan/preparation";
@@ -189,6 +190,13 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   const [groupWeek,targetWeek] = weeklyVolume(groupPlan,model,[
     { ...first,volume:40 },second
   ],[fact],"2027-01-01",recorded,5);
+  const initialData = {...model,slots:[{...first,volume:60}]};
+  const [assigned] = weeklyVolume(groupPlan,initialData,[{...first,volume:40}],[{
+    ...fact,roster:["a","b"]
+  }],"2027-01-01",recorded,5);
+  assert.equal(assigned.initial.dives,120);
+  assert.equal(assigned.current.dives,80);
+  assert.equal(assigned.actual.dives,26);
   assert.equal(groupWeek.current.dives,120);
   assert.equal(groupWeek.actual.dives,26);
   assert.equal(groupWeek.actual.sessions,2);
@@ -213,6 +221,7 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
     { ...recorded[2],dives:null,absences:1 }
   ]);
   assert.equal(missed.actual.sessions,0);
+  assert.ok(missed.reasons.includes("Absence"));
   assert.equal(missed.actual.dives,null);
   const [,future] = weeklyVolume(plan,model,adjusted,[],"2027-01-01",[
     { ...recorded[0],date:second.date }
@@ -221,6 +230,33 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   assert.equal(future.actual.dives,null);
   assert.equal(future.current.dives,null);
   assert.equal(future.initial.dives,50);
+  assert.equal(compareLoad(one,"2027-01-01").status,"En cours");
+  assert.equal(compareLoad(one,"2027-01-01").delta,null);
+  assert.equal(compareLoad(two,"2027-01-01").status,"À venir");
+  assert.equal(compareLoad(one,"2027-01-05").status,"Données partielles");
+  assert.equal(compareLoad(three,"2027-01-30").status,"Données indisponibles");
+  assert.equal(compareLoad({...one,current:{...one.current,dives:0}},"2027-01-05").rate,null);
+  const summary = loadSummary([groupWeek,targetWeek],"2027-01-05");
+  assert.equal(summary.finished.length,1);
+  assert.equal(summary.adjusted,120);
+  assert.equal(summary.actual,26);
+  assert.equal(summary.rate,26/120);
+  assert.equal(summary.sessions,2);
+  assert.equal(loadSummary([one,two,three],"2027-01-01").actual,null);
+  assert.equal(loadSummary([one,two],"2027-01-30").rate,null);
+  assert.equal(loadSummary([zero],"2027-01-05").actual,0);
+  assert.equal(periodHistory([combined],"2027-01-05").months[0].dives,26);
+  assert.equal(periodHistory([two],"2027-01-05").months.length,0);
+  const pool = new Map([["s",{date:first.date,dives:60}],["extra",{date:first.date,dives:15}]]);
+  const [adapted] = weeklyVolume(plan,model,[{...first,volume:15},second],[fact],"2027-01-01",recorded,undefined,pool);
+  assert.equal(adapted.initial.dives,first.volume);
+  assert.equal(adapted.current.dives,30);
+  assert.equal(adapted.current.sessions,2);
+  assert.equal(adapted.sessionsList.length,2);
+  assert.equal(adapted.actual.sessions,2);
+  const [rest] = weeklyVolume(plan,model,[second],[fact],"2027-01-01",[],undefined,pool);
+  assert.equal(rest.current.dives,15);
+  assert.equal(rest.current.sessions,1);
   assert.equal(one.start,plan.effectiveFrom);
   assert.equal(one.initial.hours,1);
   assert.equal(one.current.hours,0.5);
@@ -978,6 +1014,12 @@ test("annual plans on a populated disposable database", async t => {
     const reduced = await metrics();
     assert.equal(reduced.total.initial.volume, 40);
     assert.equal(reduced.total.adjusted.volume, 20);
+    const [charge] = (await api.readAnnualSeason({ ...owner, label:"A", ...model.structure })).season.weekly;
+    assert.equal(charge.initial.dives,40);
+    assert.equal(charge.current.dives,reduced.total.adjusted.volume);
+    assert.equal(charge.adjustments.at(-1)?.after,20);
+    assert.ok(charge.reasons.includes("Blessure"));
+    assert.doesNotMatch(JSON.stringify(charge),/Épaule|Adapter|approved|instruction/);
     const calendar = (await api.readAnnualWeek({ ...owner, label: "A", ...model.structure }, { week: "1" })).calendar;
     assert.equal(calendar.restrictions.length, 2);
     assert.equal(calendar.slots[0].adjusted, 20);

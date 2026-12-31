@@ -41,7 +41,7 @@ export function DashboardHeader({view,show,tab,select}:{tab:number;select:(i:num
       {tabs.map(([name,Icon],i) => <button key={name} aria-current={tab === i ? "page" : undefined}
         onClick={() => select(i)}><Icon/>{name}</button>)}
     </nav>
-    <div className={css.summary}>
+    {tab !== 2 && <div className={css.summary}>
       <button onClick={() => show({kind:"edit",blockId:block?.id})}><Layers/><span>
         <small>Bloc en cours</small><b>{block ? blockName(view,block) : "Aucun bloc en cours"}</b>
         {block ? range(block,false)+" ("+duration(block.start,block.end)+")" : "Consulter les blocs"}</span></button>
@@ -52,7 +52,7 @@ export function DashboardHeader({view,show,tab,select}:{tab:number;select:(i:num
       <button onClick={() => select(1)}><Target/><span>
         <small>Objectifs actifs</small><b>{goals.length} objectif{goals.length !== 1 && "s"}</b>
         <span title={subtitle}>{subtitle || "Voir le développement"}</span></span></button>
-    </div>
+    </div>}
   </>;
 }
 

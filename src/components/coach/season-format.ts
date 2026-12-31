@@ -34,6 +34,10 @@ export function download({ plan, season }: Props) {
     ...season.goals.map(g => [g.title, g.baseline, g.target, g.unit, g.due, labels[g.status], g.kind ? goalKinds[g.kind] : null,
       season.blocks.find(b => b.id === g.blockId)?.name ?? null, season.meets.find(e => e.id === g.competitionId)?.title ?? null])
   ];
+  saveCSV(rows,"DivePlan-" + season.planned.start + "-v" + season.revision + ".csv");
+}
+
+export function saveCSV(rows:(string|number|null)[][],filename:string) {
   function cell(value: string | number | null) {
     const safe = typeof value === "string" && /^[\s]*[=+@-]/.test(value) ? "'" + value : String(value ?? "");
     return '"' + safe.replaceAll('"', '""') + '"';
@@ -41,7 +45,7 @@ export function download({ plan, season }: Props) {
   const csv = rows.map(r => r.map(cell).join(";")).join("\r\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-  link.download = "DivePlan-" + season.planned.start + "-v" + season.revision + ".csv";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

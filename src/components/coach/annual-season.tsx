@@ -7,7 +7,7 @@ import { usePlanningTooltip } from "./planning-element-tooltip";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
-import { TrainingHistory } from "./season-volume";
+import { SeasonLoad } from "./season-load";
 import { Development } from "./development";
 import { GroupPublication, PublicationDialog, type Modal } from "./season-publication";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -88,7 +88,7 @@ function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
   function select(id: string) {
     const target = options.find(p => p.planId === id);
     if (!target || target.planId === plan.planId) return;
-    const suffix = tab === "season" && section === "development" ? "&section=development" : "";
+    const suffix = tab === "season" && (section === "development" || section === "load") ? "&section="+section : "";
     const go = () => router.push(planHref(target,tab,week.number,block?.id)+suffix,{scroll:false});
     if (request) request(go);
     else go();
@@ -210,7 +210,7 @@ export function SeasonView(props: Props) {
   function edit(b: SeasonBlock, phase?: Phase) {
     show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
   }
-  return <div className={styles.season} data-development={tab === 1 || undefined} data-panel={!!panel} onClickCapture={e => {
+  return <div className={styles.season} data-development={tab === 1 || tab === 2 || undefined} data-load={tab === 2 || undefined} data-panel={!!panel} onClickCapture={e => {
     const link = (e.target as Element).closest("a[href]");
     if (!guard.current || !(link instanceof HTMLAnchorElement) || link.target || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
@@ -234,7 +234,7 @@ export function SeasonView(props: Props) {
         <button title={open ? "Verrouiller" : "Déverrouiller"} aria-label={open ? "Verrouiller" : "Déverrouiller"} disabled={unavailable} aria-pressed={!open} onClick={() => { setEditingPlan(undefined);toggle(); }}>
           {open ? <LockOpen/> : <Lock/>}
         </button>
-        <div>
+        {tab !== 2 && <><div>
           <button disabled={!open || pending} aria-expanded={menu === "add"} onClick={() => setMenu(menu === "add" ? undefined : "add")}><Plus/>Ajouter<ChevronDown/></button>
           {menu === "add" && <div className={styles.dropdown} onClick={() => setMenu(undefined)}>
             <button onClick={add}>Bloc</button>
@@ -252,6 +252,7 @@ export function SeasonView(props: Props) {
           try { download(view); notify("Votre plan est prêt"); }
           catch { notify("Export CSV impossible. Réessayez.","error"); }
         }}><Download/></button>
+        </>}
         {!published && !season.archived && <button className={styles.publish} disabled={unavailable}
           onClick={() => display("publish")}><Send/>Publier</button>}
         <div>
@@ -283,10 +284,10 @@ export function SeasonView(props: Props) {
       modal && <PublicationDialog view={props} mode={modal} close={() => display(undefined)}/>}
     <DashboardHeader view={view} tab={tab} select={switchTab} show={show}/>
     </>}
-    {(tab === 0 || tab === 2) && <Timeline key={plan.planId+"-"+season.revision+"-"+inline} editing={inline} zoom={zoom} setZoom={setZoom} view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={tab === 2} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
+    {tab === 0 && <Timeline key={plan.planId+"-"+season.revision+"-"+inline} editing={inline} zoom={zoom} setZoom={setZoom} view={props} athletes={plan.athleteId ? 1 : options.filter(p => p.templateId === plan.planId).length} volumeOnly={false} pick={pick} show={show} selection={selection} editor={editor} preview={draft ?? preview} undo={undo} redo={redo}
       track={() => show({kind:"tracking"})}/>}
     {inline && season.inherited.includes("structure") && <p role="status">La modification de la structure personnalise uniquement le plan de cet athlète.</p>}
-    {tab === 2 && <TrainingHistory history={season.history} group={!plan.athleteId}/>}
+    {tab === 2 && <SeasonLoad key={plan.planId} view={view} show={show} options={options}/>}
     {tab === 0 && <>
       {!inline && selected && <SelectedBlock view={view} block={selected} show={show} selection={inspectBlock}>
         {open && season.inherited.includes("structure") && <p role="status">La modification des blocs personnalise uniquement le plan de cet athlète.</p>}

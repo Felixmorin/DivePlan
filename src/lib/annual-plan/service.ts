@@ -623,7 +623,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
       }
       return { sessions, meets };
     }
-    const events = athleteId ? await history(tx, planId) : [];
+    const events = athleteId ? await history(tx, planId, true) : [];
     const adjustedData = events.length ? { ...data, slots: adjusted(applicable(plan), adjustment(events)) } : data;
     const bySlot = new Map(plan.matches.map(m => [m.slotId, m]));
     const { meets, calendar:eventsCalendar } = await annualCalendar(tx, scope, row, data);
@@ -638,7 +638,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const { annual, blocks } = breakdown(data, current, weeks, from);
     const priorities = new Map(data.structure.preparation?.meets.map(m => [m.eventId,m]));
     const weeklyVolumes = new Map(data.volumes.map(v => [v.week,v.volume]));
-    const sourcesForVolume = [...new Set(plan.matches.flatMap(m => m.sessionId ? [m.sessionId] : []))];
+    const sourcesForVolume = [...new Set(ids)];
     const facts = await blockFacts(tx, scope, athleteId, sourcesForVolume);
     const today = toMontrealDateInputValue(new Date(checkedAt));
     const activity = await trainingHistory(tx, scope, athleteId, data.structure, today);
@@ -652,7 +652,7 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
     const season: Season = {
       development,
       history: summarizeHistory(activity),
-      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize, calendar),
+      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize, calendar, { initialMatches, events }),
       ...await publicationState(tx, planId),
       affected: athleteId ? 0 : followers.filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes, strength:data.strength,
