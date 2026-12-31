@@ -20,11 +20,11 @@ type Activity = {
 // Aggregate assignments first so a shared block is read once per section.
 export async function calendarPoolVolumes(tx: Tx, scope: Scope, athleteId: string | null, period: Period) {
   const { rows } = await tx.query<{
-    id:string; day:string; title:string; context:string; repetitions:number; participants:number;
+    id:string; day:string; title:string; context:string; repetitions:number; participants:string[] | null;
   }>(`
     WITH blocks AS (
       SELECT s.id AS session,s.title,b.id,to_char(s.date AT TIME ZONE 'UTC' AT TIME ZONE $7,'YYYY-MM-DD') AS day,
-        count(DISTINCT a.id) FILTER (WHERE x."athleteId" IS NULL AND c.status::text IS DISTINCT FROM 'SKIPPED')::int AS participants
+        array_agg(DISTINCT a.id) FILTER (WHERE x."athleteId" IS NULL AND c.status::text IS DISTINCT FROM 'SKIPPED') AS participants
       FROM "TrainingSession" s JOIN "TrainingWeek" w ON w.id=s."weekId"
       LEFT JOIN "PlanningEvent" e ON e.id=s."planningEventId"
       JOIN "SessionBlock" b ON b."sessionId"=s.id AND b.type='POOL'
@@ -48,10 +48,15 @@ export async function calendarPoolVolumes(tx: Tx, scope: Scope, athleteId: strin
     JOIN "PoolDive" d ON d."poolSectionId"=p.id
     GROUP BY b.session,b.title,b.day,b.id,b.participants,p.id,p.label,p.height`,
     [scope.clubId,scope.groupId,scope.coachId,athleteId,period.start,period.end,APP_TIME_ZONE]);
-  const sessions = new Map<string,{ date:string; dives:number; title?:string }>();
+  const sessions = new Map<string,{ date:string; dives:number; title?:string; byAthlete?:Map<string,number> }>();
   for (const row of rows) {
-    const dives = row.repetitions * Math.max(1,countPoolContexts(row.context)) * row.participants;
-    sessions.set(row.id,{ date:row.day, title:row.title, dives:(sessions.get(row.id)?.dives ?? 0) + dives });
+    const dives = row.repetitions * Math.max(1,countPoolContexts(row.context));
+    const session = sessions.get(row.id) ?? { date:row.day, title:row.title, dives:0, byAthlete:new Map<string,number>() };
+    for (const id of row.participants ?? []) {
+      session.dives += dives;
+      session.byAthlete!.set(id,(session.byAthlete!.get(id) ?? 0)+dives);
+    }
+    sessions.set(row.id,session);
   }
   return sessions;
 }
@@ -162,6 +167,7 @@ function groupDives(slots: Slot[], participants: Map<string,number | undefined>)
 }
 
 type Context = {
+  collectiveRules?: Map<string,Map<string,number>>;
   initialMatches?: Schedule["matches"];
   events?: Event[];
 };
@@ -169,7 +175,7 @@ type Context = {
 export function weeklyVolume(
   plan: Schedule, original: Sections, adjusted: Slot[], facts: Fact[], today: string,
   history: Activity[] = [], groupSize?: number, calendar: Awaited<ReturnType<typeof calendarPoolVolumes>> = new Map(),
-  { initialMatches, events = [] }: Context = {}
+  { initialMatches, events = [], collectiveRules }: Context = {}
 ) {
   const bySession = new Map(facts.map(f => [f.id,f]));
   const applicable = plan.data.slots.flatMap((slot,i) => {
@@ -234,6 +240,27 @@ export function weeklyVolume(
     } else {
       collective(current,slots,targets.find(v => v.week === week.start)?.volume,currentIds);
     }
+    // Preserve the group schedule and actuals. Subtract each participant's
+    // effective reduction once, and only for the exact approved session.
+    const groupChanges = base.filter(({slot})=>collectiveRules?.has(slotKey(slot)));
+    for (const {slot,match} of groupChanges) {
+      const percentages=collectiveRules!.get(slotKey(slot))!;
+      const fact=match.sessionId ? bySession.get(match.sessionId) : undefined;
+      const source=match.sessionId ? calendar.get(match.sessionId) : undefined;
+      if (fromCalendar && !source) continue;
+      for (const [id,percent] of percentages) {
+        if (source && !source.byAthlete?.has(id)) continue;
+        if (!source && match.sessionId && !fact?.roster?.includes(id)) continue;
+        const dives=source ? source.byAthlete!.get(id)! : slot.volume;
+        if (current.dives==null || dives===0) continue;
+        if (dives==null || (!source && targets.some(t=>t.week===week.start && t.volume!=null))) {
+          current.dives=null;
+          continue;
+        }
+        const decrease=dives-Math.round(dives*(100-percent)/100);
+        current.dives=Math.max(0,current.dives-decrease);
+      }
+    }
     const seen = new Set<string>();
     const done: Fact[] = [];
     let partial = false;
@@ -274,6 +301,7 @@ export function weeklyVolume(
       dives: volumes.length ? volumes.reduce((sum,n) => sum + n,0) : null
     };
     const reasons = new Set<string>();
+    if (groupChanges.length) reasons.add("Adaptations individuelles");
     const previousTarget = original.volumes.find(v => v.week === week.start);
     const newTarget = plan.data.volumes.find(v => v.week === week.start);
     if (previousTarget?.volume !== newTarget?.volume || previousTarget?.sessions !== newTarget?.sessions) {

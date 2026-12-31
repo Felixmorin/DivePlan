@@ -187,6 +187,38 @@ export function trainingSlots(p: Preparation, season: Sections["structure"]): Se
   return slots;
 }
 
+// A date with any linked or personalized session belongs to the weekly editor.
+// Replace only whole days that still match the previous generated pattern.
+export function schedulePreview(data: Pick<Sections,"structure"|"slots">, next: Preparation, from: string) {
+  const { structure, slots } = data;
+  const old = structure.preparation ? trainingSlots(structure.preparation, structure) : [];
+  const proposed = trainingSlots(next, structure);
+  const byDay = (rows: Sections["slots"]) => Map.groupBy(rows, s => s.date);
+  const before = byDay(old);
+  const after = byDay(proposed);
+  const actual = byDay(slots);
+  const result: Sections["slots"] = [];
+  const changed: string[] = [];
+  const preserved: string[] = [];
+  // Compare fields, independently of JSONB key ordering.
+  const signature = (rows: Sections["slots"]) => JSON.stringify(rows.map(s => Object.entries(s)
+    .filter(([,v]) => v !== undefined).sort(([a],[b]) => a.localeCompare(b))));
+  for (const date of [...new Set([...before.keys(),...after.keys(),...actual.keys()])].sort()) {
+    const current = actual.get(date) ?? [];
+    const previous = signature(before.get(date) ?? []);
+    const replacement = after.get(date) ?? [];
+    if (date < from || previous === signature(replacement)) result.push(...current);
+    else if (previous !== signature(current)) {
+      preserved.push(date);
+      result.push(...current);
+    } else {
+      changed.push(date);
+      result.push(...replacement);
+    }
+  }
+  return { slots: result, changed, preserved };
+}
+
 export function checkSelection(c: Configuration) {
   const ids = new Set(c.participants.map(a => a.athleteId));
   for (const meet of c.structure.preparation?.meets ?? []) {

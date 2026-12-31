@@ -3,7 +3,7 @@
 import { DashboardHeader, SelectedBlock, Checks, Reports } from "./season-dashboard";
 
 import { useEffect, useRef, useState } from "react";
-import { usePlanningTooltip } from "./planning-element-tooltip";
+import { SeasonLogistics } from "./season-logistics";
 import { useSeasonEditor } from "./use-season-editor";
 import { available, Inspector } from "./season-inspector";
 import { Lock, LockOpen, Send, MoreHorizontal, Pencil } from "lucide-react";
@@ -88,7 +88,7 @@ function PlanToolbar({ view, show, request, inherited }: ToolbarProps) {
   function select(id: string) {
     const target = options.find(p => p.planId === id);
     if (!target || target.planId === plan.planId) return;
-    const suffix = tab === "season" && (section === "development" || section === "load") ? "&section="+section : "";
+    const suffix = tab === "season" && (section === "development" || section === "load" || section === "logistics") ? "&section="+section : "";
     const go = () => router.push(planHref(target,tab,week.number,block?.id)+suffix,{scroll:false});
     if (request) request(go);
     else go();
@@ -200,17 +200,10 @@ export function SeasonView(props: Props) {
     const free = available(props)[0];
     show({kind:"edit",add:true,start:free?.start,end:free?.end});
   }
-  const { trigger, tooltip } = usePlanningTooltip();
-  const preparation = season.structure.preparation;
-  const meets = tab === 3 ? preparation?.meets.flatMap(meet => {
-    const entry = meet.entries.find(e => e.athleteId === plan.athleteId);
-    if (plan.athleteId && meet.entries.length && !entry) return [];
-    return [{ ...meet, priority: entry?.priority ?? meet.priority }];
-  }) ?? [] : [];
   function edit(b: SeasonBlock, phase?: Phase) {
     show({ kind:"edit", blockId:b.id, phaseId:phase?.id });
   }
-  return <div className={styles.season} data-development={tab === 1 || tab === 2 || undefined} data-load={tab === 2 || undefined} data-panel={!!panel} onClickCapture={e => {
+  return <div className={styles.season} data-development={tab === 1 || tab === 2 || tab === 3 || undefined} data-load={tab === 2 || undefined} data-panel={!!panel} onClickCapture={e => {
     const link = (e.target as Element).closest("a[href]");
     if (!guard.current || !(link instanceof HTMLAnchorElement) || link.target || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
@@ -302,20 +295,7 @@ export function SeasonView(props: Props) {
     {tab === 1 && season.development && <Development key={plan.planId+"-"+season.revision} view={props} locked={!open || pending || !!panel}
       show={show} options={options}/>}
     {tab === 4 && <Reports view={view} show={show}/>}
-    {tab === 3 && <section className={styles.logistics}>
-      {tooltip}
-      <h2>Logistique</h2>
-      {!!preparation?.facilities.length && <p>{preparation.facilities.join(" · ")}</p>}
-      {preparation?.breaks.map((item,i) => <p key={i} tabIndex={0}
-        {...trigger("break-"+i, () => ({ ...item,type:"Logistique" }))}>{item.name} · {item.start} – {item.end}</p>)}
-      {meets.map((m,i) => <p key={i} tabIndex={0}
-        {...trigger("logistics-"+i, () => ({
-          type:"Logistique", name:m.name, start:m.start, end:m.end, priority:m.priority,
-          location:m.eventId ? season.meets.find(event => event.id === m.eventId)?.location : undefined
-        }))}>{m.priority} · {m.name} · {m.start} – {m.end}</p>)}
-      {!preparation?.facilities.length && !preparation?.breaks.length && !meets.length &&
-        <p>Aucune installation, interruption ou compétition prévue.</p>}
-    </section>}
+    {tab === 3 && <SeasonLogistics key={plan.planId+"-"+season.revision} view={view} options={options} show={show}/>}
     </div>
     {panel && <PlanningEditorPanel key={sequence} panel={panel} view={props} guardRef={guard} navigate={navigate}
       busy={pending} committed={remember} unlock={() => toggle()} preview={setDraft}/>}

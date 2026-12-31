@@ -3,7 +3,7 @@ import { blockPriorities } from "./development";
 import { competitionTargets, checkDive, checkTargets, readDevelopment, insertObservation } from "./development-data";
 import { diveKey, observation } from "./contracts";
 
-import { totals as trainingTotals, trainingSlots, preparationError, checkSelection } from "./preparation";
+import { totals as trainingTotals, trainingSlots, schedulePreview, preparationError, checkSelection } from "./preparation";
 import { competitionCommand } from "./competition";
 import { meetCalendar, competitionDetail, appendRound } from "./competition-data";
 import { APP_TIME_ZONE, parseMontrealDateTimeInput, toMontrealDateInputValue } from "../timezone";
@@ -16,8 +16,8 @@ import { blockFacts, blockMetrics } from "./block";
 import { navigation, type Params, type PlanOption } from "./navigation";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  activeRules, staleRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
-  type Event, type Impact, type Schedule
+  concerns, scheduledLoad, activeRules, staleRules, adjusted, adjustment, aggregateWeeks, applicable, constraintContext, decision, slotKey,
+  type Event, type Impact, type Schedule, type Decision
 } from "./constraints";
 import { requireAthlete, requireFullAccessCoach } from "@/lib/current-user";
 import { withTransaction } from "@/lib/db";
@@ -570,12 +570,10 @@ async function annualCalendar(tx: Tx, scope: Scope, row: Revision, data: Section
   const calendar = await meetCalendar(tx, scope, row.athleteId, from, end, preparation?.reference);
   const selected = new Set(data.competitions);
   const excluded = new Set(preparation?.excludedMeetIds);
-  for (const meet of preparation?.meets ?? []) {
-    if (meet.eventId && meet.entries.length && row.athleteId && !meet.entries.some(e => e.athleteId === row.athleteId))
-      excluded.add(meet.eventId);
-  }
   const custom = row.templateId && row.sections.competitions !== undefined;
   const meets = calendar.filter(e => {
+    const entries = preparation?.meets.find(m => m.eventId === e.id)?.entries;
+    if (!custom && row.athleteId && entries?.length && !entries.some(entry => entry.athleteId === row.athleteId)) return false;
     if (selected.has(e.id)) return !e.cancelled && e.type === "COMPETITION" && e.date >= from && e.date <= end;
     return !custom && !excluded.has(e.id) && seasonCompetition(e, from, end);
   });
@@ -648,11 +646,28 @@ export async function readAnnualSeason({ groupId, planId, athleteId }: PlanOptio
       JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
       WHERE a."clubId"=$1 AND a."groupId"=$2 AND a.active`,[scope.clubId,scope.groupId])).rows[0].size;
     const followers = athleteId ? [] : await linkedPlans(tx,scope,planId);
+    const collectiveRules = new Map<string,Map<string,number>>();
+    if (followers.length) {
+      const latest = await latestDecisions(tx,followers.map(p=>p.planId));
+      for (const person of followers) {
+        const rules = adjustment(latest.get(person.planId) ?? []);
+        if (!rules.size) continue;
+        const personal = effectiveSections(resolve(person.sections,person.model).data,person.effectiveFrom);
+        for (const slot of personal.slots) {
+          const key=slotKey(slot);
+          const percentage=rules.get(key);
+          if (!percentage) continue;
+          const people = collectiveRules.get(key) ?? new Map<string,number>();
+          people.set(person.athleteId!,percentage);
+          collectiveRules.set(key,people);
+        }
+      }
+    }
     const development = includeDevelopment ? await readDevelopment(tx,scope,planId,athleteId,followers,data,from,meets) : undefined;
     const season: Season = {
       development,
       history: summarizeHistory(activity),
-      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize, calendar, { initialMatches, events }),
+      weekly: weeklyVolume(plan, original, adjustedData.slots, facts, today, activity.rows, groupSize, calendar, { initialMatches, events, collectiveRules }),
       ...await publicationState(tx, planId),
       affected: athleteId ? 0 : followers.filter(f => impactOf(f,data)).length,
       volumeTargets:data.volumes, strength:data.strength,
@@ -768,6 +783,83 @@ async function blockView(tx:Tx, scope:Scope, row:Stored, plan:Awaited<ReturnType
 
 type Individual = { planId: string; groupId: string; athleteId: string };
 
+async function latestDecisions(tx: Tx, planIds:string[]) {
+  const latest = await tx.query<Pick<Event,"sequence"|"decision"> & {planId:string; previous:Decision["rule"]}>(`
+      SELECT DISTINCT ON ("planId",decision->>'id') "planId",decision,sequence,
+        lead(decision->'rule') OVER (PARTITION BY "planId",decision->>'id' ORDER BY sequence DESC) AS previous
+      FROM "AnnualPlanConstraint" WHERE "planId"=ANY($1::uuid[])
+      ORDER BY "planId",decision->>'id',sequence DESC`,[planIds]);
+    return Map.groupBy(latest.rows, e => e.planId);
+}
+
+// Preserve the calendar's audience and private notes on the server.
+export async function logisticsTarget(input: unknown, revision:number, eventId:string) {
+  const c = context.parse(input);
+  return run(c.groupId,false,async (tx,scope) => {
+    const row=await load(tx,scope,c.planId);
+    if (row.locked || row.archived) throw denied();
+    if (row.revision!==revision) throw conflict();
+    const target=row.athleteId ? "athlete:"+row.athleteId : "group:"+scope.groupId;
+    if (!eventId) return {target,notes:""};
+    const data=resolve(row.sections,row.model).data;
+    const {calendar}=await annualCalendar(tx,scope,row,data);
+    const event=calendar.find(e=>e.id===eventId && !e.cancelled);
+    if (!event) throw denied();
+    const {rows:[source]}=await tx.query<{notes:string|null}>(`
+      SELECT notes FROM "PlanningEvent" WHERE id=$1 AND "clubId"=$2 AND "cancelledAt" IS NULL`,
+      [event.id,scope.clubId]);
+    if (!source) throw conflict();
+    return { target:!event.shared ? target : event.groupId ? "group:"+event.groupId : "club", notes:source.notes ?? "" };
+  });
+}
+
+export async function readLogistics(input: unknown) {
+  const c = context.parse(input);
+  return run(c.groupId,false,async (tx,scope) => {
+    const root = await load(tx,scope,c.planId);
+    const { plan } = await snapshot(tx,scope,root);
+    const { calendar, meets } = await annualCalendar(tx,scope,root,plan.data);
+    const selected = new Set(meets.map(m => m.id));
+    const roster = await tx.query<{ athleteId:string; label:string }>(`
+      SELECT a.id AS "athleteId",concat_ws(' ',u."firstName",u."lastName") AS label
+      FROM "Athlete" a JOIN "User" u ON u.id=a."userId" AND u."clubId"=a."clubId" AND u.role='ATHLETE'
+      WHERE a.active AND a."clubId"=$1 AND a."groupId"=$2 AND ($3::text IS NULL OR a.id=$3)
+      ORDER BY label,a.id`,[scope.clubId,scope.groupId,root.athleteId]);
+    const people = root.athleteId ? [root] : await linkedPlans(tx,scope,c.planId);
+    const resolved = people.map(row => ({
+      ...row, data:effectiveSections(resolve(row.sections,row.model).data,row.effectiveFrom)
+    }));
+    const check = await sources(tx,scope,resolved.map(r => ({...r,sections:r.data})),root.athleteId);
+    const byPlan = await latestDecisions(tx,people.map(p=>p.planId));
+    const persons = resolved.map(row => {
+      const matches = check(row.data,row,"read");
+      const events = (byPlan.get(row.planId) ?? []).sort((a,b) => a.sequence-b.sequence);
+      const cancelled = events.flatMap(e => !e.decision.rule && e.previous ? [e.previous] : []);
+      const schedule = { ...row,matches,weeks:seasonWeeks(row.data.structure) };
+      const stale = new Set(staleRules(schedule,events));
+      const slots = applicable(schedule);
+      const rules = activeRules(events).map(rule => {
+        const approved = new Set(events.find(e => e.decision.id === rule.id)!.decision.approved);
+        const affected = slots.filter(s => approved.has(slotKey(s)));
+        const remaining = events.filter(e => e.decision.id !== rule.id);
+        const before = adjusted(affected,adjustment(remaining));
+        const after = adjusted(affected,adjustment(events));
+        const minutes = (rows: Sections["slots"]) => rows.reduce((sum,s) => sum+s.duration,0);
+        return { rule, stale:stale.has(rule.id), sessions:affected.length,
+          before:scheduledLoad(before), after:scheduledLoad(after), minutes:minutes(after)-minutes(before) };
+      });
+      return { planId:row.planId, athleteId:row.athleteId!, revision:row.revision,
+        label:roster.rows.find(a => a.athleteId === row.athleteId)?.label ?? "Athlète",
+        sequence:events.at(-1)?.sequence ?? 0, locked:row.locked || row.archived,
+        start:row.effectiveFrom,end:row.data.structure.end,rules,cancelled,
+        competitions:row.sections.competitions ?? null,
+        absences:matches.flatMap((m,i) => m.state === "ABSENT" ? [m.date ?? row.data.slots[i].date] : []) };
+    });
+    return { roster:roster.rows, persons, slots:plan.data.slots, start:plan.effectiveFrom,
+      revision:plan.revision, calendar:calendar.filter(m => !m.cancelled).map(m => ({...m,planned:selected.has(m.id)})) };
+  });
+}
+
 async function history(tx: Tx, planId: string, recent = false) {
   const { rows } = await tx.query<Event>(`
     WITH latest AS (
@@ -789,14 +881,14 @@ async function personal(tx: Tx, scope: Scope, c: Individual, recent = false) {
   const row = await load(tx, scope, c.planId);
   if (row.athleteId !== c.athleteId) throw denied();
   const { plan } = await snapshot(tx, scope, row);
-  const events = await history(tx, c.planId, recent);
-  return { plan, events };
+  const events = await history(tx,c.planId,recent);
+  return { plan, events, readOnly: row.locked || row.archived };
 }
 
 async function constraintData(input: unknown, recent: boolean) {
   const c = constraintContext.parse(input);
   return run(c.groupId, false, async (tx, scope) => {
-    const { plan, events } = await personal(tx, scope, c, recent);
+    const { events, plan } = await personal(tx, scope, c, recent);
     const first = plan.revision === 1 ? plan : (await snapshot(tx, scope, await load(tx, scope, c.planId, 1))).plan;
     const weeks = aggregateWeeks(plan, first, events);
     const rules = activeRules(events);
@@ -847,7 +939,30 @@ export async function decideConstraint(input: unknown, confirmation?: string) {
   checkSize(input);
   const c = decision.parse(input);
   return run(c.groupId, confirmation !== undefined, async (tx, scope) => {
-    const { plan, events } = await personal(tx, scope, c);
+    return reviewDecision(tx, scope, c, confirmation);
+  });
+}
+
+export async function decideAdaptations(input: unknown, confirmations?: string[]) {
+  checkSize(input);
+  if (!Array.isArray(input) || !input.length || input.length > 250) throw denied();
+  const commands = input.map(item => decision.parse(item));
+  const first = commands[0];
+  unique(commands.map(c => c.planId));
+  if (commands.some(c => c.groupId !== first.groupId) ||
+      (confirmations && confirmations.length !== commands.length)) throw denied();
+  return run(first.groupId, confirmations !== undefined, async (tx,scope) => {
+    const results = [];
+    for (const [i,c] of commands.entries()) {
+      if (confirmations && typeof confirmations[i] !== "string") throw denied();
+      results.push(await reviewDecision(tx,scope,c,confirmations?.[i]));
+    }
+    return results;
+  });
+}
+
+async function reviewDecision(tx: Tx, scope: Scope, c: Decision, confirmation?: string) {
+    const { plan, events, readOnly } = await personal(tx, scope, c);
     const digest = hash([scope, c, confirmation]);
     if (confirmation !== undefined) {
       const { rows: [receipt] } = await tx.query<{ requestHash: string; sequence: number; impact: { weeks: Impact[] } }>(`
@@ -858,23 +973,34 @@ export async function decideConstraint(input: unknown, confirmation?: string) {
         return { sequence: receipt.sequence, weeks: receipt.impact.weeks, confirmation };
       }
     }
+    if (readOnly) throw denied();
     if (plan.revision !== c.revision || (events.at(-1)?.sequence ?? 0) !== c.sequence) throw conflict();
     const prior = activeRules(events).find(r => r.id === c.id);
     if (!prior && (c.rule === null || c.id !== c.requestId)) throw denied();
     if (c.rule && (c.rule.start < plan.effectiveFrom || c.rule.end > plan.data.structure.end ||
         (c.rule.review && c.rule.review > plan.data.structure.end))) throw new Error("Période hors saison.");
     const period = c.rule;
-    const approved = period ? applicable(plan).filter(s => inside(s.date, period)).map(slotKey) : [];
+    const approved = period ? applicable(plan).filter(s => concerns(s, period)).map(slotKey) : [];
+    if ((period?.position || period?.equipment) && !approved.length)
+      throw new Error("Aucune séance correspondante sur ce plan.");
     const sequence = c.sequence + 1;
     const event: Event = { sequence, revision: plan.revision, createdAt: new Date(),
       decision: { id: c.id, rule: c.rule, approved }, impact: { weeks: [] } };
     const before = aggregateWeeks(plan, plan, events);
     const after = aggregateWeeks(plan, plan, [...events, event]);
     const others = activeRules(events).filter(r => r.id !== c.id);
+    const priorKeys = events.find(e => e.decision.id === c.id)?.decision.approved ?? [];
+    const relevant = new Set([...priorKeys,...approved]);
+    const affected = applicable(plan).filter(s => relevant.has(slotKey(s)));
+    const oldLoad = adjusted(affected, adjustment(events));
+    const newLoad = adjusted(affected, adjustment([...events,event]));
+    const duration = (slots: Sections["slots"], week: {start:string;end:string}) =>
+      slots.reduce((sum,s) => sum+(inside(s.date,week) ? s.duration : 0),0);
     const weeks: Impact[] = after.flatMap((w, i) => {
       if (!(prior && overlap(prior, w)) && !(c.rule && overlap(c.rule, w))) return [];
       const overlaps = others.filter(r => c.rule && overlap(r, c.rule) && overlap(r, w) && overlap(c.rule, w)).length;
-      return [{ number: w.number, start: w.start, end: w.end, before: before[i].adjusted, after: w.adjusted, overlaps }];
+      return [{ number: w.number, start: w.start, end: w.end, before: before[i].adjusted, after: w.adjusted, overlaps,
+        affected:affected.filter(s => inside(s.date,w)).length, minuteDelta:duration(newLoad,w)-duration(oldLoad,w) }];
     });
     const token = hash([scope, c, approved, weeks, plan.matches]);
     if (confirmation !== undefined) {
@@ -886,7 +1012,6 @@ export async function decideConstraint(input: unknown, confirmation?: string) {
         [c.planId, plan.revision, sequence, c.requestId, digest, scope.coachId, event.decision, { weeks }]);
     }
     return { sequence, weeks, confirmation: token };
-  });
 }
 
 async function prepare(tx: Tx, scope: Scope, c: Publication) {
@@ -1141,11 +1266,29 @@ export async function changeAnnualSeason(input: unknown) {
         return additions.length ? { ...b, capabilities:[...existing,...additions.map(r => ({...r,levels:[]}))] } : b;
       }) };
     }
-    const patch = { ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
+    let slots: Sections["slots"] | undefined;
+    if (structure?.preparation) {
+      const current = resolve(row.sections,row.model).data;
+      const prep = structure.preparation;
+      const issue = preparationError(prep, structure);
+      if (issue) throw new Error(issue);
+      const prior = current.structure.preparation;
+      const existing = new Set(prior?.meets.flatMap(m => m.entries.map(e => e.athleteId)));
+      await members(tx,scope,[...new Set(prep.meets.flatMap(m => m.entries.map(e => e.athleteId))
+        .filter(id => !existing.has(id)))]);
+      if (c.applyScheduleFrom) {
+        if (c.applyScheduleFrom <= toMontrealDateInputValue() || c.applyScheduleFrom < row.effectiveFrom ||
+            c.applyScheduleFrom > current.structure.end) throw denied();
+        const result = schedulePreview(current,prep,c.applyScheduleFrom);
+        if (result.changed.length) slots = result.slots.filter(s => s.date >= row.effectiveFrom);
+      }
+    }
+    const patch = { ...(slots && { slots }), ...(competitions && { competitions }), ...(structure && { structure }), ...(volumes && { volumes }), ...(strength && { strength }) };
     const draft = row.athleteId ? await individual(tx,scope,{
       groupId,planId,expected,requestId,action:"edit",goals,changes:{
         ...(dives && { dives:{ mode:"CUSTOM",value:dives } }),
         ...(structure && { structure:{ mode:"CUSTOM",value:structure } }),
+        ...(slots && { slots:{ mode:"CUSTOM",value:slots } }),
         ...(competitions && { competitions:{ mode:"CUSTOM",value:competitions } }),
         ...(volumes && { volumes:{ mode:"CUSTOM",value:volumes } }),
         ...(strength && { strength:{ mode:"CUSTOM",value:strength } })

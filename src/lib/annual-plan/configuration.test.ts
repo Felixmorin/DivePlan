@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { preparation, typicalWeek, emptyPreparation, trainingRows, trainingSlots, totals, checkSelection } from "./preparation";
+import { preparation, typicalWeek, emptyPreparation, trainingRows, trainingSlots, schedulePreview, totals, checkSelection } from "./preparation";
 import { configuration } from "./contracts";
 import { initial, newSession, participant, restore, conflict, type Props } from "../../app/coach/planification/configuration/draft";
 import { copyBlocks, days, gaps, months, structureError } from "../../app/coach/planification/configuration/periods";
@@ -82,6 +82,7 @@ test("recreation seeds only the owner and civil dates, with new IDs and a fresh 
 
 
 test("six steps keep partial portraits, calendar and weekly time across reload", () => {
+
   const current = initial("team", "a");
   const prep = emptyPreparation();
   prep.week[0] = { dry: 45, water: 90 };
@@ -243,4 +244,19 @@ test("un jour de repos reste vide après relecture et seule la séance du lendem
   assert.deepEqual(slots.map(s => s.date), ["2024-01-02", "2024-01-09"]);
   saved.week[0].water = 90;
   assert.equal(preparation.safeParse(saved).success, false);
+});
+
+test("Logistique · seules les dates futures non personnalisées suivent le nouvel horaire", () => {
+  const prep=emptyPreparation();
+  prep.week[0]={dry:60,water:0,start:"08:00"};
+  const slots=trainingSlots(prep,structure);
+  const local=slots.map((s,i)=>i===1 ? {...s,volume:42} : i===2 ? {...s,sessionId:"personal"} : s);
+  const next=structuredClone(prep);
+  next.week[0].start="09:00";
+  const result=schedulePreview({structure:{...structure,preparation:prep},slots:local},next,"2024-01-02");
+  assert.ok(result.changed.length>0);
+  assert.deepEqual(result.slots.slice(0,3),local.slice(0,3));
+  assert.deepEqual(result.preserved,local.slice(1,3).map(s=>s.date));
+  assert.equal(result.slots.at(-1)?.time,"09:00");
+  assert.equal(local.at(-1)?.time,"08:00");
 });

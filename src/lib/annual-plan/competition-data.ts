@@ -7,6 +7,7 @@ import type { CompetitionCommand, Round, Dive } from "./competition";
 
 type Meet = {
   id: string; title: string; location: string | null; date: string; end: string;
+  groupId: string | null; startTime: string; endTime: string | null;
   duration: number | null; type: "COMPETITION" | "CAMP"; competitionType: CompetitionType | null; cancelled: boolean; upcoming: boolean; shared: boolean; visibleAtReference: boolean;
 };
 type Entry = Pick<CompetitionCommand, "discipline" | "apparatus" | "height"> & { id: string };
@@ -16,7 +17,9 @@ const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).di
 
 export async function meetCalendar(tx: Tx, scope: Scope, athleteId: string | null, start: string, end: string, reference?: string) {
   const { rows } = await tx.query<Meet>(`
-    SELECT e.id,e.title,e.location,e.type,e."competitionType",e.duration,e."athleteId" IS NULL AS shared,
+    SELECT e.id,e.title,e.location,e.type,e."competitionType",e.duration,e."groupId",
+      to_char(e."startsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD"T"HH24:MI') AS "startTime",
+      to_char(e."endsAt" AT TIME ZONE 'UTC' AT TIME ZONE $4,'YYYY-MM-DD"T"HH24:MI') AS "endTime",e."athleteId" IS NULL AS shared,
       ($7::date IS NULL OR e."createdAt" < (($7::date+1)::timestamp AT TIME ZONE $4 AT TIME ZONE 'UTC')) AS "visibleAtReference",
       e."cancelledAt" IS NOT NULL AS cancelled,
       e."startsAt" > (clock_timestamp() AT TIME ZONE 'UTC') AS upcoming,

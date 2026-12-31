@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ChevronRight, Download, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "@/components/ui/app-link";
 import { useToast } from "@/components/ui/toast-provider";
 import { planHref, type PlanOption } from "@/lib/annual-plan/navigation";
@@ -35,7 +35,8 @@ export function SeasonLoad({ view, show, options }:Props) {
   const { trigger, tooltip } = usePlanningTooltip();
   const [pending,transition] = useTransition();
   const today = todayAt(season.checkedAt);
-  const [selection,select] = useState("all");
+  const params = useSearchParams();
+  const [selection,select] = useState(params.get("period") ?? "all");
   const [start,setStart] = useState(weekly[0]?.key);
   const [end,setEnd] = useState(weekly.at(-1)?.key);
   const [weekKey,pick] = useState<string>();

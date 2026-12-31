@@ -111,6 +111,7 @@ export const context = z.strictObject({ planId: uuid, groupId: id });
 export const readInput = context.extend({ revision: version.optional() });
 const base = { ...context.shape, requestId: uuid };
 export const seasonUpdate = context.extend({
+  applyScheduleFrom: day.optional(),
   blockPlan:z.strictObject({ id, copy:z.boolean().optional(), ...blockFields }).optional(),
   dives: dives.optional(), requestId: uuid, expected: version, expectedPublication: version.nullable().optional(), structure: structure.optional(), goals: goals.optional(), competitions: sections.shape.competitions.optional(),
   volumes: sections.shape.volumes.optional(), strength: sections.shape.strength.optional()

@@ -4,11 +4,11 @@ import { competitionTypes, genericCompetition } from "@/lib/competition-types";
 import { date, meetDescription, range } from "./season-format";
 import css from "./season-competitions.module.css";
 
-function presentation(meet: Meet) {
+export function presentation(meet: Meet) {
   return meet.competitionType ? competitionTypes[meet.competitionType] ?? genericCompetition : genericCompetition;
 }
 
-function dates(meet: Meet) {
+export function dates(meet: Meet) {
   if (!meet.end || meet.end === meet.date) return date(meet.date,false);
   const sameMonth = meet.end.slice(0,7) === meet.date.slice(0,7);
   return (sameMonth ? Number(meet.date.slice(-2)) : date(meet.date,false)) + " – " + date(meet.end,false);

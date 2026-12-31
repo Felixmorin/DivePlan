@@ -20,6 +20,8 @@ import { awarded, competitionCommand, parseSheet, roundTotal, sameList, reached,
 import * as sources from "./annual-plan/sources";
 
 const sql = (file: string) => readFileSync(file, "utf8");
+import { slotKey } from "./annual-plan/constraints";
+
 const migration = sql("db/migrations/0036_annual_plan.sql") + sql("db/migrations/0037_annual_plan_constraints.sql") + sql("db/migrations/0038_annual_competitions.sql") + sql("db/migrations/0039_annual_plan_deletion.sql") + sql("db/migrations/0040_annual_publication.sql") + sql("db/migrations/0041_planning_competition_type.sql") + sql("db/migrations/0042_development.sql");
 
 test("Bloc · une sélection inversée regroupe les semaines partielles et distingue zéro de l’effacement", () => {
@@ -197,6 +199,17 @@ test("weekly volume respects partial dates, baseline, missing results, group cou
   assert.equal(assigned.initial.dives,120);
   assert.equal(assigned.current.dives,80);
   assert.equal(assigned.actual.dives,26);
+  const session={...first,volume:40};
+  const collectiveRules=new Map([[slotKey(session),new Map([["a",25],["c",100]])]]);
+  const [groupChange]=weeklyVolume({...groupPlan,data:{...groupPlan.data,slots:[session]}},initialData,[session],
+    [{...fact,roster:["a","b"]}],"2027-01-01",recorded,5,new Map(),{collectiveRules});
+  assert.equal(groupChange.initial.dives,120);
+  assert.equal(groupChange.current.dives,70);
+  assert.equal(groupChange.actual.dives,26);
+  const [linkedVolume]=weeklyVolume({...groupPlan,data:{...groupPlan.data,slots:[session]}},initialData,[session],[fact],"2027-01-01",recorded,5,
+    new Map([["s",{date:first.date,dives:150,byAthlete:new Map([["a",100],["b",50]])}]]),{collectiveRules});
+  assert.equal(linkedVolume.current.dives,125);
+  assert.equal(linkedVolume.actual.dives,26);
   assert.equal(groupWeek.current.dives,120);
   assert.equal(groupWeek.actual.dives,26);
   assert.equal(groupWeek.actual.sessions,2);
@@ -416,6 +429,38 @@ test("annual plans on a populated disposable database", async t => {
   const receipts = await Promise.all([save(first), save(first)]);
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal((await read(a)).templateRevision, 1);
+  await t.test("logistics reads only the active roster and reviews a collective decision atomically", async () => {
+    const logistics = await api.readLogistics(group);
+    assert.equal(logistics.persons.length,2);
+    assert.deepEqual([...logistics.persons.map(p=>p.athleteId)].sort(),["a","b"]);
+    await assert.rejects(api.readLogistics({...group,groupId:"g2"}));
+    const commands = logistics.persons.map(p=>{
+      const requestId=randomUUID();
+      return { groupId:group.groupId,planId:p.planId, athleteId:p.athleteId, revision:p.revision,
+        sequence:p.sequence,requestId,id:requestId,
+        rule:{type:"Autre",name:"Fermeture",area:"Piscine",instruction:"Vérifier la disponibilité",
+          status:"Normal",reduction:0,start:"2027-01-04",end:"2027-01-05",review:null} };
+    });
+    assert.ok(logistics.calendar.some(e=>e.id==="meet" && e.planned));
+    assert.ok(!logistics.calendar.some(e=>e.id==="personal" || e.id==="bad"));
+    await assert.rejects(api.logisticsTarget(group,logistics.revision,"personal"));
+    await assert.rejects(api.logisticsTarget(group,logistics.revision+1,"meet"));
+    assert.equal((await api.logisticsTarget(group,logistics.revision,"meet")).target,"group:g");
+    const preview=await api.decideAdaptations(commands);
+    const tokens=preview.map(r=>r.confirmation);
+    await assert.rejects(api.decideAdaptations(commands,[tokens[0],"invalid"]));
+    await assert.rejects(api.decideAdaptations([commands[0],commands[0]]));
+    await assert.rejects(api.decideAdaptations([commands[0],{...commands[1],groupId:"g2"}]));
+    assert.equal((await api.readLogistics(group)).persons[0].sequence,0);
+    await api.decideAdaptations(commands,tokens);
+    await api.decideAdaptations(commands,tokens);
+    const updated=await api.readLogistics(group);
+    assert.ok(updated.persons.every(p=>p.sequence===1 && p.rules.length===1));
+    const cancel=commands.map(c=>({...c,sequence:1,requestId:randomUUID(),rule:null}));
+    const review=await api.decideAdaptations(cancel);
+    await api.decideAdaptations(cancel,review.map(r=>r.confirmation));
+    assert.ok((await api.readLogistics(group)).persons.every(p=>!p.rules.length && p.cancelled.length===1));
+  });
   await t.test("development observations stay outside the draft and within the roster", async () => {
     const option = (await api.listAnnualPlans()).find(p => p.athleteId === "a")!;
     const dive = { code:"101A", height:"ONE_METER", platform:null };
@@ -993,6 +1038,11 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(decide({ ...command, rule: { ...rule, end: "2027-01-13" } }));
     const preview = await decide(command);
     assert.equal(preview.weeks[0].after.volume, 30);
+    assert.equal(preview.weeks[0].affected,1);
+    assert.equal(preview.weeks[0].minuteDelta,0);
+    const selected=await decide({...command,rule:{...rule,position:slot.position}});
+    assert.equal(selected.weeks[0].after.volume,30);
+    await assert.rejects(decide({...command,rule:{...rule,position:"P2"}}));
     await assert.rejects(decide(command, ""));
     await assert.rejects(decide({ ...command, rule: { ...rule, instruction: "Autre" } }, preview.confirmation));
     assert.equal((await inspect()).sequence, 0);
@@ -1007,6 +1057,10 @@ test("annual plans on a populated disposable database", async t => {
     await assert.rejects(decide(rest, stale.confirmation), /Conflit/);
     assert.equal((await inspect()).sequence, 1);
     const apply = async (input: unknown) => decide(input, (await decide(input)).confirmation);
+    const logistics=await api.readLogistics({planId,groupId});
+    assert.equal(logistics.persons[0].rules[0].after.volume,30);
+    assert.equal(logistics.persons[0].rules[0].before.volume,40);
+    await assert.rejects(decide({...rest,sequence:1,rule:{...rule,equipment:"inexistant"}}));
     const stronger = await apply({ ...rest, sequence: 1, rule: { ...rule, reduction: 50 } });
     assert.equal(stronger.weeks[0].overlaps, 1);
     assert.equal(stronger.weeks[0].after.volume, 20);

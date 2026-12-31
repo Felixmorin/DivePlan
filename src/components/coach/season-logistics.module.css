@@ -1,0 +1,128 @@
+.page,.drawer {
+  --line:var(--color-border-strong,#bacbdb);
+  --rule:var(--border,#dce4ed);
+  --action:var(--green,#006f70);
+  color:var(--ink,var(--color-ink));
+  font-size:15px;
+  line-height:1.3;
+  min-width:0;
+}
+.page {display:grid; gap:14px; grid-template-columns:minmax(0,1fr); margin-top:13px;padding-bottom:6px}
+.page .bar,.drawer .bar,.filters,.inputs {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+.page h2,.drawer h2 {font-size:26px; font-weight:780; letter-spacing:-.035em}
+.page h3,.drawer h3 {font-size:20px; font-weight:750; letter-spacing:-.025em; margin:0}
+.page :is(button,a,summary),.drawer :is(button,a,summary) {display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:700; cursor:pointer; min-height:30px}
+.page button:disabled,.drawer button:disabled {opacity:.55; cursor:default}
+.page :focus-visible,.drawer :focus-visible {outline:2px solid var(--action); outline-offset:2px}
+.page button:hover,.drawer button:hover,.page a:hover {color:var(--action);text-decoration:underline}
+.page .primary,.drawer .primary,.page .add summary {
+  background:var(--action);color:white;border-radius:6px;padding:4px 11px;font-size:14px;text-decoration:none
+}
+.page .primary:hover,.drawer .primary:hover,.page .add summary:hover {background:var(--ink,#0b2239)}
+.add {position:relative;z-index:5}
+.page .add summary {min-height:35px;padding-inline:14px;font-size:15px}
+.add>div {position:absolute;top:calc(100% + 5px);right:0;min-width:235px;display:grid;padding:5px;border:1px solid var(--line);border-radius:9px;background:white;box-shadow:0 9px 26px #0b22391c}
+.page .add button {padding:7px 10px;justify-content:flex-start;border-radius:4px}
+.filters {justify-content:flex-start;margin-top:-11px;gap:8px 18px}
+.filters select,.drawer :is(input:not([type=checkbox]),select,textarea) {
+  width:100%;min-width:0;min-height:36px;background:white;border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:15px;font-weight:500;color:inherit
+}
+.filters select {width:218px;max-width:100%;min-height:34px}
+.card {background:var(--color-surface,#fff);border:1px solid var(--line);border-radius:9px;min-width:0;padding:9px 13px 11px}
+.card>h3,.card>.bar {margin:0 3px 8px;min-height:26px}
+.card p,.drawer p {margin:8px 3px; font-size:14px}
+.scroll {border-radius:8px;border:1px solid var(--rule);overflow:auto}
+.page table {min-width:0;white-space:normal;font-size:inherit;width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.scroll table {min-width:765px}
+.page th,.page td {height:34px;padding:2px 12px;vertical-align:middle;border-bottom:1px solid var(--rule);text-align:left}
+.page thead th {background:var(--color-surface-muted,#eaf0f6);height:31px;font-size:14px}
+.page th,.page thead th,.page th button {font-weight:700}
+.page tbody tr:last-child>* {border-bottom:0}
+.scroll tbody tr {cursor:pointer;transition:background-color .14s ease}
+.scroll tbody tr:hover,.scroll tbody tr:focus-within,.page .add button:hover {background:var(--mint,#e2f7f4)}
+.page .scroll th:first-child {padding-left:16px;width:26%}
+.scroll td:last-child {width:32px;padding:0 8px}
+.scroll td {white-space:nowrap}
+.page .scroll th button {text-align:left;justify-content:flex-start;font-size:inherit;gap:12px}
+.scroll i {height:21px;width:6px;border-radius:8px;flex:none}
+.page .badge,.page .next {display:inline-block;min-width:34px;padding:2px 10px;border-radius:8px;background:#e7edf3;color:var(--ink);font-size:13px;line-height:17px;font-weight:650;text-align:center;white-space:nowrap}
+.page .next {color:white;background:var(--action);border-radius:6px;font-size:12px}
+.page [data-priority="A"] {color:#b82020;background:#fee2e2}
+.page :is([data-priority=B],[data-state="À confirmer"],[data-state="À traiter"]) {color:#88460c;background:#fef3c7}
+.page :is([data-priority=C],[data-state="Appliqué"]) {color:#166534;background:#dcfce7}
+.page .link {color:var(--action);margin:6px 6px -4px}
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pair th {width:35%}
+.pair table {border-top:1px solid var(--rule)}
+.pair :is(th,td) {height:32px;padding:4px 6px;overflow-wrap:anywhere}
+.pair small {color:var(--muted);font-size:13px}
+.page .pair button {color:var(--action);width:32px}
+.page summary,.drawer summary {list-style:none}
+.page details[open]>summary>svg:first-child {transform:rotate(90deg)}
+.drawer {
+  margin:0 0 0 auto;position:fixed;top:0;right:0;height:100dvh;max-height:100dvh;width:min(100vw,520px);
+  max-width:100vw;padding:0 20px 28px;overflow-y:auto;border:0;border-left:1px solid var(--line);background:white;
+  box-shadow:-8px 0 28px #0b223922;overscroll-behavior:contain
+}
+.drawer::backdrop {background:#0b22394a}
+.drawer>.bar {position:sticky;top:0;z-index:3;flex-wrap:nowrap;background:white;padding:14px 0;border-bottom:1px solid var(--rule);margin-bottom:14px}
+.drawer h2 {font-size:21px}
+.drawer :is(form,fieldset,details,.review) {display:grid;min-width:0;gap:12px}
+.drawer label {display:grid;gap:5px;font-size:14px;font-weight:650;min-width:0}
+.drawer label:has(>input[type=checkbox]) {display:flex;align-items:center;gap:9px}
+.drawer input[type=checkbox] {accent-color:var(--action);width:17px;height:17px}
+.drawer textarea {min-height:78px}
+.drawer button,.drawer a {border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--action);min-height:36px}
+.drawer .primary {color:white}
+.drawer .bar select {width:auto}
+.inputs>label {flex:1 1 150px}
+.drawer :is(.review,details) {background:var(--color-background,#f8fafc);border:1px solid var(--rule);border-radius:8px;padding:10px}
+.drawer details:not([open]) {display:block}
+.drawer summary {justify-content:flex-start;color:var(--action)}
+.drawer details>summary::before {content:"›";font-size:18px}
+.drawer details[open]>summary::before {transform:rotate(90deg)}
+.drawer [role=alert] {color:var(--color-danger,#b42318)}
+.drawer :global(.trainingDay) {border-top:1px solid var(--rule);padding:10px 0}
+.drawer :global(.trainingHead) {display:none}
+.drawer :global(.trainingSession) {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:6px}
+.drawer :global(.trainingSession) label {max-width:120px}
+.drawer :global(.trainingSession) input[type=number] {max-width:85px}
+.drawer :global(.trainingSession) details {flex:1 0 100%}
+.drawer [aria-pressed=true] {background:var(--mint,#e2f7f4)}
+@media(max-width:980px) {
+  .pair {grid-template-columns:minmax(0,1fr);gap:14px}
+  .page .filters {margin-top:0}
+  .page h3 {font-size:18px}
+  .card {padding:8px}
+  .page .filters select {flex:1 1 156px;min-width:0}
+}
+@media(max-width:540px) {
+  .page {font-size:14px;gap:12px}
+  .page h2 {font-size:23px}
+  .page h3 {font-size:17px}
+  .page .bar {gap:5px}
+  .page .primary {padding:4px 7px;font-size:13px}
+  .drawer {padding-inline:14px}
+  .page .pair th {width:32%}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .drawer[open] {animation:enter .18s ease-out}
+  @keyframes enter {from {transform:translateX(24px);opacity:0}}
+}
+@media(prefers-reduced-motion:reduce) {
+  .page *,.drawer * {transition:none!important}
+}
+
+
+.page .pair table {table-layout:fixed;min-width:0}
+.page .pair td {white-space:normal;overflow-wrap:anywhere}
+.page .pair small {font-size:12.5px}
+.page :is(button,summary) {line-height:1.24}
+.page :is(h2,h3) {margin:0;line-height:1.2}
+.page table :is(th,th button) {font-weight:700}
+.page tr[data-cancelled=true] {color:var(--muted);cursor:default}
+.page tr[data-cancelled=true] button:disabled {opacity:1}
+@media(max-width:540px) {
+  .page .pair small {display:block}
+  .page .pair button {min-height:38px;width:38px}
+}

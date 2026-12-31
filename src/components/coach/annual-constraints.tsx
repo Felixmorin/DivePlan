@@ -118,11 +118,12 @@ export function AnnualConstraints({ data, owner, name, today, back, block }: Pro
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className={panel}>
         <h2 id="constraint-editor" tabIndex={-1} className="text-lg font-bold">{editing ? "Réévaluer" : "Nouvelle contrainte"}</h2>
+        {editing && <p>{[editing.name, editing.equipment, editing.position].filter(Boolean).join(" · ")}</p>}
         <form key={editing?.id ?? "new"} onChange={() => setPreview(undefined)} onSubmit={e => {
           e.preventDefault();
           const fields = new FormData(e.currentTarget);
           const get = (key: string) => String(fields.get(key) ?? "");
-          propose({ type: get("type") as Rule["type"], start: get("start"), end: get("end"),
+          propose({ name:editing?.name, equipment:editing?.equipment, position:editing?.position, type: get("type") as Rule["type"], start: get("start"), end: get("end"),
             status: mode, area: get("area"), instruction: get("instruction"), review: get("review") || null,
             reduction: mode === "Repos" ? 100 : mode === "Normal" ? 0 : Number(get("reduction")) }, editing?.id);
         }}>

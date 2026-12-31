@@ -3,10 +3,14 @@ import { context, type Sections } from "./contracts";
 import { inside, overlap, type Week } from "./season";
 
 const day = z.iso.date();
-export const types = ["Absence", "Sans impact", "Blessure", "Camp / voyage", "Examens", "Autre"] as const;
+export const types = ["Absence", "Sans impact", "Blessure", "Camp / voyage", "Examens", "Congé", "Absence scolaire", "Installation indisponible",
+  "Matériel indisponible", "Modification d’horaire", "Restriction individuelle", "Retour progressif", "Autre"] as const;
 export const statuses = ["Normal", "Adaptation légère", "Repos"] as const;
 export const rule = z.strictObject({
   type: z.enum(types),
+  name: z.string().trim().min(1).max(120).refine(s => !s.includes("\0")).optional(),
+  position: z.enum(["P1","P2"]).optional(),
+  equipment: z.string().trim().min(1).max(100).refine(s => !s.includes("\0")).optional(),
   status: z.enum(statuses),
   start: day, end: day, review: day.nullable(),
   area: z.string().trim().max(120).regex(/^[^\0]*$/),
@@ -37,7 +41,7 @@ export type Schedule = {
   weeks: Week[]; effectiveFrom: string;
 };
 
-export function activeRules(events: Event[]) {
+export function activeRules(events: Pick<Event,"decision">[]) {
   const current = new Map<string, Restriction>();
   for (const { decision: { id, rule } } of events) {
     if (rule) current.set(id, { ...rule, id });
@@ -46,13 +50,25 @@ export function activeRules(events: Event[]) {
   return Array.from(current.values()).sort((a, b) => a.start.localeCompare(b.start));
 }
 
+export function sessionResources(s: Slot) {
+  const resources = new Set(s.equipment);
+  if (s.content.includes("Piscine")) resources.add("Piscine");
+  if (s.content.includes("À sec")) resources.add("Entraînement à sec");
+  return resources;
+}
+
+export function concerns(s: Slot, r: Rule) {
+  return inside(s.date, r) && (!r.position || s.position === r.position) &&
+    (!r.equipment || sessionResources(s).has(r.equipment));
+}
+
 export function applicable({ data, matches }: Schedule) {
   return data.slots.filter((_, i) => !["CANCELLED", "NOT_APPLICABLE"].includes(matches[i].state));
 }
 
 // The coach approves specific slots. A later publication cannot silently
 // extend a restriction to new or rescheduled training.
-export function adjustment(events: Event[]) {
+export function adjustment(events: Pick<Event,"decision">[]) {
   const latest = new Map<string, Event["decision"]>();
   for (const { decision } of events) latest.set(decision.id, decision);
   const reductions = new Map<string, number>();
@@ -82,14 +98,14 @@ export function adjusted(slots: Slot[], reductions: Map<string, number>) {
   });
 }
 
-export function staleRules(plan: Schedule, events: Event[]) {
+export function staleRules(plan: Schedule, events: Pick<Event,"decision">[]) {
   const slots = applicable(plan);
   const keys = new Set(slots.map(slotKey));
   const latest = new Map(events.map(e => [e.decision.id, e.decision]));
   return activeRules(events).filter(r => {
     const approved = latest.get(r.id)!.approved;
     return approved.some(key => !keys.has(key)) ||
-      slots.filter(s => inside(s.date, r)).length !== approved.length;
+      slots.filter(s => concerns(s, r)).length !== approved.length;
   }).map(r => r.id);
 }
 
@@ -128,5 +144,5 @@ export function aggregateWeeks(plan: Schedule, original: Schedule, events: Event
 }
 export type ConstraintWeek = ReturnType<typeof aggregateWeeks>[number];
 export type Impact = Pick<ConstraintWeek, "number" | "start" | "end"> & {
-  before: ConstraintWeek["base"]; after: ConstraintWeek["base"]; overlaps: number;
+  before: ConstraintWeek["base"]; after: ConstraintWeek["base"]; overlaps: number; affected?: number; minuteDelta?: number;
 };

@@ -67,7 +67,8 @@ function Duration({ label, value, set }: { label: string; value: number; set: (m
     value={value || ""} placeholder="—" onChange={e => set(Math.min(360, Math.max(0, Math.round(Number(e.target.value)))))}/>;
 }
 
-export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: () => Promise<void>) => void }) {
+type ScheduleInputs = Pick<Inputs,"prep"|"change"> & {draft:Pick<Configuration,"groupId"|"structure">};
+export function Schedule({ draft, prep, change, run }: ScheduleInputs & { run: (work: () => Promise<void>) => void }) {
   const { week } = prep;
   const total = totals(week);
   const choices = prep.facilities.filter(f => !f.includes(","));
@@ -150,7 +151,7 @@ export function Schedule({ draft, prep, change, run }: Inputs & { run: (work: ()
   </>;
 }
 
-export function Interruptions({ draft, prep, change }: Inputs) {
+export function Interruptions({ draft, prep, change }: ScheduleInputs) {
   const { start, end } = draft.structure;
   const { breaks } = prep;
   return <>
